@@ -57,6 +57,9 @@ BOOKING_TYPES_COLORS = {
     'special': 'rgba(98,50,45,1.0)'
 }
 
+# Base64 thumbnails of resource images, keyed by (path, mtime)
+_RESOURCE_THUMBNAILS = {}
+
 
 class DataContent:
     """ This class acts as an intermediary between the DataManager and
@@ -510,11 +513,12 @@ class DataContent:
             # current quarter
             now = dt.datetime.now()
             qi = (now.month - 1) // 3
+            # Dates are formatted as YYYY/MM/DD
             start, end = [
                 ('01/01', '03/31'),
-                ('01/04', '06/30'),
-                ('01/07', '09/30'),
-                ('01/10', '12/31')
+                ('04/01', '06/30'),
+                ('07/01', '09/30'),
+                ('10/01', '12/31')
             ][qi]
             d = {'start': '%d/%s' % (now.year, start),
                  'end': '%d/%s' % (now.year, end)
@@ -558,8 +562,12 @@ class DataContent:
 
             fn = dm.get_resource_image_path(r)
             if os.path.exists(fn):
-                thumb = Thumbnail(output_format='base64', max_size=(128, 128))
-                return 'data:image/%s;base64, ' + thumb.from_path(fn)
+                # Thumbnails are rebuilt only when the image file changes
+                key = (fn, os.path.getmtime(fn))
+                if key not in _RESOURCE_THUMBNAILS:
+                    thumb = Thumbnail(output_format='base64', max_size=(128, 128))
+                    _RESOURCE_THUMBNAILS[key] = thumb.from_path(fn)
+                return 'data:image/%s;base64, ' + _RESOURCE_THUMBNAILS[key]
             else:
                 return flask.url_for('images.static', filename=r.image)
 
@@ -595,7 +603,6 @@ class DataContent:
         pid = int(kwargs.get('pid', 0))
         scope = kwargs.get('scope', 'lab')
         stats = bool(int(kwargs.get('stats', 0)))
-        print(">>>>> get_user_projects: stats = ", stats, flush=True)
 
         project_perms = dm.get_config("permissions")['projects']
         project_config = dm.get_config("projects")
@@ -657,22 +664,34 @@ class DataContent:
                                           ['days', 'sessions', 'images', 'data'])
 
         if stats:
-            # Find sessions for each project (based on project_id or booking's project)
-            for s in dm.get_sessions():
-                if p := s.project:
-                    if p.id in projects:
-                        projects[p.id].sessions.append(s)
+            # Load bookings, sessions and resources once and group them here,
+            # instead of lazy-loading p.bookings / b.session / s.project
+            # per item (that was thousands of queries for all projects)
+            resources = {r.id: r for r in dm.get_resources()}
+            bookings_by_project = defaultdict(list)
+            for b in dm.get_bookings():
+                if b.project_id in projects:
+                    bookings_by_project[b.project_id].append(b)
+
+            sessions = dm.get_sessions()
+            session_projects = dm.get_session_project_ids(sessions)
+            sessions_by_booking = defaultdict(list)
+            for s in sessions:
+                if s.booking_id:
+                    sessions_by_booking[s.booking_id].append(s)
+                if (s_pid := session_projects[s.id]) in projects:
+                    projects[s_pid].sessions.append(s)
 
             # Update Sessions stats
-            for i, p in enumerate(projects.values()):
+            for p in projects.values():
                 days = sessions = images = size = 0
-                for b in p.bookings:
+                for b in bookings_by_project[p.id]:
                     # Only count days for microscopes
-
-                    if resource_days_tag not in b.resource.tags:
+                    r = resources.get(b.resource_id)
+                    if r is None or resource_days_tag not in r.tags:
                         continue
                     days += b.units(hours=24)
-                    for s in b.session:
+                    for s in sessions_by_booking[b.id]:
                         sessions += 1
                         images += s.images
                         size += s.size

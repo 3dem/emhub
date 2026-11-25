@@ -34,6 +34,7 @@ import re
 from collections import defaultdict
 
 import sqlalchemy
+from sqlalchemy.orm.attributes import set_committed_value
 from emtools.utils import Pretty
 
 from emhub.utils import datetime_from_isoformat, datetime_to_isoformat
@@ -1161,6 +1162,60 @@ class DataManager(DbManager):
         """ This should return a single Resource or None. """
         return self.__item_by(self.Project, **kwargs)
 
+    def get_session_project_ids(self, sessions):
+        """ Return a dict {session_id: project_id} for the given sessions,
+        with the same rule as Session.project, but using only ids (two
+        light queries) instead of loading a Project/Booking per session:
+        project_id from session's extra if that project exists, otherwise
+        the project_id of the session's booking (or None).
+        """
+        project_ids = {pid for (pid,) in
+                       self._db_session.query(self.Project.id)}
+        booking_projects = dict(
+            self._db_session.query(self.Booking.id, self.Booking.project_id))
+
+        def _project_id(s):
+            try:
+                pid = int(s.project_id)  # stored as text in extra
+            except (TypeError, ValueError):
+                pid = None
+            if pid in project_ids:
+                return pid
+            # Bookings store project_id=0 when there is no project
+            return booking_projects.get(s.booking_id) or None
+
+        return {s.id: _project_id(s) for s in sessions}
+
+    def preload_bookings_sessions(self, bookings, sessions=None):
+        """ Fill booking.session (and session.booking) for the given bookings
+        with a single query, instead of one lazy-load query per booking
+        (e.g. when using Booking.total_size or total_images in a loop).
+
+        Args:
+            bookings: list of Booking objects to fill.
+            sessions: optional list with all sessions already loaded,
+                if None, the sessions of these bookings will be queried.
+        """
+        bookings = list(bookings)
+        if sessions is None:
+            ids = [b.id for b in bookings]
+            sessions = (self._db_session.query(self.Session)
+                        .filter(self.Session.booking_id.in_(ids)).all()
+                        if ids else [])
+
+        by_booking = defaultdict(list)
+        for s in sessions:
+            if s.booking_id is not None:
+                by_booking[s.booking_id].append(s)
+
+        for b in bookings:
+            b_sessions = by_booking.get(b.id, [])
+            set_committed_value(b, 'session', b_sessions)
+            for s in b_sessions:
+                set_committed_value(s, 'booking', b)
+
+        return bookings
+
     # ---------------------------- ENTRIES ---------------------------------
     def set_rconfig(self, configName, configData):
         """ Update configuration entry in Redis. """
@@ -1564,6 +1619,16 @@ class DataManager(DbManager):
         return [s.json() for s in result] if asJson else result
 
     def __item_by(self, ModelClass, **kwargs):
+        # Lookups only by id use the session identity map, so there is no
+        # SQL query if the object is already loaded (e.g. Session.project
+        # in loops over all sessions)
+        if len(kwargs) == 1 and 'id' in kwargs:
+            item_id = kwargs['id']
+            if isinstance(item_id, str) and item_id.strip().isdigit():
+                item_id = int(item_id)
+            if isinstance(item_id, int) and not isinstance(item_id, bool):
+                return self._db_session.get(ModelClass, item_id)
+
         query = self._db_session.query(ModelClass)
         return query.filter_by(**kwargs).one_or_none()
 

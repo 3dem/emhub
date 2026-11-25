@@ -125,14 +125,22 @@ def register_content(dc):
         def _new_booking(b):
             return b.type == 'booking' and b.id not in bookings
 
-        for s in dm.get_sessions():
-            if s.project == project:
-                b = s.booking
-                if _new_booking(b):
+        # Compare project ids instead of loading s.project per session
+        project_bookings = list(project.bookings)
+        project_bookings_by_id = {b.id: b for b in project_bookings}
+        sessions = dm.get_sessions()
+        session_projects = dm.get_session_project_ids(sessions)
+
+        for s in sessions:
+            if session_projects[s.id] == project.id:
+                # Booking may be from another project if the session
+                # project_id was set explicitly
+                b = project_bookings_by_id.get(s.booking_id) or s.booking
+                if b is not None and _new_booking(b):
                     entries.append(b)
                     bookings.add(b.id)
 
-        entries.extend([b for b in project.bookings if _new_booking(b)])
+        entries.extend([b for b in project_bookings if _new_booking(b)])
         entries.sort(key=ekey, reverse=True)
 
         return {
