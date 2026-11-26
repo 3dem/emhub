@@ -218,28 +218,99 @@ def register_content(dc):
 
     @dc.content
     def sessions_list(**kwargs):
-        show_extra = 'extra' in kwargs and dc.app.user.is_admin
-        days = int(kwargs.get('days', 30))
+        """ All sessions visible to the user, or only the ones of the
+        last 'days' days if that parameter is given.
+
+        Sessions are returned as a list of plain dicts ('rows'), that the
+        template passes as JSON to DataTables, which only renders the rows
+        of the visible page (HTML for each row was too slow with all sessions).
+        """
+        user = dc.app.user
+        show_extra = 'extra' in kwargs and user.is_admin
         dm = dc.app.dm  # shortcut
         all_sessions = dm.get_sessions()
+        if days := int(kwargs.get('days', 0)):
+            now = dm.now()
+            d30 = dt.timedelta(days=days)
+            recent = [s for s in all_sessions
+                      if s.start is None or now - s.start <= d30]
+        else:
+            recent = all_sessions
+
+        # Set s.booking for these sessions at once (instead of a query each)
+        if booking_ids := {s.booking_id for s in recent if s.booking_id}:
+            ids_str = ','.join(str(int(i)) for i in booking_ids)
+            bookings = dm.get_bookings(condition=f"id IN ({ids_str})")
+            dm.preload_bookings_sessions(bookings, all_sessions)
+
         sessions = []
-        now = dm.now()
-        d30 = dt.timedelta(days=days)
+        is_manager = user.is_manager
+        for s in recent:
+            if b := s.booking:
+                a = b.application
+                if a is None or a.allows_access(user):
+                    # Non-managers only see the sessions of their lab
+                    if is_manager or user.same_pi(b.owner.get_pi()):
+                        sessions.append(s)
 
-        for s in all_sessions:
-            if s.start is not None and now - s.start > d30:
-                continue
+        # Project of each session (same as s.project), resolved from ids
+        projects = {p.id: p for p in dm.get_projects()}
+        session_projects = dm.get_session_project_ids(sessions)
 
-            if s.booking:
-                a = s.booking.application
-                if a is None or a.allows_access(dc.app.user):
-                    sessions.append(s)
-                    #b = dc.booking_to_event(s.booking, prettyDate=True, piApp=True)
-                    #bookingDict[s.booking.id] = b
+        # Same filters and helpers used before in the template
+        filters = dc.app.jinja_env.filters
+        pretty_date = filters['pretty_date']
+        pretty_size = filters['pretty_size']
+        pairname = filters['pairname']
+        basename = filters['basename']
+
+        rows = []
+        for s in sessions:
+            b = s.booking
+            p = projects.get(session_projects[s.id])
+            extra = s.extra or {}
+            b_days = b.days
+            size = s.total_size
+            per_day = s.size / b_days if b_days > 0 else 0
+            row = {
+                'id': s.id,
+                'shortname': s.shortname,
+                'tomo': extra.get('session_type', '') == 'Tomography',
+                'start': s.start.isoformat() if s.start else '',
+                'start_str': pretty_date(s.start),
+                'resource': s.resource.name if s.resource else '',
+                'color': s.resource.color if s.resource else '',
+                'status': s.status,
+                'otf': f"{s.otf_status}: {basename(s.data_path)}",
+                'images': s.images,
+                'size': size,
+                'size_str': pretty_size(size),
+                'days': b_days,
+                'per_day': per_day,
+                'per_day_str': f"{pretty_size(per_day)} per/day" if b_days > 0 else '',
+                'booking_id': b.id,
+                'project_id': p.id if p else None,
+                'project_active': p.status == 'active' if p else False,
+                'owner': pairname(b.owner),
+                'staff': s.operator.name if s.operator else '',
+                'acq': str(s.acquisition),
+            }
+            if show_extra:
+                row['extra'] = str(s.extra)
+            rows.append(row)
+
+        # URL templates, the JS replaces __ID__ with the item id
+        url_for_content = dc.app.jinja_env.globals['url_for_content']
+        urls = {
+            'session': url_for_content('session_default', session_id='__ID__'),
+            'session_live': url_for_content('session_live', session_id='__ID__'),
+            'project': url_for_content('project_details', project_id='__ID__'),
+        }
 
         return {
-            'sessions': sessions,
-            #'bookingDict': bookingDict,
+            'rows': rows,
+            'urls': urls,
+            'days': days,
             'show_extra': show_extra
         }
 
