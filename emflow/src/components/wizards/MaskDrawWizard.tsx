@@ -1,7 +1,8 @@
 // Draw or correct one mask per tomogram with contours (server:
 // emwrap.base.wizards.MaskDrawWizard, emw-mask-draw): the tomograms of the
 // input set on the left, in its order, with their status (input mask, drawn,
-// none) and the flag of emw-mask-predict; the drawing of the selected one
+// none: drawn ones with a green bar and chip, those without a mask in red)
+// and the flag of emw-mask-predict; the drawing of the selected one
 // below them (mode, contours, borders). On the right, the
 // tomogram in a VolumeViewer (its pane, loaded from the host's request) with
 // its input mask and the mask drawing tools (their own box in the Slices
@@ -68,6 +69,11 @@ const isEmpty = (d: Drawing | undefined) =>
 const emptyDrawing = (t: Tomogram): Drawing =>
   ({ mode: t.mask ? "keep" : "draw", contours: [], borders: [] });
 
+/** Without a mask in the output: none drawn on a tomogram without an input
+ * mask, or the mode "No mask". */
+const hasNoMask = (t: Tomogram, d: Drawing | undefined) =>
+  isEmpty(d) ? !t.mask : d!.mode === "none";
+
 function status(t: Tomogram, d: Drawing | undefined): string {
   if (isEmpty(d)) return t.mask ? "input mask" : "no mask";
   if (d!.mode === "none") return "no mask (drawn)";
@@ -132,6 +138,7 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
   const content = pane.status === "ready" ? (pane.data?.paneContent ?? pane.data) : null;
   const sliceDrawing = useMemo(() => toSlice(drawing), [drawing]);
   const drawnCount = tomograms.filter((x) => !isEmpty(drawings[x.name])).length;
+  const noMaskCount = tomograms.filter((x) => hasNoMask(x, drawings[x.name])).length;
   const go = (i: number) => setCurrent(Math.max(0, Math.min(tomograms.length - 1, i)));
 
   if (!t) return <Alert severity="info">The input set has no tomograms.</Alert>;
@@ -149,16 +156,29 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
                  "& > *": { flexShrink: 0 } }}>
         <Typography variant="subtitle2">
           Tomograms ({tomograms.length}), drawn: {drawnCount}
+          {noMaskCount > 0 && (
+            <Box component="span" sx={{ color: "error.main" }}>, without a mask: {noMaskCount}</Box>
+          )}
         </Typography>
         {/* The list takes the room left; the drawing of the selected one stays below */}
         <List dense disablePadding ref={listRef}
               sx={{ flex: "1 1 auto", flexShrink: "1 !important", minHeight: 80, overflow: "auto",
                     border: 1, borderColor: "divider", borderRadius: 1 }}>
-          {tomograms.map((x, i) => (
-            <ListItemButton key={x.name} selected={i === current} onClick={() => go(i)} sx={{ py: 0, pr: 0.5 }}>
-              <ListItemText primary={x.name} secondary={status(x, drawings[x.name])} sx={{ my: 0.25 }}
+          {tomograms.map((x, i) => {
+            const d = drawings[x.name];
+            const drawn = !isEmpty(d), none = hasNoMask(x, d);
+            return (
+            // Drawn: a green bar on the left; without a mask: the status in red
+            <ListItemButton key={x.name} selected={i === current} onClick={() => go(i)}
+                            sx={{ py: 0, pr: 0.5, borderLeft: 3,
+                                  borderLeftColor: drawn ? "success.main" : "transparent" }}>
+              <ListItemText primary={x.name} secondary={status(x, d)} sx={{ my: 0.25 }}
                             primaryTypographyProps={{ fontSize: 13, noWrap: true }}
-                            secondaryTypographyProps={{ fontSize: 11 }} />
+                            secondaryTypographyProps={{ fontSize: 11,
+                              ...(none ? { color: "error.main", fontWeight: 600 } : {}) }} />
+              {drawn && (
+                <Chip label="drawn" size="small" color="success" sx={{ height: 18, fontSize: 10, mr: 0.5 }} />
+              )}
               {x.flag && (
                 <Tooltip title={flagText(x.confidence)}>
                   <Chip label="flagged" size="small" color="warning" variant="outlined"
@@ -166,7 +186,8 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
                 </Tooltip>
               )}
             </ListItemButton>
-          ))}
+            );
+          })}
         </List>
 
         <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
@@ -181,7 +202,8 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
         <Typography variant="caption" color="text.secondary" sx={{ mt: -0.75 }} noWrap
                     title={t.mask ?? undefined}>
           {t.dimensions.join(" × ")} px{t.angpix ? `, ${t.angpix.toFixed(2)} Å/px` : ""}
-          {" · "}{t.mask ? `input mask: ${t.mask.split("/").pop()}` : "no input mask"}
+          {" · "}{t.mask ? `input mask: ${t.mask.split("/").pop()}`
+            : <Box component="span" sx={{ color: "error.main", fontWeight: 600 }}>no input mask</Box>}
         </Typography>
 
         <TextField select size="small" label="Mode" value={mode}
