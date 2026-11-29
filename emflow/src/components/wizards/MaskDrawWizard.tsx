@@ -155,9 +155,9 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
       <Box sx={{ flex: "0 0 320px", display: "flex", flexDirection: "column", gap: 0.75, minHeight: 0,
                  "& > *": { flexShrink: 0 } }}>
         <Typography variant="subtitle2">
-          Tomograms ({tomograms.length}), drawn: {drawnCount}
+          Tomograms ({tomograms.length}): drawn ({drawnCount})
           {noMaskCount > 0 && (
-            <Box component="span" sx={{ color: "error.main" }}>, without a mask: {noMaskCount}</Box>
+            <>, <Box component="span" sx={{ color: "error.main" }}>without a mask ({noMaskCount})</Box></>
           )}
         </Typography>
         {/* The list takes the room left; the drawing of the selected one stays below */}
