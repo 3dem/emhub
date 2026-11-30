@@ -19,7 +19,7 @@ import {
     Tooltip,
     Typography,
 } from "@mui/material";
-import { BarChart3, Boxes, ChevronDown, ChevronRight, ExternalLink, LayoutGrid, MoreHorizontal, Search, Table2 } from "lucide-react";
+import { ChevronDown, ChevronRight, LayoutGrid, MoreHorizontal, Search, Table2 } from "lucide-react";
 import { useProjectRefresh } from "@/context/ProjectRefreshContext";
 import { TableValuesContext } from "./TableValuesContext";
 import {
@@ -44,7 +44,7 @@ import type {
     TableViewerInitialAction,
     TableViewerVariantData,
 } from "@/services/ProjectService";
-import { getTableViewerActionIcon } from "./TableViewerActionIcons";
+import { getTableViewerActionIcon, getTableViewerLinkIcon } from "./TableViewerActionIcons";
 import TableViewerGrid from "./TableViewerGrid";
 import TableViewerGallery, {
     initialGalleryState,
@@ -94,9 +94,6 @@ type TableViewerChildrenScope = {
     columnId?: string;
     cellContext?: TableViewerCellContext;
 };
-
-/** Icons of the links to other tables (TableViewerLink.icon). */
-const LINK_ICONS: Record<string, typeof ExternalLink> = { plots: BarChart3, classes: Boxes };
 
 function formatCellValue(value: TableViewerCell): string {
     if (value === null || value === undefined) return "";
@@ -214,16 +211,19 @@ export default function TableViewerPane({
         }
     };
     // Another table in the place of this one (a link of the toolbar or of
-    // an action), loaded by the host
+    // an action), resolved by the host
     const links = onLink ? table.links : undefined;
     const [linkLoading, setLinkLoading] = useState(false);
     const openLink = async (target: TableViewerLinkTarget, label: string) => {
         if (!onLink || linkLoading) return;
         setLinkLoading(true);
         try {
-            const view = await svc.loadTableViewerLink(context, target);
-            if (!view) throw new Error(`The host cannot show ${label}.`);
-            onLink(view);
+            const decision = await svc.resolveViewerLink(context, target);
+            if (decision?.handled && decision.viewer === "table") {
+                onLink({ context: decision.context, table: decision.table });
+            } else {
+                throw new Error(`The host cannot show ${label}.`);
+            }
         } catch (error) {
             toast.error(error instanceof Error ? error.message : String(error));
             setLinkLoading(false);
@@ -1754,7 +1754,7 @@ export default function TableViewerPane({
                     </Typography>
 
                     {links?.map((link) => {
-                        const LinkIcon = LINK_ICONS[link.icon ?? ""] ?? ExternalLink;
+                        const LinkIcon = getTableViewerLinkIcon(link.icon);
                         return (
                             <Tooltip key={link.id} title={link.title ?? `Show ${link.label}`}>
                                 <span>

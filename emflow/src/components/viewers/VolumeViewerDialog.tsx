@@ -5,28 +5,59 @@
 // VolumeViewer pane content inline (`data`) or a request for it (`source`,
 // loaded with the DataLoader; EMhub: /api/get_volume_viewer), and its
 // viewerConfig sets the viewer: for a mask, its map with the mask over it.
-import { Box, Chip, Dialog, DialogContent, DialogTitle, IconButton, Typography } from "@mui/material";
+// The pane may have links to other viewers (`links`: TableViewerLink[], e.g.
+// the Analyze Results of the job of a Relion map): buttons of the title bar
+// that show them in the place of this dialog (resolveViewerLink, onDecision).
+import { useState } from "react";
+import toast from "react-hot-toast";
+import { Box, Button, Chip, Dialog, DialogContent, DialogTitle, IconButton, Typography } from "@mui/material";
 import { CloseIcon } from "@/icons/index";
 import { useLoad } from "@/data/DataLoaderContext";
+import { useProjectService } from "@/ProjectServiceContext";
+import type { AnalyzeViewerResolveDecision, TableViewerLink } from "@/services/ProjectService";
 import type { VolumeViewerDecision } from "@/utils/analyze-viewer-decision";
+import { getTableViewerLinkIcon } from "./TableViewerActionIcons";
 import VolumeViewer from "./VolumeViewer";
 
 type VolumeViewerDialogProps = {
   decision: VolumeViewerDecision;
   onClose: () => void;
   protocolLabel?: string;
+  /** Shows the viewer of a link of the pane in the place of this dialog;
+   * without it the links are not shown. */
+  onDecision?: (decision: AnalyzeViewerResolveDecision) => void;
 };
 
 /** The pane content of a response: {paneContent} or the pane itself. */
 const paneOf = (r: any) => (r && typeof r === "object" && "paneContent" in r ? r.paneContent : r);
 
-export default function VolumeViewerDialog({ decision, onClose, protocolLabel = "" }: VolumeViewerDialogProps) {
+export default function VolumeViewerDialog({ decision, onClose, protocolLabel = "", onDecision }: VolumeViewerDialogProps) {
+  const svc = useProjectService();
   const source = decision.data ? null : decision.source ?? null;
   // Not cached: the pane is small and carries the version of the files
   // (their density requests are cached by it), so a re-run job shows its
   // new volume
   const loaded = useLoad<unknown>(source?.path, source?.payload, { cache: false });
   const pane = decision.data ?? (loaded.status === "ready" ? paneOf(loaded.data) : null);
+
+  // Links of the pane to other viewers (e.g. the Analyze Results of its job)
+  const links: TableViewerLink[] = onDecision && Array.isArray(pane?.links) ? pane.links : [];
+  const [linkLoading, setLinkLoading] = useState(false);
+  const openLink = async (link: TableViewerLink) => {
+    if (!onDecision || linkLoading) return;
+    setLinkLoading(true);
+    try {
+      const next = await svc.resolveViewerLink(decision.context ?? {}, link.target);
+      if (!next?.handled || (next.viewer !== "table" && next.viewer !== "volume")) {
+        throw new Error(`The host cannot show ${link.label}.`);
+      }
+      onDecision(next);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setLinkLoading(false);
+    }
+  };
 
   let body;
   if (pane) {
@@ -84,6 +115,20 @@ export default function VolumeViewerDialog({ decision, onClose, protocolLabel = 
             </Typography>
           )}
         </Box>
+        {links.map((link) => {
+          const LinkIcon = getTableViewerLinkIcon(link.icon);
+          return (
+            <Button key={link.id} size="small" variant="outlined" disabled={linkLoading}
+                    title={link.title ?? `Show ${link.label}`}
+                    startIcon={<LinkIcon size={14} />} onClick={() => void openLink(link)}
+                    sx={{ flexShrink: 0, height: 30, borderRadius: 2, textTransform: "none", fontSize: "0.76rem",
+                          whiteSpace: "nowrap", color: "#e2e8f0", borderColor: "rgba(255,255,255,0.28)",
+                          "&:hover": { color: "#fff", borderColor: "rgba(255,255,255,0.5)",
+                                       backgroundColor: "rgba(255,255,255,0.12)" } }}>
+              {link.label}
+            </Button>
+          );
+        })}
         <IconButton size="small" onClick={onClose} aria-label="Close volume viewer"
                     sx={{ color: "#e2e8f0", border: "1px solid rgba(255,255,255,0.18)",
                           backgroundColor: "rgba(255,255,255,0.08)",

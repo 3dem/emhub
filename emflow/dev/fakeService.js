@@ -258,7 +258,7 @@ function fakeClasses3DTable(it) {
     title: `3D classes — Iteration ${it} (${n} classes)`,
     colorColumn: "classId",
     // A link to another table (as EMhub's Analyze Results of the job; here
-    // the classes of the next iteration, see loadTableViewerLink)
+    // the classes of the next iteration, see resolveViewerLink)
     links: [{ id: "analyze-results", label: "Analyze Results", icon: "plots",
               title: "Fake link: the classes of the next iteration", target: { it: it + 1 } }],
     columns: [
@@ -939,11 +939,13 @@ export function createFakeService() {
       return { handled: false };
     },
 
-    // The table of a link (TableViewerData.links, TableViewerAction.link)
-    loadTableViewerLink: async (context, target) => {
-      log("loadTableViewerLink", target);
+    // The viewer of a link (TableViewerData.links, TableViewerAction.link):
+    // a table decision, shown in the place of the table
+    resolveViewerLink: async (context, target) => {
+      log("resolveViewerLink", target);
       await new Promise((resolve) => setTimeout(resolve, 300));
-      return { context: { ...context, outputName: `Linked classes ${target.it}` }, table: fakeClasses3DTable(target.it) };
+      return { handled: true, viewer: "table", context: { ...context, outputName: `Linked classes ${target.it}` },
+               table: fakeClasses3DTable(target.it) };
     },
     // Another iteration of the fake 3D classes table
     loadTableViewerVariant: async (context, variantId) => {

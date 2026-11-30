@@ -1544,11 +1544,39 @@ def with_relion_mask(root, vol_rel, viewer_config):
         'density': volume_density_source(root, mask, VOLUME_OUTPUT_MAX_SIZE)})
 
 
+def analyze_results_link(root, file_path, row_id=None):
+    """ Link (TableViewerLink) from the viewer of a file of a Relion job (the
+    3D classes of an iteration, a map) to the Analyze Results of the job
+    (its 'relion-iterations' job view), at the row row_id (an iteration: its
+    optimiser STAR file name); None outside a project or when the job has
+    no Analyze Results. file_path: absolute, or relative to root. """
+    # Imported here: the job views use the viewers of the blueprints
+    from emhub.data.processing.job_views import RelionIterationsView, job_view_value
+
+    if not root:
+        return None
+    root = os.path.abspath(root)
+    job_dir = os.path.dirname(os.path.join(root, file_path))
+    job_id = os.path.relpath(job_dir, root)
+    view = RelionIterationsView()
+    if job_id.startswith('..') or not view.available(job_dir):
+        return None
+    target = {'pointerClass': 'JobView', 'label': view.label,
+              'path': job_view_value(job_id, view.id)}
+    if row_id:
+        target['rowId'] = row_id
+    return {'id': 'analyze-results', 'label': view.label, 'icon': 'plots',
+            'title': 'The plots and results of the iterations of the job',
+            'target': target}
+
+
 def build_volume_output_pane_content(root, rel_path, pointer_class='Volume'):
     """ VolumeViewer of a Volume output, or of a VolumeMask output: the map
     it was created from with the mask over it (or the mask alone if the map
     is not found). The density is loaded by the viewer and the slices are
-    drawn from it. """
+    drawn from it. A map of a Relion job with Analyze Results (Refine3D,
+    initial model, 3D classification) has a link to them (`links`, a button
+    of the viewer dialog), at the row of its iteration. """
     vol_rel, config = rel_path, dict(VOLUME_OUTPUT_VIEWER_CONFIG)
     title = rel_path
     if pointer_class == 'VolumeMask' and (source := _mask_source_map(root, rel_path)):
@@ -1569,6 +1597,11 @@ def build_volume_output_pane_content(root, rel_path, pointer_class='Volume'):
     if pointer_class != 'VolumeMask' and (its := map_iterations_source(root, vol_rel)):
         its['payload']['maxSize'] = VOLUME_OUTPUT_MAX_SIZE
         content['iterations'] = its
+    if pointer_class != 'VolumeMask':
+        from emhub.data.processing.relion_iterations import map_optimiser
+        vol_path = _resolve_data_path(root, vol_rel)
+        if vol_path and (link := analyze_results_link(root, vol_path, map_optimiser(vol_path))):
+            content['links'] = [link]
     return content
 
 

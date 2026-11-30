@@ -213,12 +213,15 @@ export type TableViewerCell =
   | null
   | undefined;
 
-/** Another table of the host (e.g. the 3D classes of an iteration, the
- * Analyze Results of their job), shown in the place of the current one by
- * loadTableViewerLink. Its fields are the host's (emflow passes it back). */
+/** Another viewer of the host (e.g. the 3D classes of an iteration, the
+ * Analyze Results of their job), shown in the place of the current one:
+ * resolveViewerLink gives its decision (a table). Its fields are the
+ * host's (emflow passes it back). */
 export type TableViewerLinkTarget = Record<string, unknown>;
 
-/** A link of a table to another one, a button of its toolbar. */
+/** A link of a viewer to another one: a button of the toolbar of a table
+ * (TableViewerData.links) or of the volume viewer dialog (the `links` of
+ * its pane). */
 export type TableViewerLink = {
   id: string;
   label: string;
@@ -709,6 +712,9 @@ export type AnalyzeViewerResolveDecision =
     viewer: "volume";
     title?: string;
     pointerClass?: string;
+    /** Passed back to resolveViewerLink with the links of the pane (its
+     * `links`: TableViewerLink[], buttons of the dialog). */
+    context?: Record<string, unknown>;
     data?: Record<string, any>;
     source?: { path: string; payload?: Record<string, unknown> };
   }
@@ -1513,12 +1519,14 @@ export interface ProjectService<
     variantId: string
   ): Promise<TableViewerVariantData | null>;
 
-  /** The table of a link (TableViewerData.links, TableViewerAction.link)
-   * and the context of its requests; null: the host has no links. */
-  loadTableViewerLink(
-    context: TableViewerContext,
+  /** The viewer of a link (TableViewerData.links, TableViewerAction.link,
+   * the links of a volume pane): a "table" decision, shown in the place of
+   * the viewer it comes from (context: of that viewer); null: the host has
+   * no links. */
+  resolveViewerLink(
+    context: Record<string, unknown>,
     target: TableViewerLinkTarget
-  ): Promise<TableViewerVariantData | null>;
+  ): Promise<AnalyzeViewerResolveDecision | null>;
 
   // ─────────────────────────────────────────────────────────────────────────────
   // Analyze Results (Coordinates 3D + linked tomograms)

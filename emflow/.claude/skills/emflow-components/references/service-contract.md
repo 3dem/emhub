@@ -16,7 +16,7 @@ with `?tomoTable` in the url to get a fake Tomograms table viewer with the
 Selected column, Create subset and the TS / Tomogram icon column; its tilt-series icon opens a fake `2x2`
 grid, with `&gridLayout=<layout>` for the other layouts; `?tomoTable=coords`
 gives a TomoCoordinates table whose tomogram icon shows particles on the
-slices; `?classesTable` a fake 3D classes table with its iterations in the Iteration select (`loadTableViewerVariant`), a fake `Analyze Results` link in its toolbar (`loadTableViewerLink`: the classes of the next iteration), the Selected column, Create subset and the gallery (`table.gallery`); `?compareTable` (`=self` for duplicates) a fake Coordinates Distances job view (Distance select, tomogram panes with particle sets recomputed at another distance by `fakeDataRequest`, the dev page's DataLoader transport); `?outputPrefix` gives the outputs a label prefix, `Out01`... for
+slices; `?classesTable` a fake 3D classes table with its iterations in the Iteration select (`loadTableViewerVariant`), a fake `Analyze Results` link in its toolbar (`resolveViewerLink`: the classes of the next iteration), the Selected column, Create subset and the gallery (`table.gallery`); `?compareTable` (`=self` for duplicates) a fake Coordinates Distances job view (Distance select, tomogram panes with particle sets recomputed at another distance by `fakeDataRequest`, the dev page's DataLoader transport); `?outputPrefix` gives the outputs a label prefix, `Out01`... for
 all but the first output of each protocol). Actions take 0.7 s there, to show the pane's loading state. Update
 it when the contract changes.
 
@@ -56,7 +56,7 @@ Argument names: `projectId` is the `projectName` passed to `mountProjectPage`
 | Wizards | `openWizard(projectId, protocolId, protocolClassName, wizardId, params)` -> `WizardOpenResult` `{errors?} \| {id, label, ui, inputs, data, warnings}`; `applyWizard(..., wizardId, params, outputs)` -> `{errors?} \| {params, warnings}`. `previewWizard(..., wizardId, params, outputs)` -> `WizardPreviewResult` `{errors?} \| {data, warnings}` (optional; data for the values being chosen, e.g. a tentative mask; EMhub `/api/wizard_preview`). `protocolId` is null for a new protocol, `params` the unsaved form values. Optional: without them the wizard buttons are hidden. EMhub: `/api/wizard_open`, `/api/wizard_apply` (`emwrap.base.wizards.Wizards`), errors returned (not shown by the svc) | wand hidden | ProtocolForm |
 | Outputs | `resolveAnalyzeViewer(ctx)` (see below) | `{handled:false}` | ProtocolNodeCard, ProtocolOutputsPanel |
 | | `fetchOutputPreview` | - | ProtocolOutputsPanel |
-| Table viewer | `resolveTableViewerAction`, `executeTableViewerEditAction`, `resolveTableViewerChildren`, `loadTableViewerVariant`, `loadTableViewerLink` (see below) | empty pane / failure / no children / null | table-viewer-pane |
+| Table viewer | `resolveTableViewerAction`, `executeTableViewerEditAction`, `resolveTableViewerChildren`, `loadTableViewerVariant`, `resolveViewerLink` (see below) | empty pane / failure / no children / null | table-viewer-pane |
 
 When adding a method: declare it in `ProjectService.ts`, add a default in
 `normalizeService.ts` if it is optional, implement it in EMhub's svc template
@@ -141,9 +141,10 @@ Return one of (`AnalyzeViewerResolveDecision`):
   no url after opening its own viewer (`visualizeOutput`), and an OTF
   dashboard url for `TiltSeriesAnalysis`.
 - `{handled: true, viewer: "table", title?, context, table}` -> `TableViewerDialog`.
-- `{handled: true, viewer: "volume", title?, pointerClass?, data? | source?: {path, payload}}`
+- `{handled: true, viewer: "volume", title?, pointerClass?, context?, data? | source?: {path, payload}}`
   -> `VolumeViewerDialog`: the VolumeViewer pane content inline or loaded
-  with the DataLoader (its `viewerConfig` sets the viewer).
+  with the DataLoader (its `viewerConfig` sets the viewer; its `links` are
+  buttons of the title bar, resolved with `context`, see the links below).
 - `{handled: true, viewer: "pdf", url, title?, pointerClass?}` ->
   `PdfViewerDialog`: the browser's own PDF viewer in an iframe with
   `src = url` (emflow does not fetch it, the url is from the host), and a
@@ -224,34 +225,49 @@ table: TableViewerData = {
   variants?: {label, value, options: [{id, label}]},   // other versions, e.g. iterations
   gallery?: {actionId, title, footer?, default?},       // a card per row (TableViewerGallery)
   colorColumn?,                                         // column showing the swatch of row.color in the table
-  links?: [{id, label, title?, icon?, target}] }        // other tables shown in the place of this one (toolbar buttons)
+  links?: [{id, label, title?, icon?, target}] }        // other viewers shown in the place of this one (toolbar buttons)
 ```
 
-- Links between tables (`links` of a table, `link` of an action:
-  `{id, label, icon?, disabled?, link?: target}`): the linked table is shown
-  in the place of the current one, in the same dialog. emflow calls
-  `svc.loadTableViewerLink(context, target)` -> `{context, table}`
-  (`TableViewerVariantData`; null: not supported, a toast) and
-  `TableViewerDialog.showLink` replaces the view with a new pane; the dialog
-  title is then the table's `title` and the chip its `pointerClass`, and the
-  gallery is shown or not as the new table's `gallery.default` says. `target`
-  is the host's (emflow only passes it back). Only `TableViewerDialog` gives
-  `onLink` to `TableViewerPane`: without it the toolbar links are not shown
-  and an action with a `link` shows its pane as before. Link icons
-  (`LINK_ICONS`): `plots`, `classes`, else an external-link icon. Unsaved
-  checkbox edits of the table that is left are dropped.
+- Links between viewers (`links` of a table, `link` of an action:
+  `{id, label, icon?, disabled?, link?: target}`, and the `links` of a
+  volume pane): the linked table is shown in the place of the current
+  viewer. emflow calls `svc.resolveViewerLink(context, target)` -> a `table`
+  analyze decision (null: not supported, a toast). From a table
+  (`TableViewerPane.openLink`) it replaces the view in the same dialog
+  (`TableViewerDialog.showLink`: a new pane; the dialog title is then the
+  table's `title`, the chip its `pointerClass`, and the gallery is shown or
+  not as the new table's `gallery.default` says). From the volume viewer
+  dialog: its pane content may have `links` (`TableViewerLink[]`), buttons
+  of its title bar; the decision goes to the host of the dialog
+  (`onDecision`; `ProtocolNodeCard` and `ProtocolOutputsPanel`:
+  `showLinkedViewer` shows the table dialog in its place), with the
+  `context` of the volume decision passed back. `target` is the host's
+  (emflow only passes it back). Without `onLink` / `onDecision` the links
+  are not shown and an action with a `link` shows its pane as before. Link
+  icons (`getTableViewerLinkIcon` in `TableViewerActionIcons.tsx`): `plots`,
+  `classes`, else an external-link icon. Unsaved checkbox edits of the table
+  that is left are dropped.
   EMhub: target = `{pointerClass, path, label?, rowId?}`
-  (`loadTableViewerLink` in `project_widget_svc.html` loads it like an
-  output, `get_table_view_data`, sets `initialAction` to `rowId` when that
-  row exists and adapts it for its `pointerClass`, e.g. the Selected column
-  and Create subset of `Classes3D`). The Analyze Results of a Relion 3D
-  classification (`RelionIterationsView`): the `classes` button of an
-  iteration (Show column, action `volumes`) links to the Classes3D table of
-  that iteration's optimiser STAR (`build_iterations_table(job_id=)`); the
-  Classes3D table has the toolbar link `Analyze Results`
-  (`_analyze_results_link`, in every iteration of its select) back to the
-  job view, at the row of the same iteration. The same classes are so
-  shown by one viewer from both places.
+  (`resolveViewerLink` in `project_widget_svc.html` loads the table like an
+  output, `get_table_view_data`, with `initialAction` at `rowId` when that
+  row exists, adapted for its `pointerClass`, e.g. the Selected column and
+  Create subset of `Classes3D`). The Analyze Results of the Relion jobs
+  (`RelionIterationsView`, `build_iterations_table(job_id=)`) and the
+  viewers of their outputs show the same thing from both places:
+  - 3D classification and initial model: the `classes` button of an
+    iteration (Show column, action `volumes`) links to the Classes3D table
+    of that iteration's optimiser STAR; the Classes3D table has the toolbar
+    link `Analyze Results` (in every iteration of its select) back to the
+    job view, at the row of the same iteration.
+  - Refine3D: no button (the user is not given two ways to the same view):
+    the map in the results pane of an iteration is built by
+    `build_volume_output_pane_content`, as the Volume output of the job
+    (same tools, mask and iterations to play).
+  - The pane of a Volume output that is a map of a Relion job with Analyze
+    Results (Refine3D, initial model, the class volumes of a 3D
+    classification) has the link `Analyze Results`
+    (`api_viewers.analyze_results_link`, shared with the Classes3D table),
+    at the row of the iteration of the map (`relion_iterations.map_optimiser`).
 - `selectAll` (boolean edit of an All row, e.g. the first row of the
   Classes3D table in EMhub's Selected column): its checkbox is checked
   when every other row with that edit (not disabled) is, and clicking it

@@ -206,10 +206,12 @@ def load_relion_iterations(root, job_dir, refine=False):
 def build_iterations_table(data, title, job_id=None):
     """ TableViewerData with the Overall row (its plots shown when the table
     is opened) and a row per iteration, the last first. job_id: the job
-    folder in the project; with it the 'classes' of an iteration (Class3D)
-    is a link to the table of its 3D classes (the Classes3D viewer of its
-    optimiser STAR, shown in the place of this table), instead of the pane
-    with its most populated classes. """
+    folder in the project; with it the 'classes' of an iteration (Class3D,
+    initial model) is a link to the table of its 3D classes (the Classes3D
+    viewer of its optimiser STAR, shown in the place of this table and
+    linked back to it), instead of the pane with its most populated classes.
+    Refine3D has no such link: the map of an iteration is in its results,
+    in the viewer of a Volume output (build_iteration_volumes_pane). """
     columns = [
         {'id': 'it', 'label': 'Iteration', 'align': 'left'},
         {'id': 'resolution', 'label': 'Resolution (Å)', 'align': 'right', 'sortable': True},
@@ -535,6 +537,7 @@ def build_iteration_volumes_pane(root, data, it):
     classes (Classes3D outputs). """
     # Imported here: the viewers are in the blueprints, that import this package
     from emhub.blueprints.api_viewers import (build_volume_viewer_pane_content,
+                                              build_volume_output_pane_content,
                                               MAP_VIEWER_CONFIG, with_relion_mask)
     from emhub.blueprints.api_viewers_spa import CLASS3D_MAX_VOXELS
 
@@ -555,7 +558,12 @@ def build_iteration_volumes_pane(root, data, it):
         else:
             res = it.values.get('resolution')
             title = f'Final map — {res:0.2f} Å' if res else 'Final map'
-        return _volume(title, volume, CLASS3D_MAX_VOXELS)
+        # As a Volume output of the job (the same viewer and tools), in the
+        # table: without its link back to it
+        content = build_volume_output_pane_content(root, volume)
+        content.pop('links', None)
+        content['title'] = title
+        return content
 
     if len(cells) == 1:
         return _volume(f'{it.label} — {cells[0][0]}', cells[0][1], CLASS3D_MAX_VOXELS)
@@ -625,6 +633,20 @@ def _parse_map(name):
     if m := _FINAL_MAP.match(name):
         return m['prefix'], 0, None, m['half'] or '', int(m['cls'])
     return None
+
+
+def map_optimiser(map_path):
+    """ File name of the optimiser STAR of the iteration of a Relion map
+    (the id of its row in the Analyze Results of the job), next to it, or
+    None when the name is not one of a Relion map or the file is missing. """
+    parsed = _parse_map(os.path.basename(map_path))
+    if not parsed:
+        return None
+    prefix, ct, it, _, _ = parsed
+    ct_part = f'ct{ct}_' if ct else ''
+    name = (f'{prefix}_optimiser.star' if it is None
+            else f'{prefix}_{ct_part}it{it:03d}_optimiser.star')
+    return name if os.path.exists(os.path.join(os.path.dirname(map_path), name)) else None
 
 
 def _map_model_star(folder, prefix, ct, it, half):
