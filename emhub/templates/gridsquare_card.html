@@ -1,7 +1,7 @@
 {% macro mic_row(label, value, id) -%}
-    <div class="row col-12 p-0 m-0">
-        <label class="text-muted col-8 text-right">{{ label }}</label>
-        <label class="col-4 text-right" id="{{ id }}">{{ value }}</label>
+    <div class="d-flex justify-content-between pl-2 pr-2">
+        <label class="text-muted text-nowrap mb-0 mr-1">{{ label }}</label>
+        <label class="text-nowrap mb-0" id="{{ id }}">{{ value }}</label>
     </div>
 {%- endmacro  %}
 
@@ -19,11 +19,18 @@
             <div class="col-12 pt-2 pb-2">
                 <h4 id="{{ card_id }}_name"></h4>
             </div>
-             {% set col = 12 if card_compact else 6 %}
-            <div class="col-{{col}} p-0 m-0">{{ mic_row('Micrographs', '0', card_id + '_micrographs') }}</div>
-            <div class="col-{{col}} p-0 m-0">{{ mic_row('Particles', '0', card_id + '_particles') }}</div>
-            <div class="col-{{col}} p-0 m-0" id="{{ card_id }}_defocus_hist" ></div>
-            <div class="col-{{col}} p-0 m-0" id="{{ card_id }}_resolution_hist"></div>
+            {# Counts with their histogram side by side, one below the other when narrow #}
+            {% set basis = '100%' if card_compact else '170px' %}
+            <div class="col-12 d-flex flex-wrap p-0 m-0">
+                <div style="flex: 1 1 {{ basis }}; min-width: 0">
+                    {{ mic_row('Micrographs', '0', card_id + '_micrographs') }}
+                    <div id="{{ card_id }}_defocus_hist"></div>
+                </div>
+                <div style="flex: 1 1 {{ basis }}; min-width: 0">
+                    {{ mic_row('Particles', '0', card_id + '_particles') }}
+                    <div id="{{ card_id }}_resolution_hist"></div>
+                </div>
+            </div>
         </div>
 
      </div>

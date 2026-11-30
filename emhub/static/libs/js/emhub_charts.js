@@ -1411,8 +1411,12 @@ class GridSquareCard extends Card {
                 $(self.jid('micrographs')).text(data.defocus.length);
                 $(self.jid('particles')).text(data.particles);
                 $(self.jid('image')).attr('src', 'data:image/png;base64,' + data.gridSquare.thumbnail);
-                create_hc_defocus_histogram(self.id('defocus_hist'), data.defocus, 80);
-                create_hc_resolution_histogram(self.id('resolution_hist'), data.resolution, 80);
+                // Histograms are side by side or stacked (when the card is narrow),
+                // keep them short when they take the whole card width
+                let histW = $(self.jid('defocus_hist')).width();
+                let percent = histW > 220 ? 50 : 80;
+                create_hc_defocus_histogram(self.id('defocus_hist'), data.defocus, percent);
+                create_hc_resolution_histogram(self.id('resolution_hist'), data.resolution, percent);
             }
             self.overlay.hide();
         });
@@ -1670,18 +1674,15 @@ function session_reload() {
 
 
 function session_resize(){
-
-    ctfPlots = document.getElementById('ctf_plots');
-    imgPlots = document.getElementById('image_plots');
-
-    if (ctfPlots != null && imgPlots != null) {
-        const width  = window.innerWidth || document.documentElement.clientWidth ||
-        document.body.clientWidth;
-        const height = window.innerHeight || document.documentElement.clientHeight ||
-        document.body.clientHeight;
-        ctfPlots.className = width < 2000 ? 'col-8' : 'col-5';
-        imgPlots.className = width < 2000 ? 'col-12' : 'col-5';
-    }
+    /* Columns with data-col-wide/data-col-narrow switch their Bootstrap column
+     * class with the window width. On narrow screens the CTF and polar plots
+     * fill the first row and the GridSquare/Micrograph cards go below. */
+    const width = window.innerWidth || document.documentElement.clientWidth ||
+                  document.body.clientWidth;
+    const attr = width < 2000 ? 'data-col-narrow' : 'data-col-wide';
+    document.querySelectorAll('[data-col-wide]').forEach(function(el) {
+        el.className = el.getAttribute(attr);
+    });
 
     //var canvas = document.getElementById("canvas_micrograph");
     var w = $("#canvas_micrograph").width();
@@ -1717,12 +1718,20 @@ function session_updateCounters(){
 
     // Picked particle coordinates
     session_setCounter('counter_picked', stats.coordinates.count);
-    session_setCounter('diff_picked', Math.round(stats.coordinates.count/nCtfs) + " / mic");
+    // Rate as "N / unit", or empty when it can not be computed (e.g. 0 hours)
+    function rate(n, d, unit, icon) {
+        let r = n / d;
+        if (!isFinite(r))
+            return "";
+        let prefix = icon ? '<i class="fas fa-tachometer-alt"></i> ' : '';
+        return prefix + Math.round(r) + " / " + unit;
+    }
+    session_setCounter('diff_picked', rate(stats.coordinates.count, nCtfs, 'mic'));
 
-    session_setCounter('ctf_diff', nCtfs - nMovies);
-    session_setCounter('ctf_speed', " " + Math.round(nCtfs/stats.ctfs.hours) + " / h");
-    //setCounter('diff_ctf', stats['numOfCtfs'] - stats['numOfMics']);
-    session_setCounter('imported_tag', " " + Math.round(nMovies/stats.movies.hours) + " / h");
+    let ctfDiff = nCtfs - nMovies;
+    session_setCounter('ctf_diff', ctfDiff ? ctfDiff : '');
+    session_setCounter('ctf_speed', rate(nCtfs, stats.ctfs.hours, 'h', true));
+    session_setCounter('imported_tag', rate(nMovies, stats.movies.hours, 'h', true));
 
     let extra = session_data.session.extra;
     let otf = extra.otf;
