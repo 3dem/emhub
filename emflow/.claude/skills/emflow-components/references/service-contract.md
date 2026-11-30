@@ -16,7 +16,7 @@ with `?tomoTable` in the url to get a fake Tomograms table viewer with the
 Selected column, Create subset and the TS / Tomogram icon column; its tilt-series icon opens a fake `2x2`
 grid, with `&gridLayout=<layout>` for the other layouts; `?tomoTable=coords`
 gives a TomoCoordinates table whose tomogram icon shows particles on the
-slices; `?classesTable` a fake 3D classes table with its iterations in the Iteration select (`loadTableViewerVariant`), the Selected column, Create subset and the gallery (`table.gallery`); `?compareTable` (`=self` for duplicates) a fake Coordinates Distances job view (Distance select, tomogram panes with particle sets recomputed at another distance by `fakeDataRequest`, the dev page's DataLoader transport); `?outputPrefix` gives the outputs a label prefix, `Out01`... for
+slices; `?classesTable` a fake 3D classes table with its iterations in the Iteration select (`loadTableViewerVariant`), a fake `Analyze Results` link in its toolbar (`loadTableViewerLink`: the classes of the next iteration), the Selected column, Create subset and the gallery (`table.gallery`); `?compareTable` (`=self` for duplicates) a fake Coordinates Distances job view (Distance select, tomogram panes with particle sets recomputed at another distance by `fakeDataRequest`, the dev page's DataLoader transport); `?outputPrefix` gives the outputs a label prefix, `Out01`... for
 all but the first output of each protocol). Actions take 0.7 s there, to show the pane's loading state. Update
 it when the contract changes.
 
@@ -56,7 +56,7 @@ Argument names: `projectId` is the `projectName` passed to `mountProjectPage`
 | Wizards | `openWizard(projectId, protocolId, protocolClassName, wizardId, params)` -> `WizardOpenResult` `{errors?} \| {id, label, ui, inputs, data, warnings}`; `applyWizard(..., wizardId, params, outputs)` -> `{errors?} \| {params, warnings}`. `previewWizard(..., wizardId, params, outputs)` -> `WizardPreviewResult` `{errors?} \| {data, warnings}` (optional; data for the values being chosen, e.g. a tentative mask; EMhub `/api/wizard_preview`). `protocolId` is null for a new protocol, `params` the unsaved form values. Optional: without them the wizard buttons are hidden. EMhub: `/api/wizard_open`, `/api/wizard_apply` (`emwrap.base.wizards.Wizards`), errors returned (not shown by the svc) | wand hidden | ProtocolForm |
 | Outputs | `resolveAnalyzeViewer(ctx)` (see below) | `{handled:false}` | ProtocolNodeCard, ProtocolOutputsPanel |
 | | `fetchOutputPreview` | - | ProtocolOutputsPanel |
-| Table viewer | `resolveTableViewerAction`, `executeTableViewerEditAction`, `resolveTableViewerChildren`, `loadTableViewerVariant` (see below) | empty pane / failure / no children / null | table-viewer-pane |
+| Table viewer | `resolveTableViewerAction`, `executeTableViewerEditAction`, `resolveTableViewerChildren`, `loadTableViewerVariant`, `loadTableViewerLink` (see below) | empty pane / failure / no children / null | table-viewer-pane |
 
 When adding a method: declare it in `ProjectService.ts`, add a default in
 `normalizeService.ts` if it is optional, implement it in EMhub's svc template
@@ -217,19 +217,58 @@ table: TableViewerData = {
   title?, columns: [{id, label, align?, width?, sortable?, actions?}],   // action: {id, label, icon?, disabled?}
   rows: [{id, cells: {colId: value}, data?, actions?, defaultAction?,
           cellContexts?: {colId: {edit?: {type: "boolean", field, checked?, selectAll?}, actions?, children?}},
-          children?, gallery?, pinned?}],   // gallery: false, no card (only in the table); pinned: first, out of the sort
+          children?, gallery?, pinned?, color?}],   // gallery: false, no card (only in the table); pinned: first, out of the sort;
+                                                   // color: of the row's item, the swatch and bottom strip of its gallery card
   actions?, editActions?: [{id, label, requiresChanges?}], page?,
   initialAction?: {rowId, actionId?, columnId?},
   variants?: {label, value, options: [{id, label}]},   // other versions, e.g. iterations
-  gallery?: {actionId, title, footer?, default?} }      // a card per row (TableViewerGallery)
+  gallery?: {actionId, title, footer?, default?},       // a card per row (TableViewerGallery)
+  colorColumn?,                                         // column showing the swatch of row.color in the table
+  links?: [{id, label, title?, icon?, target}] }        // other tables shown in the place of this one (toolbar buttons)
 ```
 
+- Links between tables (`links` of a table, `link` of an action:
+  `{id, label, icon?, disabled?, link?: target}`): the linked table is shown
+  in the place of the current one, in the same dialog. emflow calls
+  `svc.loadTableViewerLink(context, target)` -> `{context, table}`
+  (`TableViewerVariantData`; null: not supported, a toast) and
+  `TableViewerDialog.showLink` replaces the view with a new pane; the dialog
+  title is then the table's `title` and the chip its `pointerClass`, and the
+  gallery is shown or not as the new table's `gallery.default` says. `target`
+  is the host's (emflow only passes it back). Only `TableViewerDialog` gives
+  `onLink` to `TableViewerPane`: without it the toolbar links are not shown
+  and an action with a `link` shows its pane as before. Link icons
+  (`LINK_ICONS`): `plots`, `classes`, else an external-link icon. Unsaved
+  checkbox edits of the table that is left are dropped.
+  EMhub: target = `{pointerClass, path, label?, rowId?}`
+  (`loadTableViewerLink` in `project_widget_svc.html` loads it like an
+  output, `get_table_view_data`, sets `initialAction` to `rowId` when that
+  row exists and adapts it for its `pointerClass`, e.g. the Selected column
+  and Create subset of `Classes3D`). The Analyze Results of a Relion 3D
+  classification (`RelionIterationsView`): the `classes` button of an
+  iteration (Show column, action `volumes`) links to the Classes3D table of
+  that iteration's optimiser STAR (`build_iterations_table(job_id=)`); the
+  Classes3D table has the toolbar link `Analyze Results`
+  (`_analyze_results_link`, in every iteration of its select) back to the
+  job view, at the row of the same iteration. The same classes are so
+  shown by one viewer from both places.
 - `selectAll` (boolean edit of an All row, e.g. the first row of the
   Classes3D table in EMhub's Selected column): its checkbox is checked
   when every other row with that edit (not disabled) is, and clicking it
   checks or unchecks them all; it is derived, never a draft edit, and the
   right-click selection commands skip it. EMhub's host sets it from the
   server row's `selectAll` and leaves that row out of the subset items.
+- `color` (row): EMhub gives each 3D class and each volume of a list the
+  color of its position (`api_viewers.map_color`: the viewer's map color,
+  then its `OVERLAY_COLORS`), as `row.color` and in `cells.color` (sent back
+  with the row actions). The same colors go to the All pane (`defaults.iso.color` of
+  the first map and `overlays[].color`) and to the pane of each map alone
+  (`with_map_color` -> `defaults.iso.color`), so a class has one color in its card,
+  in the tiled or overlaid view and when opened alone. In the table the
+  swatch is before the cell of `table.colorColumn` (`classId`). A color
+  changed in the viewer's panel only lasts while that viewer is open: the
+  host's colors are used again when it is opened again (by design, so the
+  classes always have different, known colors).
 - `gallery`: the table can be shown as a gallery (`TableViewerGallery.tsx`,
   a Table / Gallery toggle in the toolbar; `default: true` shows it first).
   Each card resolves `actionId` for its row (`resolveTableViewerAction`
