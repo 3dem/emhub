@@ -253,9 +253,10 @@ class RelionSessionData(SessionData):
         for row in self.movDataTable:
             yield row.TimeStamp
 
-    def row_to_mic(self, row):
+    def row_to_mic(self, row, micId=None):
         movRow = self.movDataDict[row.rlnImageId]
         return {
+            'micId': micId,
             'micrograph': row.rlnMicrographName,
             'ctfImage': row.rlnCtfImage,
             'ctfDefocus': row.rlnDefocusU,
@@ -267,10 +268,23 @@ class RelionSessionData(SessionData):
         }
 
     def get_micrographs(self):
-        """ Return an iterator over the micrographs' CTF information. """
-        d = self.micDataDict
-        for k in sorted(d.keys()):
-            yield self.row_to_mic(d[k])
+        """ Return an iterator over the micrographs' CTF information, in
+        acquisition order (the movie file TimeStamp from the import).
+        The rlnImageId is not the acquisition order: the import assigns it in
+        the order the files are found, and files transferred late get higher
+        ids than newer ones. Each mic has 'micId', its 1-based position in
+        micDataTable, the index used by load_micrograph_data.
+        """
+        movDict = self.movDataDict
+
+        def _key(item):
+            row = item[1]
+            movRow = movDict.get(row.rlnImageId)
+            return getattr(movRow, 'TimeStamp', 0) or 0, row.rlnImageId
+
+        rows = enumerate(self.micDataTable or [], start=1)
+        for micId, row in sorted(rows, key=_key):
+            yield self.row_to_mic(row, micId=micId)
 
     def get_ctfs_runid(self):
         """ Return the run_id for the ctfs used for the general session overview. """

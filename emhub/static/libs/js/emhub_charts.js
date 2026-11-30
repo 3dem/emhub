@@ -60,12 +60,22 @@ function create_hc_polar(charDivId, data, label, config){
 }
 
 function create_hc_series(container, data, config) {
+    // Points are sorted by x (acquisition time)
     function get_micIndex(x) {
-        for (var i = 0; i < data.length; ++i) {
+        let n = data.length;
+        if (n > 0 && x === data[n - 1][0])
+            return n - 1;
+        for (var i = 0; i < n - 1; ++i) {
             if (x >= data[i][0] && x <= data[i+1][0])
                return x - data[i][0] < data[i+1][0] - x ? i : i + 1;
         }
         return -1;
+    }
+
+    // Id to load the micrograph of a point (if the plot order is not the
+    // micrographs table order, config.micIds maps it)
+    function get_micId(micIndex) {
+        return config.micIds ? config.micIds[micIndex] : micIndex + 1;
     }
 
     var mylabel = config.label;
@@ -85,10 +95,10 @@ function create_hc_series(container, data, config) {
                 formatter: function() {
                     var micIndex = get_micIndex(this.x);
                     var tooltip = '';
-                    if (micIndex > 0) {
+                    if (micIndex >= 0) {
                         let gs = nonEmpty(session_data) ? session_data.gridsquares[micIndex] : '';
                         tooltip = '<span>' + gs + '</span><br/><br/>' +
-                            '<b>Micrograph ' + (micIndex+1) + '</b><br/>' +
+                            '<b>Micrograph ' + get_micId(micIndex) + '</b><br/>' +
                             mylabel + ": " + data[micIndex][1].toFixed(2) + " " + mysuffix + '<br/>';
                     }
                     return tooltip;
@@ -147,8 +157,8 @@ function create_hc_series(container, data, config) {
                 events: {
                     click: function () {
                         var micIndex = get_micIndex(this.x);
-                        if (micIndex > 0)
-                            mic_card.loadMicData(micIndex + 1);
+                        if (micIndex >= 0)
+                            mic_card.loadMicData(get_micId(micIndex));
                     }
                 }
             }
@@ -165,7 +175,8 @@ function create_hc_defocus_series(containerId, data) {
         suffix: 'µm',
         minY: data.min * 0.9,
         maxY: data.max * 1.1, //Math.max(...data),
-        gsLines: data.lines
+        gsLines: data.lines,
+        micIds: data.micIds
     }
     return create_hc_series(containerId, data.points, config);
 }
@@ -178,7 +189,8 @@ function create_hc_resolution_series(containerId, data) {
         suffix: 'Å',
         minY: data.min * 0.9,
         maxY: data.max * 1.1,
-        gsLines: data.lines
+        gsLines: data.lines,
+        micIds: data.micIds
     }
     return create_hc_series(containerId, data.points, config);
 }
@@ -1634,7 +1646,9 @@ function session_getData(attrs) {
                     var new_count = session_data.resolution.length;
                     if (new_count > count) {
                         session_updatePlots();
-                        mic_card.loadMicData(new_count);
+                        // Show the last acquired micrograph
+                        let micIds = session_data.micIds;
+                        mic_card.loadMicData(nonEmpty(micIds) ? micIds[new_count - 1] : new_count);
                     }
 
                     if (session_data.session.status != "finished") {
@@ -1769,6 +1783,7 @@ function session_updatePlots() {
         session_plots.defocus = create_hc_defocus_series('defocus_plot', {
             points: data_defocus,
             lines: gsLines,
+            micIds: session_data.micIds,
             min: Math.min(...session_data.defocus),
             max: Math.max(...session_data.defocus)
         }, );
@@ -1778,6 +1793,7 @@ function session_updatePlots() {
         session_plots.resolution = create_hc_resolution_series('resolution_plot', {
             points: data_resolution,
             lines: gsLines,
+            micIds: session_data.micIds,
             min: Math.min(...session_data.resolution),
             max: Math.max(...session_data.resolution)
         });

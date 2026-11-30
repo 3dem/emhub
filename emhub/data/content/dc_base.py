@@ -744,6 +744,7 @@ class DataContent:
         tsRange = {}
         beamshifts = []
         tsList = []
+        micIds = []  # Ids used to load each micrograph (load_micrograph_data)
 
         sdata = self.app.dm.get_processing_project(session_id=session.id)['project']
 
@@ -774,6 +775,7 @@ class DataContent:
                 for i, mic in enumerate(sdata.get_micrographs()):
                     micFn = mic['micrograph']
                     micName = mic.get('micName', micFn)
+                    micIds.append(mic.get('micId') or i + 1)
                     gridsquares.append(mic.get('gs', None))
                     if not defocus:
                         firstMic = micFn
@@ -813,6 +815,7 @@ class DataContent:
                 'resolution': resolution,
                 'tsRange': tsRange,
                 'timestamps': tsList,
+                'micIds': micIds,
                 'beamshifts': beamshifts,
                 'defocus_bins': dbins.toList(),
                 'resolution_bins': rbins.toList(),
