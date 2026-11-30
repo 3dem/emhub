@@ -270,7 +270,7 @@ def build_spa_table(full_path, type_key, root=None):
     if type_key == 'particles':
         return build_particles_table(full_path)
     if type_key == 'classes3d':
-        return build_classes3d_table(full_path)
+        return build_classes3d_table(full_path, root=root)
     if type_key == 'volumes':
         return build_volumes_table(full_path, root)
 
@@ -845,12 +845,34 @@ def _resolution(value):
     return round(v, 2) if 0 < v < 999 else None
 
 
-def build_classes3d_table(full_path):
+def _analyze_results_link(full_path, root):
+    """ Link (TableViewerData.links) from the 3D classes of an iteration to
+    the Analyze Results of its job (the 'relion-iterations' job view), at
+    the row of that iteration; None outside a project. """
+    # Imported here: the job views use the viewers of the blueprints
+    from emhub.data.processing.job_views import RelionIterationsView, job_view_value
+
+    if not root:
+        return None
+    job_dir = os.path.dirname(os.path.abspath(full_path))
+    job_id = os.path.relpath(job_dir, os.path.abspath(root))
+    view = RelionIterationsView()
+    if job_id.startswith('..') or not view.available(job_dir):
+        return None
+    return {'id': 'analyze-results', 'label': view.label, 'icon': 'plots',
+            'title': 'The plots and results of the iterations of the job',
+            'target': {'pointerClass': 'JobView', 'label': view.label,
+                       'path': job_view_value(job_id, view.id),
+                       'rowId': os.path.basename(full_path)}}
+
+
+def build_classes3d_table(full_path, root=None):
     """Table with one row per 3D class of a Relion iteration: the class id
     (from the volume filename), the class volume, its number of particles
     (counted from the data STAR of the iteration), their percentage of
     the total and its estimated resolution (model STAR). The other
-    iterations of the job are given as variants (the viewer's select). """
+    iterations of the job are given as variants (the viewer's select), and
+    the Analyze Results of the job as a link (root: the project). """
     from collections import Counter
 
     spec = SPA_TABLE_VIEW_SPECS['classes3d']
@@ -910,6 +932,8 @@ def build_classes3d_table(full_path):
              'gallery': spec['gallery'],
              # The swatch of the row colors (see map_color)
              'colorColumn': 'classId'}
+    if link := _analyze_results_link(full_path, root):
+        table['links'] = [link]
     return table
 
 

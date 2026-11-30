@@ -203,9 +203,13 @@ def load_relion_iterations(root, job_dir, refine=False):
 
 # ---------------------------- Table -------------------------------------
 
-def build_iterations_table(data, title):
+def build_iterations_table(data, title, job_id=None):
     """ TableViewerData with the Overall row (its plots shown when the table
-    is opened) and a row per iteration, the last first. """
+    is opened) and a row per iteration, the last first. job_id: the job
+    folder in the project; with it the 'classes' of an iteration (Class3D)
+    is a link to the table of its 3D classes (the Classes3D viewer of its
+    optimiser STAR, shown in the place of this table), instead of the pane
+    with its most populated classes. """
     columns = [
         {'id': 'it', 'label': 'Iteration', 'align': 'left'},
         {'id': 'resolution', 'label': 'Resolution (Å)', 'align': 'right', 'sortable': True},
@@ -240,8 +244,13 @@ def build_iterations_table(data, title):
         row = {'id': i.name, 'cells': cells, 'actions': [],
                'defaultAction': dict(ACTION_ITERATION)}
         if not data.refine:
+            classes = dict(ACTION_VOLUMES)
+            if job_id:
+                classes['link'] = {'pointerClass': 'Classes3D',
+                                   'label': f'3D classes — {i.label}',
+                                   'path': f'{job_id}/{i.name}'}
             row['cellContexts'] = {SHOW_COLUMN: {'actions': [
-                dict(ACTION_ITERATION, label='plots'), dict(ACTION_VOLUMES)]}}
+                dict(ACTION_ITERATION, label='plots'), classes]}}
         rows.append(row)
 
     n = sum(not i.final for i in data.iterations)

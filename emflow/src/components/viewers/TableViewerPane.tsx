@@ -19,7 +19,7 @@ import {
     Tooltip,
     Typography,
 } from "@mui/material";
-import { ChevronDown, ChevronRight, LayoutGrid, MoreHorizontal, Search, Table2 } from "lucide-react";
+import { BarChart3, Boxes, ChevronDown, ChevronRight, ExternalLink, LayoutGrid, MoreHorizontal, Search, Table2 } from "lucide-react";
 import { useProjectRefresh } from "@/context/ProjectRefreshContext";
 import { TableValuesContext } from "./TableValuesContext";
 import {
@@ -29,6 +29,7 @@ import {
 
 import type {
     TableViewerAction,
+    TableViewerLinkTarget,
     TableViewerCell,
     TableViewerCellContext,
     TableViewerContext,
@@ -64,6 +65,10 @@ type TableViewerPaneProps = {
      * inPlace: for values of a pane (TableValuesContext), the pane and the
      * selection stay. */
     onVariant?: (view: TableViewerVariantData, inPlace?: boolean) => void;
+    /** Shows another table in the place of this one (TableViewerData.links
+     * and the actions with a `link`); without it the links are not shown
+     * and those actions show their pane. */
+    onLink?: (view: TableViewerVariantData) => void;
     /** Gallery view settings (TableViewerData.gallery), kept by the host
      * across versions of the table; the pane keeps its own if omitted. */
     galleryState?: GalleryViewState;
@@ -89,6 +94,9 @@ type TableViewerChildrenScope = {
     columnId?: string;
     cellContext?: TableViewerCellContext;
 };
+
+/** Icons of the links to other tables (TableViewerLink.icon). */
+const LINK_ICONS: Record<string, typeof ExternalLink> = { plots: BarChart3, classes: Boxes };
 
 function formatCellValue(value: TableViewerCell): string {
     if (value === null || value === undefined) return "";
@@ -178,6 +186,7 @@ export default function TableViewerPane({
     context,
     table,
     onVariant,
+    onLink,
     galleryState: givenGalleryState,
     onGalleryStateChange,
 }: TableViewerPaneProps) {
@@ -202,6 +211,22 @@ export default function TableViewerPane({
         } catch (error) {
             toast.error(error instanceof Error ? error.message : String(error));
             setVariantLoading(null);
+        }
+    };
+    // Another table in the place of this one (a link of the toolbar or of
+    // an action), loaded by the host
+    const links = onLink ? table.links : undefined;
+    const [linkLoading, setLinkLoading] = useState(false);
+    const openLink = async (target: TableViewerLinkTarget, label: string) => {
+        if (!onLink || linkLoading) return;
+        setLinkLoading(true);
+        try {
+            const view = await svc.loadTableViewerLink(context, target);
+            if (!view) throw new Error(`The host cannot show ${label}.`);
+            onLink(view);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : String(error));
+            setLinkLoading(false);
         }
     };
     // Values chosen in the pane (TableValuesContext): the version of the
@@ -472,6 +497,11 @@ export default function TableViewerPane({
         remember = true,
     ) => {
         if (action.disabled) return;
+        // Another table instead of a pane
+        if (action.link && onLink) {
+            void openLink(action.link, action.label);
+            return;
+        }
         if (remember && row) {
             lastActionRef.current = { actionId: action.id, columnId };
         }
@@ -1722,6 +1752,33 @@ export default function TableViewerPane({
                             ? `${totalRows} items`
                             : `${table.rows.length} / ${totalRows} loaded`}
                     </Typography>
+
+                    {links?.map((link) => {
+                        const LinkIcon = LINK_ICONS[link.icon ?? ""] ?? ExternalLink;
+                        return (
+                            <Tooltip key={link.id} title={link.title ?? `Show ${link.label}`}>
+                                <span>
+                                    <Button
+                                        size="small"
+                                        variant="outlined"
+                                        disabled={linkLoading}
+                                        startIcon={<LinkIcon size={14} />}
+                                        onClick={() => void openLink(link.target, link.label)}
+                                        sx={{
+                                            height: 34,
+                                            borderRadius: 2,
+                                            textTransform: "none",
+                                            fontSize: "0.76rem",
+                                            whiteSpace: "nowrap",
+                                        }}
+                                    >
+                                        {link.label}
+                                    </Button>
+                                </span>
+                            </Tooltip>
+                        );
+                    })}
+                    {linkLoading && <CircularProgress size={16} />}
 
                     {variants && variants.options.length > 1 && (
                         <TextField

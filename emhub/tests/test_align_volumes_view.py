@@ -256,6 +256,10 @@ class TestAlignVolumesView(unittest.TestCase):
         optimiser = os.path.join(job, 'run_it025_optimiser.star')
         open(optimiser, 'w').close()
         table = build_classes3d_table(optimiser)
+        # Outside a project: no link to the Analyze Results of the job
+        self.assertNotIn('links', table)
+        table = build_classes3d_table(optimiser, root=self.root)
+        self.assertEqual(table['links'][0]['target']['path'], 'Class3D/job040#relion-iterations')
         rows = table['rows']
         self.assertEqual([r['id'] for r in rows], ['all', 1, 2])
         self.assertEqual(rows[0]['defaultAction']['id'], 'allmaps')

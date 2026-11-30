@@ -213,6 +213,22 @@ export type TableViewerCell =
   | null
   | undefined;
 
+/** Another table of the host (e.g. the 3D classes of an iteration, the
+ * Analyze Results of their job), shown in the place of the current one by
+ * loadTableViewerLink. Its fields are the host's (emflow passes it back). */
+export type TableViewerLinkTarget = Record<string, unknown>;
+
+/** A link of a table to another one, a button of its toolbar. */
+export type TableViewerLink = {
+  id: string;
+  label: string;
+  /** Tooltip. */
+  title?: string;
+  /** Named icon ("plots", "classes"). */
+  icon?: string;
+  target: TableViewerLinkTarget;
+};
+
 export type TableViewerAction = {
   id: string;
   label: string;
@@ -220,6 +236,10 @@ export type TableViewerAction = {
    * label as tooltip, never used as the cell's link; unknown names show the label. */
   icon?: string;
   disabled?: boolean;
+  /** The action shows another table in the place of this one (see
+   * TableViewerLinkTarget), instead of a pane (when the viewer can: in
+   * TableViewerDialog). */
+  link?: TableViewerLinkTarget;
 };
 
 export type TableViewerEditAction = {
@@ -1491,6 +1511,13 @@ export interface ProjectService<
   loadTableViewerVariant(
     context: TableViewerContext,
     variantId: string
+  ): Promise<TableViewerVariantData | null>;
+
+  /** The table of a link (TableViewerData.links, TableViewerAction.link)
+   * and the context of its requests; null: the host has no links. */
+  loadTableViewerLink(
+    context: TableViewerContext,
+    target: TableViewerLinkTarget
   ): Promise<TableViewerVariantData | null>;
 
   // ─────────────────────────────────────────────────────────────────────────────

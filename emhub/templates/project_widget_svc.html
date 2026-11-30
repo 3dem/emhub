@@ -1094,6 +1094,25 @@ var svc = {
     };
   },
 
+  // Another table shown in the place of the current one (a link of a table
+  // or of an action, TableViewerData.links / TableViewerAction.link), e.g.
+  // the 3D classes of an iteration from the Analyze Results of its job and
+  // back. target (from the server): {pointerClass, path, label?, rowId?};
+  // rowId: the row shown first in the new table (its default action)
+  async loadTableViewerLink(context, target) {
+    var tableViewData = await loadTableViewData(target.path, target.pointerClass);
+    if (!tableViewData.rows || !tableViewData.rows.length)
+      throw new Error('Could not load ' + (target.label || target.path));
+    if (target.rowId != null && tableViewData.rows.some(function (row) {
+          return String(row.id) === String(target.rowId); }))
+      tableViewData.initialAction = { rowId: target.rowId };
+    return {
+      context: { ...context, pointerClass: target.pointerClass, outputPath: target.path,
+                 outputName: target.label || context.outputName },
+      table: adaptTableViewData(tableViewData, target.path, target.pointerClass),
+    };
+  },
+
   /**
    * Create a subset with the rows left checked in the 'Selected' column
    * (or, from a 'Coordinates Distances' table, without its duplicates or

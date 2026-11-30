@@ -278,6 +278,18 @@ class TestRelionIterations(unittest.TestCase):
         show = table['rows'][1]['cellContexts']['show']['actions']
         self.assertEqual([(a['id'], a['label']) for a in show],
                          [('iteration', 'plots'), ('volumes', 'classes')])
+        # 'classes' is a link to the table of the 3D classes of the iteration
+        # (the Classes3D viewer), which links back to this row
+        link = show[1]['link']
+        self.assertEqual(link, {'pointerClass': 'Classes3D', 'label': '3D classes — Iteration 2',
+                                'path': f'{job}/run_it002_optimiser.star'})
+        self.assertNotIn('link', show[0])
+        from emhub.blueprints.api_viewers_spa import _analyze_results_link
+        back = _analyze_results_link(os.path.join(self.root, link['path']), self.root)
+        self.assertEqual(back['target'], {'pointerClass': 'JobView', 'label': 'Analyze Results',
+                                          'path': value, 'rowId': 'run_it002_optimiser.star'})
+        self.assertIn(back['target']['rowId'], [r['id'] for r in table['rows']])
+        self.assertIsNone(_analyze_results_link(os.path.join(self.root, link['path']), None))
         self.assertEqual(table['rows'][1]['actions'], [])
         self.assertNotIn('cellContexts', table['rows'][0])
 
