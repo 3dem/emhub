@@ -22,6 +22,8 @@ type Props = {
   fps: number;
   /** Maps loaded (decoded) so far, by index. */
   loaded: boolean[];
+  /** Every map is loaded (or failed): until then Play waits for them. */
+  ready: boolean;
   /** Width of the bar (the scene: it is under it). */
   width: number;
   onIndex: (i: number) => void;
@@ -57,7 +59,9 @@ function useInk(ref: React.RefObject<HTMLDivElement | null>) {
 }
 
 export default function IterationsBar(props: Props) {
-  const { items, index, playing, fps, loaded, width } = props;
+  const { items, index, playing, fps, loaded, ready, width } = props;
+  // Play pressed before the maps came: it starts by itself once they do
+  const waiting = playing && !ready;
   const root = useRef<HTMLDivElement>(null);
   const ink = useInk(root);
   const cur = items[index];
@@ -158,7 +162,9 @@ export default function IterationsBar(props: Props) {
   return (
     <div ref={root} className={styles.iterBar} style={{ width }}>
       <div className={styles.iterRow}>
-        <button type="button" className={styles.iterPlay} title={playing ? "Pause" : "Play the iterations"}
+        <button type="button" className={styles.iterPlay} title={waiting ? "Waiting for the maps to load: it plays once they are (click to cancel)"
+                  : playing ? "Pause"
+                  : ready ? "Play the iterations" : "Play the iterations (once their maps are loaded)"}
                 onClick={() => props.onPlaying(!playing)}>
           {playing ? <Pause size={16} /> : <Play size={16} />}
         </button>
@@ -169,9 +175,10 @@ export default function IterationsBar(props: Props) {
         <select value={fps} title="Iterations per second" onChange={(e) => props.onFps(Number(e.target.value))}>
           {ITERATION_FPS.map((f) => <option key={f} value={f}>{f}/s</option>)}
         </select>
-        {nLoaded < items.length && (
-          <span className={styles.iterLoaded} title="Maps loaded (all are loaded in the background)">
-            {nLoaded}/{items.length} loaded
+        {(nLoaded < items.length || waiting) && (
+          <span className={styles.iterLoaded} data-waiting={waiting || undefined}
+                title={ready ? "Maps that could be loaded" : "Maps loaded (all are loaded in the background; the playback starts once they are)"}>
+            {waiting ? `Loading the maps ${nLoaded}/${items.length}…` : `${nLoaded}/${items.length} loaded`}
           </span>
         )}
       </div>

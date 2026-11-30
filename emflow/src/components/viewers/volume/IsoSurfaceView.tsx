@@ -118,8 +118,9 @@ type Props = {
    * decoded in the background (two at a time, the detail of this one), so
    * they show at once; null entries are skipped. */
   preload?: (DensitySource | null)[];
-  /** Index (in preload) of a density loaded in the background. */
-  onPreloaded?: (index: number) => void;
+  /** Index (in preload) of a density loaded in the background (ok), or
+   * that could not be loaded. */
+  onPreloaded?: (index: number, ok: boolean) => void;
   /** The density shown now is the one of `density` (playback waits for it). */
   onShown?: (density: VolumeDensity | DensitySource) => void;
   /** Color the surface by this map (decoded, on the same box), e.g. a local
@@ -587,7 +588,8 @@ const IsoSurfaceView = forwardRef<IsoSurfaceHandle, Props>(function IsoSurfaceVi
           const d = r && r.density ? r.density : r;
           return d ? prepareDensity(d) : 0;
         })
-        .then(() => { if (live) onPreloadedRef.current?.(i); }, () => undefined)
+        .then(() => true, () => false)
+        .then((ok) => { if (live) onPreloadedRef.current?.(i, ok); })
         .then(next);
     };
     next();

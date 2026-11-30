@@ -909,6 +909,8 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     }, [iterLoad]);
     const [iterIdx, setIterIdx] = useState<number | null>(null);
     const [iterLoaded, setIterLoaded] = useState<boolean[]>([]);
+    // Maps that could not be loaded (the playback does not wait for them)
+    const [iterFailed, setIterFailed] = useState<boolean[]>([]);
     const [playing, setPlaying] = useState(false);
     const [iterFps, setIterFps] = useState(2);
     // The play bar and charts of the iterations (3D volume): the toolbar's
@@ -917,22 +919,37 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     useEffect(() => {
       setIterIdx(iters ? iters.current : null);
       setIterLoaded(iters ? iters.items.map((_, i) => i === iters.current) : []);
+      setIterFailed(iters ? iters.items.map(() => false) : []);
       setPlaying(false);
     }, [iters]);
     const isoDensity: VolumeDensity | DensitySource | null = iters && iterIdx !== null && iterIdx !== iters.current
       ? iters.items[iterIdx].density : volume.density ?? null;
     const iterPreload = useMemo(
       () => (iters ? iters.items.map((it, i) => (i === iters.current ? null : it.density)) : undefined), [iters]);
-    const onIterPreloaded = useCallback((i: number) => {
-      setIterLoaded((cur) => (cur[i] ? cur : cur.map((v, j) => v || j === i)));
+    const onIterPreloaded = useCallback((i: number, ok: boolean) => {
+      const set = ok ? setIterLoaded : setIterFailed;
+      set((cur) => (cur[i] ? cur : cur.map((v, j) => v || j === i)));
     }, []);
-    // Playback: the next iteration once the shown one is drawn, after 1/fps
+    // Every map is loaded and decoded (or failed): the playback only starts
+    // then, so no iteration waits for its request and the speed is even
+    const iterReady = iterLoaded.length > 0 && iterLoaded.every((v, i) => v || iterFailed[i]);
+    // Playback: the next iteration once the shown one is drawn, 1/fps after
+    // the last change (the time to draw it is part of the period)
     const [isoShown, setIsoShown] = useState<VolumeDensity | DensitySource | null>(null);
+    const iterStepAt = useRef(0);
     useEffect(() => {
-      if (!playing || !iters || iterIdx === null || isoShown !== isoDensity) return undefined;
-      const timer = window.setTimeout(() => setIterIdx((i) => ((i ?? 0) + 1) % iters.items.length), 1000 / iterFps);
+      if (!playing || !iterReady || !iters || iterIdx === null || isoShown !== isoDensity) return undefined;
+      const wait = Math.max(0, iterStepAt.current + 1000 / iterFps - performance.now());
+      const timer = window.setTimeout(() => {
+        iterStepAt.current = performance.now();
+        setIterIdx((i) => ((i ?? 0) + 1) % iters.items.length);
+      }, wait);
       return () => window.clearTimeout(timer);
-    }, [playing, iters, iterIdx, isoShown, isoDensity, iterFps]);
+    }, [playing, iterReady, iters, iterIdx, isoShown, isoDensity, iterFps]);
+    // The first step a whole period after Play (or after the maps come)
+    useEffect(() => {
+      if (playing && iterReady) iterStepAt.current = performance.now();
+    }, [playing, iterReady]);
 
     // The Slices of a map have their own iteration (a select, no playback:
     // the 3D volume playing does not change them), drawn from its grid once
@@ -1831,7 +1848,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
                                 below={iters && iterIdx !== null && iterCharts ? (
                                   <div ref={iterBarRef}>
                                     <IterationsBar items={iters.items} index={iterIdx} playing={playing} fps={iterFps}
-                                                   loaded={iterLoaded} width={sizeIso[0]}
+                                                   loaded={iterLoaded} ready={iterReady} width={sizeIso[0]}
                                                    onIndex={setIterIdx} onPlaying={setPlaying} onFps={setIterFps} />
                                   </div>
                                 ) : null}

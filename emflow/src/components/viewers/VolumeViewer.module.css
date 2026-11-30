@@ -751,6 +751,12 @@
   white-space: nowrap;
 }
 
+/* Play pressed, waiting for the maps */
+.iterLoaded[data-waiting] {
+  color: inherit;
+  font-weight: 600;
+}
+
 .iterCharts {
   display: flex;
   gap: 12px;
