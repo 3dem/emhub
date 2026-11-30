@@ -79,12 +79,64 @@ def register_content(dc):
 
     @dc.content
     def raw_booking_list(**kwargs):
+        """ Bookings (all, or the ones of a 'user') as a list of plain dicts
+        ('rows'), that the template passes as JSON to DataTables, which only
+        renders the visible page (HTML for each row was too slow).
+        """
+        dm = dc.app.dm
         if 'user' in kwargs:
             # user comes from the URL and goes into the SQL condition
             uid = int(kwargs['user'])
-            return {'bookings': dc.app.dm.get_user_bookings(uid)}
+            bookings = dm.get_user_bookings(uid)
+        else:
+            bookings = dm.get_bookings()
 
-        return {'bookings': dc.app.dm.get_bookings()}
+        # Load related items once (instead of a query per booking/session),
+        # keeping references so they stay in the session identity map
+        users = dm.get_users()
+        resources = {r.id: r for r in dm.get_resources()}
+        projects = {p.id: p for p in dm.get_projects()}
+        dm.preload_bookings_sessions(bookings, dm.get_sessions())
+
+        filters = dc.app.jinja_env.filters
+        shortname = filters['shortname']
+        pretty_datetime = filters['pretty_datetime']
+
+        def _name_id(u):
+            return f"{shortname(u)} ({u.id})" if u else ''
+
+        rows = []
+        for b in bookings:
+            r = resources.get(b.resource_id)
+            p = projects.get(b.project_id) if b.project_id else None
+            pi = b.owner.get_pi() if b.owner else None
+            rows.append({
+                'id': b.id,
+                'resource': r.name if r else '',
+                'type': b.type,
+                'creator': _name_id(b.creator),
+                'owner': _name_id(b.owner),
+                # operator_id=0 means no operator (avoid a query for it)
+                'operator': _name_id(b.operator if b.operator_id else None),
+                'pi': pi.name if pi else '',
+                'project_id': p.id if p else None,
+                'project_active': p.status == 'active' if p else False,
+                'start': b.start.isoformat() if b.start else '',
+                'dates': f"{pretty_datetime(b.start)} - {pretty_datetime(b.end)}",
+                'extra': str(b.extra),
+                'slot_auth': str(b.slot_auth),
+                'experiment': str(b.experiment),
+                'sessions': [{'id': s.id, 'shortname': s.shortname,
+                              'tomo': (s.extra or {}).get('session_type', '') == 'Tomography'}
+                             for s in b.session],
+            })
+
+        url_for_content = dc.app.jinja_env.globals['url_for_content']
+        urls = {
+            'session': url_for_content('session_default', session_id='__ID__'),
+            'project': url_for_content('project_details', project_id='__ID__'),
+        }
+        return {'rows': rows, 'urls': urls}
 
     @dc.content
     def raw_applications_list(**kwargs):
@@ -152,16 +204,33 @@ def register_content(dc):
 
     @dc.content
     def logs(**kwargs):
+        """ Last 'n' logs (default 5000), as plain dicts ('rows') that the
+        template passes as JSON to DataTables. Only the last rows are read
+        from the DB: all logs at St. Jude (65k) are ~130 MB of page and ~3 s
+        on the server, so 'all' (n=0) is possible but not offered.
+        """
         dm = dc.app.dm
-        n = int(kwargs.get('n', 100))
-        name = kwargs.get('name', '')
-        all_logs = [log for log in dm.get_logs()]
-        logs = all_logs[-n:]
+        n = int(kwargs.get('n', 5000))
+        logs = dm.get_logs(limit=n or None)
+        users = {u.id: u for u in dm.get_users()}
+        pretty_datetime = dc.app.jinja_env.filters['pretty_datetime']
 
+        rows = []
         for log in logs:
-            log.user = dm.get_user_by(id=log.user_id)
+            u = users.get(log.user_id)
+            rows.append({
+                'id': log.id,
+                'timestamp': log.timestamp.isoformat() if log.timestamp else '',
+                'timestamp_str': pretty_datetime(log.timestamp),
+                'user_name': u.name if u else '',
+                'username': u.username if u else '',
+                'name': log.name,
+                'args': str(log.args),
+                'kwargs': str(log.kwargs),
+                'type': log.type,
+            })
 
-        return {'logs': logs}
+        return {'rows': rows, 'n': n, 'n_options': [1000, 5000, 20000]}
 
     @dc.content
     def pages(**kwargs):

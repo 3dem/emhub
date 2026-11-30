@@ -244,8 +244,8 @@ class DataManager(DbManager):
         self._db_log.log(log_user_id, log_type, log_name,
                          *args, **kwargs)
 
-    def get_logs(self):
-        return self._db_log.get_logs()
+    def get_logs(self, limit=None):
+        return self._db_log.get_logs(limit=limit)
 
     # ------------------------- USERS ----------------------------------
     def get_user_extra_roles(self):
@@ -1215,6 +1215,37 @@ class DataManager(DbManager):
                 set_committed_value(s, 'booking', b)
 
         return bookings
+
+    def preload_projects_items(self, projects, bookings=True, entries=True):
+        """ Fill project.bookings and/or project.entries for the given projects
+        with one query each, instead of one lazy-load query per project
+        (e.g. when looping over all active projects in the dashboard).
+        Items are in the same (id) order as the lazy-loaded collections.
+        """
+        projects = list(projects)
+        ids = [p.id for p in projects]
+        if not ids:
+            return projects
+
+        def _fill(ModelClass, attr):
+            by_project = defaultdict(list)
+            query = (self._db_session.query(ModelClass)
+                     .filter(ModelClass.project_id.in_(ids))
+                     .order_by(ModelClass.id))
+            for item in query:
+                by_project[item.project_id].append(item)
+            for p in projects:
+                items = by_project.get(p.id, [])
+                set_committed_value(p, attr, items)
+                for item in items:
+                    set_committed_value(item, 'project', p)
+
+        if bookings:
+            _fill(self.Booking, 'bookings')
+        if entries:
+            _fill(self.Entry, 'entries')
+
+        return projects
 
     # ---------------------------- ENTRIES ---------------------------------
     def set_rconfig(self, configName, configData):

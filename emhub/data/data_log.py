@@ -85,6 +85,13 @@ class DataLog(DbManager):
 
         return log
 
-    def get_logs(self):
-        return self._db_session.query(self.Log).all()
+    def get_logs(self, limit=None):
+        """ Return all logs, or only the last 'limit' ones, in id order. """
+        query = self._db_session.query(self.Log)
+        if not limit:
+            return query.all()
+        # Only read the last rows (there can be many logs, with big args)
+        logs = query.order_by(self.Log.id.desc()).limit(limit).all()
+        logs.reverse()
+        return logs
 

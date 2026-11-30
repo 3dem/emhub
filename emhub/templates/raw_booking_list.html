@@ -1,11 +1,8 @@
-
-
 <div class="container-fluid dashboard-content">
     <!-- Header -->
     {% set title = "Bookings List" %}
     {% set navigation = [('Admin', ''), ('Bookings List', '')] %}
     {% include 'include_header.html' %}
-    {% import "entry_macros.html" as macros %}
 
     <!-- table row -->
     <div class="row">
@@ -35,46 +32,8 @@
                                 <th> actions </th>
                             </tr>
                             </thead>
-                            <tbody>
-                            {% for b in bookings %}
-                            <tr>
-                                <td>{{ '%03d'|format(b.id) }}</td>
-                                <td>{{ b.resource.name }}</td>
-                                <td>{{ b.type }}</td>
-                                <td>{{ macros.name_id(b.creator) }}</td>
-                                <td>{{ macros.name_id(b.owner) }}</td>
-                                <td>{{ macros.name_id(b.operator) }}</td>
-                                {% set pi = b.owner.get_pi() %}
-                                {% set pi_name = pi.name if pi else '' %}
-                                <td>{{ pi_name }}</td>
-                                {% if b.project %}
-                                    <td>{{ macros.project(b.project) }}</td>
-                                {% else %}
-                                    <td></td>
-                                {% endif %}
-                                <td>{{ b.start|pretty_datetime }} - {{ b.end|pretty_datetime }}</td>
-                                <td>{{ b.extra }}</td>
-                                <td>{{ b.slot_auth }}</td>
-                                <td>{{ b.experiment }}</td>
-                                <td>
-                                    {% set sessions = b.session %}
-                                    <div class="row mt-3">
-                                        <div class="col-5 mr-0 ml-0 pl-0">
-                                             <a href="javascript:createSession({{ b.id }}, {{ sessions|length }})" class="btn btn-primary mr-0">
-                                                    <i class="fas fa-plus-circle"></i></a>
-                                        </div>
-                                        <div class="col-7 pl-0">
-                                            {{ macros.session_list(sessions) }}
-                                        </div>
-                                    </div>
-                                </td>
-                                    <td>
-                                        <button class="btn btn-sm btn-outline-light" onclick="javascript:showBookingForm({booking_id: {{ b.id }}})"><i class="far fa-edit"></i></button>
-                                    </td>
-                            </tr>
-                            {% endfor %}
-
-                            </tbody>
+                            <!-- Rows are rendered by DataTables from bookingsRows (see below) -->
+                            <tbody></tbody>
                         </table>
                     </div>
                 </div>
@@ -92,8 +51,91 @@
     </div>
 
 <script>
+(function () {
+    // Bookings are passed as data and DataTables only renders the rows
+    // of the visible page (deferRender), HTML for all rows was too slow.
+    var bookingsRows = {{ rows|tojson }};
+    var urls = {{ urls|tojson }};
+
+    function esc(value) {
+        return String(value === null || value === undefined ? '' : value)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&#34;').replace(/'/g, '&#39;');
+    }
+
+    function url(name, id) {
+        return urls[name].replace('__ID__', id);
+    }
+
+    function pad(n, size) {
+        var s = '' + n;
+        while (s.length < size) s = '0' + s;
+        return s;
+    }
+
+    // Column helper: 'display' gets the HTML, sorting/filtering get raw values
+    function col(display, sortValue, filterValue) {
+        return {
+            data: null,
+            render: function (data, type, row) {
+                if (type === 'display') return display(row);
+                if (type === 'filter') return filterValue ? filterValue(row) : sortValue(row);
+                return sortValue(row);
+            }
+        };
+    }
+
+    function text(key) {
+        return col(function (r) { return esc(r[key]); },
+                   function (r) { return r[key]; });
+    }
+
+    // Same as macros.session
+    function sessionBadge(s) {
+        var t = s.tomo ? '<label class="bg-dark text-light pl-1 pr-1" style="border-radius: 5px;">T</label> ' : '';
+        return t + '<a href="' + esc(url('session', s.id)) + '" class="badge badge-info mr-1 mt-1">' +
+               esc(s.shortname) + '</a>';
+    }
+
     $('#bookings-table').DataTable({
+        data: bookingsRows,
+        deferRender: true,
         order: [[0, "desc"]],
-        "pageLength": 50
+        pageLength: 50,
+        columns: [
+            col(function (r) { return pad(r.id, 3); },
+                function (r) { return r.id; }, function (r) { return pad(r.id, 3); }),
+            text('resource'),
+            text('type'),
+            text('creator'),
+            text('owner'),
+            text('operator'),
+            text('pi'),
+            // Same as macros.project
+            col(function (r) {
+                if (!r.project_id) return '';
+                return '<a href="' + esc(url('project', r.project_id)) + '" class="badge badge-' +
+                       (r.project_active ? 'success' : 'light') + ' mr-1">Project ' + pad(r.project_id, 2) + '</a>';
+            }, function (r) { return r.project_id || 0; },
+               function (r) { return r.project_id ? 'Project ' + pad(r.project_id, 2) : ''; }),
+            col(function (r) { return esc(r.dates); },
+                function (r) { return r.start; }, function (r) { return r.dates; }),
+            text('extra'),
+            text('slot_auth'),
+            text('experiment'),
+            col(function (r) {
+                return '<div class="row mt-3">' +
+                       '<div class="col-5 mr-0 ml-0 pl-0">' +
+                       '<a href="javascript:createSession(' + r.id + ', ' + r.sessions.length + ')" class="btn btn-primary mr-0">' +
+                       '<i class="fas fa-plus-circle"></i></a></div>' +
+                       '<div class="col-7 pl-0">' + r.sessions.map(sessionBadge).join(' ') + '</div></div>';
+            }, function (r) { return r.sessions.length; },
+               function (r) { return r.sessions.map(function (s) { return s.shortname; }).join(' '); }),
+            col(function (r) {
+                return '<button class="btn btn-sm btn-outline-light" onclick="javascript:showBookingForm({booking_id: ' +
+                       r.id + '})"><i class="far fa-edit"></i></button>';
+            }, function (r) { return ''; })
+        ]
     });
+})();
 </script>

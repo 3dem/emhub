@@ -312,6 +312,17 @@ class DataContent:
 
         return bd
 
+    def _request_cached(self, key, func):
+        """ Return func() cached for the current request (in flask.g), or
+        just func() when there is no request context (e.g. scripts). """
+        try:
+            cache = flask.g.setdefault('_emhub_request_cache', {})
+        except RuntimeError:
+            return func()
+        if key not in cache:
+            cache[key] = func()
+        return cache[key]
+
     def booking_from_entry(self, entry, scopes):
         """ Create a booking instance from an existing entry of type
         'microscope_access'
@@ -327,8 +338,11 @@ class DataContent:
                 r = scopes[rid]
                 days = data.get('days', '1')
                 # When using 'default', we read the config in the entry form
+                # (once per request, this is called for many entries)
                 if days == 'default':
-                    formDef = dm.get_form_definition('access_microscopes')
+                    formDef = self._request_cached(
+                        'form:access_microscopes',
+                        lambda: dm.get_form_definition('access_microscopes'))
                     reqResources = formDef['config']['request_resources']
                     days = reqResources.get(r.name, {'days': '1'})['days']
 
@@ -1656,7 +1670,12 @@ def register_content(dc):
         scopes = {r.id: r for r in dm.get_resources()}
 
         # Retrieve open requests for each scope from entries and bookings
-        for p in dm.get_projects():
+        # (bookings and entries of all active projects loaded at once,
+        # users kept loaded for p.user)
+        users = dm.get_users()
+        active_projects = dm.preload_projects_items(
+            [p for p in dm.get_projects() if p.is_active])
+        for p in active_projects:
             if p.is_active:
                 last_bookings = {}
                 # Find last bookings for each scope

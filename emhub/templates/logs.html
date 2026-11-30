@@ -15,7 +15,16 @@
         <!-- ============================================================== -->
         <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
             <div class="card">
-                <h5 class="card-header">Logs List</h5>
+                <h5 class="card-header">
+                    Logs List ({{ 'all' if not n else 'last %d' % n }})
+                    <span class="float-right">
+                        <small>Show last:</small>
+                        {% for opt in n_options %}
+                            <a href="{{ url_for_content('logs', n=opt) }}"
+                               class="badge {{ 'badge-primary' if opt == n else 'badge-light' }}">{{ opt if opt else 'all' }}</a>
+                        {% endfor %}
+                    </span>
+                </h5>
                 <div class="card-body p-0">
                     <div class="table-responsive">
                         <table class="table" id="logs-table">
@@ -31,20 +40,8 @@
                                     <th class="border-0">type</th>
                                 </tr>
                             </thead>
-                            <tbody>
-                            {% for log in logs %}
-                                <tr>
-                                    <td> {{ log.id }} </td>
-                                    <td> {{ log.timestamp|pretty_datetime    }} </td>
-                                    <td> {{ log.user.name }} </td>
-                                    <td> {{ log.user.username }} </td>
-                                    <td> {{ log.name }} </td>
-                                    <td> {{ log.args }}</td>
-                                    <td> {{ log.kwargs }}</td>
-                                    <td> {{ log.type }} </td>
-                                </tr>
-                            {% endfor %}
-                            </tbody>
+                            <!-- Rows are rendered by DataTables from logsRows (see below) -->
+                            <tbody></tbody>
                         </table>
                     </div>
                 </div>
@@ -58,9 +55,36 @@
 
 
 <script>
+(function () {
+    // Logs are passed as data and DataTables only renders the visible page
+    var logsRows = {{ rows|tojson }};
+
+    function esc(value) {
+        return String(value === null || value === undefined ? '' : value)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&#34;').replace(/'/g, '&#39;');
+    }
+
+    function text(key, sortKey) {
+        return {
+            data: null,
+            render: function (data, type, row) {
+                if (type === 'display') return esc(row[key]);
+                if (type === 'filter') return row[key];
+                return row[sortKey || key];
+            }
+        };
+    }
 
     $('#logs-table').DataTable({
-        "order": [[0, "desc"]],
-        "pageLength": 50
+        data: logsRows,
+        deferRender: true,
+        order: [[0, "desc"]],
+        pageLength: 50,
+        // The header labels are kept as before: 'username' shows the user name
+        // and 'user_name' the username
+        columns: [text('id'), text('timestamp_str', 'timestamp'), text('user_name'),
+                  text('username'), text('name'), text('args'), text('kwargs'), text('type')]
     });
+})();
 </script>

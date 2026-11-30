@@ -89,6 +89,11 @@ def register_content(dc):
         config = dm.get_config('projects')
         project_perms = dm.get_config('permissions')['projects']
 
+        # Keep resources and projects loaded (one query each), so lookups
+        # by id below and in the template (s.project, b.resource) are free
+        resources = dm.get_resources()
+        projects = dm.get_projects()
+
         def ekey(e):
             if isinstance(e, dm.Booking):  # e.type == 'booking':
                 return e.start, e.start
@@ -142,6 +147,11 @@ def register_content(dc):
 
         entries.extend([b for b in project_bookings if _new_booking(b)])
         entries.sort(key=ekey, reverse=True)
+
+        # Fill b.session of the listed bookings from the sessions already
+        # loaded (instead of a query per booking in the template)
+        dm.preload_bookings_sessions(
+            [e for e in entries if isinstance(e, dm.Booking)], sessions)
 
         return {
             'project': project,
