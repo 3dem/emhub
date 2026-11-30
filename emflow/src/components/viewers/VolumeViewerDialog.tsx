@@ -28,6 +28,11 @@ type VolumeViewerDialogProps = {
   onDecision?: (decision: AnalyzeViewerResolveDecision) => void;
 };
 
+/** Colors of the link buttons of the title bar: the teal accent of the
+ * viewers (--emf-teal-600 / 700 of the light theme), fixed since the title
+ * bar is dark in both themes. */
+const LINK_BUTTON = { bg: "#3f7f8a", hover: "#4c93a0", disabled: "rgba(63,127,138,0.5)" };
+
 /** The pane content of a response: {paneContent} or the pane itself. */
 const paneOf = (r: any) => (r && typeof r === "object" && "paneContent" in r ? r.paneContent : r);
 
@@ -118,13 +123,19 @@ export default function VolumeViewerDialog({ decision, onClose, protocolLabel = 
         {links.map((link) => {
           const LinkIcon = getTableViewerLinkIcon(link.icon);
           return (
-            <Button key={link.id} size="small" variant="outlined" disabled={linkLoading}
+            // The accent of the viewers (the teal of the table headers), filled:
+            // it stands out on the dark title bar in both themes
+            <Button key={link.id} variant="contained" disableElevation disabled={linkLoading}
                     title={link.title ?? `Show ${link.label}`}
-                    startIcon={<LinkIcon size={14} />} onClick={() => void openLink(link)}
-                    sx={{ flexShrink: 0, height: 30, borderRadius: 2, textTransform: "none", fontSize: "0.76rem",
-                          whiteSpace: "nowrap", color: "#e2e8f0", borderColor: "rgba(255,255,255,0.28)",
-                          "&:hover": { color: "#fff", borderColor: "rgba(255,255,255,0.5)",
-                                       backgroundColor: "rgba(255,255,255,0.12)" } }}>
+                    startIcon={<LinkIcon size={16} />} onClick={() => void openLink(link)}
+                    sx={{ flexShrink: 0, height: 36, px: 1.75, borderRadius: 2, textTransform: "none",
+                          fontSize: "0.84rem", fontWeight: 600, letterSpacing: 0, whiteSpace: "nowrap",
+                          color: "#fff", backgroundColor: LINK_BUTTON.bg,
+                          border: "1px solid rgba(255,255,255,0.22)",
+                          boxShadow: "0 1px 2px rgba(0,0,0,0.25)",
+                          "& .MuiButton-startIcon": { mr: 0.75 },
+                          "&:hover": { backgroundColor: LINK_BUTTON.hover, borderColor: "rgba(255,255,255,0.4)" },
+                          "&.Mui-disabled": { color: "rgba(255,255,255,0.6)", backgroundColor: LINK_BUTTON.disabled } }}>
               {link.label}
             </Button>
           );
