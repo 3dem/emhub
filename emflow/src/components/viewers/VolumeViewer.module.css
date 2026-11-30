@@ -427,32 +427,6 @@
   margin: 0;
 }
 
-.layersIconBtn {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--vv-muted);
-  font-size: 0.72rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.layersIconBtn:hover {
-  border-color: var(--input);
-  color: var(--foreground);
-}
-
-.layersIconBtn[data-active] {
-  color: var(--primary, #2a78d6);
-}
-
 /* The maps in the side panel of the 3D volume (volume/MapsList.tsx) */
 .mapsList {
   font-size: 0.78rem;

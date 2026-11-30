@@ -325,6 +325,8 @@ const level = (d: VolumeDensity, thr: number) => {
 
 /** Share of the canvas taken by what is framed (fit). */
 const FIT_MARGIN = 0.92;
+/** Share of the enclosed voxels left out at each end of an axis by fit. */
+const BOUNDS_TRIM = 0.002;
 
 /** World bounds (x, -y, z) of the grid voxels inside the surface at the
  * level (0-1 of the grid), or null when there are none. */
@@ -332,22 +334,32 @@ function gridBounds(d: VolumeDensity, values: Uint8Array, lvl: number, below: bo
   const [nz, ny, nx] = d.shape;
   const f = d.binning || 1;
   const t = lvl * 255;
-  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -1, y1 = -1, z1 = -1;
+  // Enclosed voxels per plane of each axis
+  const cx = new Uint32Array(nx), cy = new Uint32Array(ny), cz = new Uint32Array(nz);
+  let n = 0;
   for (let z = 0, i = 0; z < nz; z++) {
     for (let y = 0; y < ny; y++) {
       for (let x = 0; x < nx; x++, i++) {
         const v = values[i];
         if (below ? v >= t : v <= t) continue;
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-        if (y < y0) y0 = y;
-        if (y > y1) y1 = y;
-        if (z < z0) z0 = z;
-        if (z > z1) z1 = z;
+        cx[x]++;
+        cy[y]++;
+        cz[z]++;
+        n++;
       }
     }
   }
-  if (x1 < 0) return null;
+  if (!n) return null;
+  // Without the first and last BOUNDS_TRIM of them along each axis (specks
+  // of noise far from the map would make it small in the view)
+  const trim = Math.floor(n * BOUNDS_TRIM);
+  const span = (c: Uint32Array): [number, number] => {
+    let a = 0, b = c.length - 1;
+    for (let acc = c[a]; acc <= trim && a < b; acc += c[++a]);
+    for (let acc = c[b]; acc <= trim && b > a; acc += c[--b]);
+    return [a, b];
+  };
+  const [x0, x1] = span(cx), [y0, y1] = span(cy), [z0, z1] = span(cz);
   return new THREE.Box3(new THREE.Vector3(x0 * f, -(y1 + 1) * f, z0 * f),
                         new THREE.Vector3((x1 + 1) * f, -y0 * f, (z1 + 1) * f));
 }

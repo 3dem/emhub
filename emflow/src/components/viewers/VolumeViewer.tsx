@@ -206,8 +206,8 @@ export type VolumeOverlay = {
   show?: boolean;
   /** 0-1 (1). */
   opacity?: number;
-  /** Threshold in map units; by default linked: the same share of voxels
-   * enclosed as the volume at its threshold. */
+  /** Threshold in map units; by default the one estimated from its
+   * histogram. */
   threshold?: number;
 };
 
@@ -708,8 +708,6 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         threshold: o.threshold ?? null,
       })));
     }, [overlaysCfg]);
-    // Each map its own threshold (the link toggle of the maps list ties them)
-    const [linked, setLinked] = useState(false);
     const [showMain, setShowMain] = useState(true);
     // The color of the volume's surface (its swatch in the Slices maps panel)
     const [mainColor, setMainColor] = useState<string | null>(null);
@@ -723,13 +721,13 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         const o = overlayOpts[i];
         if (!m.density || !o) return;
         list.push({ density: m.density, show: o.show, color: o.color, opacity: o.opacity,
-                    threshold: linked ? null : o.threshold,
+                    threshold: o.threshold,
                     label: overlaysCfg?.[i]?.label ?? `Map ${i + 1}` });
         index.push(i);
       });
       return { isoOverlays: list, isoOverlayIndex: index };
-    }, [overlayMaps, overlayOpts, linked, overlaysCfg]);
-    // The thresholds they take (linked or their own), by config index
+    }, [overlayMaps, overlayOpts, overlaysCfg]);
+    // The thresholds they take (estimated or their own), by config index
     const [overlayThr, setOverlayThr] = useState<{ t: Record<number, number>; below: boolean }>({ t: {}, below: false });
     const onOverlayThresholds = useCallback((thresholds: number[], below: boolean) => {
       const t: Record<number, number> = {};
@@ -760,10 +758,11 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         });
       });
     };
-    // Unlinked, a map without its own threshold yet takes the one it got
-    // linked (the same share of voxels as the volume), then keeps it
+    // A map without its own threshold yet takes the one it got (estimated
+    // from its histogram, see autoThreshold), then keeps it
     useEffect(() => {
-      if (linked) return;
+      // (not those of the other tail, while the contrast is being inverted)
+      if (overlayThr.below !== inverted) return;
       setOverlayOpts((cur) => {
         let changed = false;
         const next = cur.map((o, i) => {
@@ -774,20 +773,15 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         });
         return changed ? next : cur;
       });
-    }, [overlayThr, linked]);
-    // Inverting the contrast moves the thresholds to the other tail: the
-    // maps take the volume's share again (then their own)
+    }, [overlayThr, inverted]);
+    // Inverting the contrast moves the thresholds to the other tail: they
+    // are estimated again there (then each map keeps its own)
     const invertedRef = useRef(inverted);
     useEffect(() => {
       if (invertedRef.current === inverted) return;
       invertedRef.current = inverted;
       setOverlayOpts((cur) => cur.map((o) => ({ ...o, threshold: null })));
     }, [inverted]);
-    // Unlinking keeps each map at the threshold it had
-    const onLinked = (v: boolean) => {
-      if (!v) setOverlayOpts((cur) => cur.map((o, i) => ({ ...o, threshold: overlayThr.t[i] ?? o.threshold })));
-      setLinked(v);
-    };
 
     // Coloring of the 3D volume by a resolution map: loaded when first on
     const resCfg = tabsCfg.volume3d || tabsCfg.slices ? props.resolution ?? null : null;
@@ -1452,8 +1446,6 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
           current: overlayThr.t[i] ?? null,
         };
       }),
-      linked,
-      onLinked,
       onShowMain,
       onChange: setOverlay,
       maxShown: tiled ? TILE_MAX : undefined,

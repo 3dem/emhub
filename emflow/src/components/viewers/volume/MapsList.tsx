@@ -9,10 +9,7 @@
 // overlay) with its checkbox, color swatch, short name (the full one in its
 // tooltip) and opacity, and under it its threshold slider with the share of
 // the voxels it encloses. Each slider moves only its map (each map starts
-// at the same share of its voxels as the volume). The header can link the
-// thresholds: every map then encloses the same share of its voxels, so maps
-// of other scales show at a comparable size, and any slider moves them all.
-import { Link2, Unlink } from "lucide-react";
+// at the threshold estimated from its histogram, see autoThreshold).
 import styles from "../VolumeViewer.module.css";
 import { enclosedFraction, fmt } from "./DensityPanel";
 import type { VolumeDensity } from "./volumeMath";
@@ -24,8 +21,8 @@ export type OverlayOptions = {
   color: string;
   /** 0-1. */
   opacity: number;
-  /** Threshold in its map units (used when the thresholds are not linked;
-   * null until the map is loaded). */
+  /** Threshold in its map units (null until the map is loaded: then the
+   * one estimated from its histogram). */
   threshold: number | null;
 };
 
@@ -42,7 +39,7 @@ export type MapItem = {
   density: VolumeDensity | null;
   /** Loading or error of the map (null: shown). */
   status: string | null;
-  /** The threshold it takes now (linked or its own). */
+  /** The threshold it takes now. */
   current: number | null;
 };
 
@@ -51,10 +48,8 @@ export type MapPatch = Partial<Pick<OverlayOptions, "show" | "color" | "opacity"
 type Props = {
   /** The volume first, then the overlays. */
   items: MapItem[];
-  linked: boolean;
   /** Enclose the values below the threshold (the volume's dark density). */
   below: boolean;
-  onLinked: (linked: boolean) => void;
   /** index in items (0: the volume). */
   onChange: (index: number, patch: MapPatch) => void;
   /** Most maps shown at a time (tiled): the others can not be checked. */
@@ -63,19 +58,12 @@ type Props = {
 
 const pct = (f: number) => `${(f * 100).toFixed(f < 0.01 ? 2 : 1)}%`;
 
-export default function MapsList({ items, linked, below, onLinked, onChange, maxShown }: Props) {
+export default function MapsList({ items, below, onChange, maxShown }: Props) {
   const full = maxShown !== undefined && items.filter((o) => o.show).length >= maxShown;
   return (
     <div className={styles.mapsList}>
       <div className={styles.layersHead}>
         <span className={styles.layersTitle}>Maps</span>
-        <button type="button" className={styles.layersIconBtn} aria-pressed={linked}
-                data-active={linked || undefined} onClick={() => onLinked(!linked)}
-                title={linked ? "Thresholds linked: every map encloses the same share of its voxels "
-                                + "(click to set each one)"
-                              : "Thresholds set per map (click to link them)"}>
-          {linked ? <Link2 size={14} /> : <Unlink size={14} />}
-        </button>
       </div>
 
       {items.map((o, i) => {
