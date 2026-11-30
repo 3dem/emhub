@@ -693,7 +693,9 @@ function drawMicrograph(containerId, micrograph, drawValue) {
         draw();
     };
 
-    image.src = 'data:image/png;base64,' + micrograph.thumbnail;
+    // JPEG (cached thumbnails, base64 starts with /9j/) or PNG
+    const imgType = micrograph.thumbnail.startsWith('/9j/') ? 'jpeg' : 'png';
+    image.src = 'data:image/' + imgType + ';base64,' + micrograph.thumbnail;
 
     let ruler = getObjectValue(micrograph, 'ruler', null);
 

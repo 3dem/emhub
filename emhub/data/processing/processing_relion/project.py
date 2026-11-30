@@ -1071,9 +1071,9 @@ class RelionSessionData(SessionData):
 
     def load_micrograph_data(self, micId, micsStar):
         row = self.micDataTable[micId - 1]
-        micThumb = Thumbnail.Micrograph()
-        micFn = self.join(row.rlnMicrographName)
-        micThumbBase64 = micThumb.from_mrc(micFn)
+        # Thumbnail cached in <project>/.emhub/thumbnails (JPEG), it is also
+        # used when the micrograph .mrc was removed
+        thumbData, thumbInfo = Thumbnail.MicrographCache(self.path).get(row.rlnMicrographName)
         pixelSize = self.micOpticsTable[0].rlnMicrographPixelSize
 
         # FIXME The following assumes a 1-1 mov-mic and the same order
@@ -1082,9 +1082,9 @@ class RelionSessionData(SessionData):
         loc = {'gs': self.movDataDict[row.rlnImageId].GridSquare, 'fh': None}
 
         micData = {
-            'micThumbData': micThumbBase64,
+            'micThumbData': base64.b64encode(thumbData).decode('utf-8'),
             'coordinates': [],  # Check for picking
-            'micThumbPixelSize': pixelSize * micThumb.scale,
+            'micThumbPixelSize': pixelSize * thumbInfo['scale'],
             'pixelSize': pixelSize,
             'gridSquare': loc['gs'],
             'foilHole': loc['fh']
