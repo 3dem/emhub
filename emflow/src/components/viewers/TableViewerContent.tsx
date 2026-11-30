@@ -60,6 +60,11 @@ export default function TableViewerContent({
                         lineHeight: 1.45,
                         whiteSpace: "pre-wrap",
                         wordBreak: "break-word",
+                        // The text color of the theme: a host's `pre` style
+                        // (e.g. Bootstrap's dark text) made it unreadable
+                        // in the dark theme
+                        color: "var(--emf-slate-800)",
+                        backgroundColor: "transparent",
                     }}
                 >
                     {content.text}
