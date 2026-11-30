@@ -328,6 +328,11 @@ export type TableViewerRow = {
   /** false: no card in the gallery (only in the table), e.g. a row of all
    * the volumes of a table. */
   gallery?: boolean;
+  /** CSS color of the row's item (e.g. the surface of the volume of a 3D
+   * class, as the host draws it with the others and alone): a swatch
+   * before the title of its gallery card and, in the table, before its
+   * cell of the column TableViewerData.colorColumn. */
+  color?: string;
   /** Kept first, in their order, when the table is sorted (a row of all
    * the others, e.g. All or Overall). */
   pinned?: boolean;
@@ -411,6 +416,10 @@ export type TableViewerData = {
   initialAction?: TableViewerInitialAction;
   variants?: TableViewerVariants;
   gallery?: TableViewerGallery;
+  /** Column whose cells show the swatch of the row colors (row.color). */
+  colorColumn?: string;
+  /** Other tables shown in the place of this one (toolbar buttons). */
+  links?: TableViewerLink[];
 
   actions?: TableViewerAction[];
 

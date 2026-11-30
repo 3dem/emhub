@@ -1420,20 +1420,54 @@ def build_tomogram_volume_slider_pane_content(
 OVERLAY_MAX_SIZE = 192
 
 
+# Colors of the maps of a list (the classes of an iteration, the volumes of
+# a table), by their position: the one of the volume in emflow's VolumeViewer
+# (ChimeraX's map color) and then its OVERLAY_COLORS, so the maps drawn
+# together (the All row), their gallery cards and each map opened alone
+# have the same color
+MAP_COLORS = ['#b2b2ff', '#d95926', '#199e70', '#c98500', '#d55181',
+              '#0ca30c', '#9085e9', '#e66767', '#3987e5']
+
+
+def map_color(index):
+    """ Color of the map at this position (0-based) of a list of maps. """
+    return MAP_COLORS[index % len(MAP_COLORS)]
+
+
+def with_map_color(config, color):
+    """ The viewer config with this color for the surface of its volume
+    (emflow's `defaults.iso.color`). """
+    if not color:
+        return config
+    config = dict(config or {})
+    defaults = dict(config.get('defaults') or {})
+    defaults['iso'] = dict(defaults.get('iso') or {}, color=color)
+    config['defaults'] = defaults
+    return config
+
+
 def build_overlays_pane_content(root, main, overlays, title=None, main_label=None,
-                                main_description=None):
+                                main_description=None, layout=None, colors=None):
     """ VolumeViewer pane of a map with other maps on the same box drawn
     over it (emflow's `overlays`, each one shown or hidden in its Maps
     panel), e.g. the references of a 3D classification over the map of
     their poses. main: the map (path); overlays: [(label, path)], a short
     label (e.g. 'Class 2'); the full names (tooltips) are the files, or
-    main_description. """
+    main_description. layout: 'tile' to show each map in its own cell at
+    first, instead of over each other (emflow's `overlaysLayout`). colors:
+    of the map and of each overlay (see map_color), else the viewer's. """
     config = dict(MAP_VIEWER_CONFIG,
                   overlays=[{'label': label, 'description': rel,
                              'density': volume_density_source(root, rel, OVERLAY_MAX_SIZE)}
                             for label, rel in overlays],
                   overlaysMainLabel=main_label or os.path.basename(main),
                   overlaysMainDescription=main_description or main)
+    if layout:
+        config['overlaysLayout'] = layout
+    if colors:
+        config = with_map_color(config, colors[0])
+        for o, color in zip(config['overlays'], colors[1:]):
+            o['color'] = color
     return build_volume_viewer_pane_content(
         root, main, title=title or main, slices=False, density='lazy',
         max_size=OVERLAY_MAX_SIZE, viewer_config=config)

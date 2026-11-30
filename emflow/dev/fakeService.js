@@ -247,13 +247,16 @@ function fakeClasses3DTable(it) {
   const rows = Array.from({ length: n }, (_, i) => {
     const particles = Math.round(4000 * (1 + Math.sin(i + it / 5)) + 500);
     // Selected column as EMhub's adapter adds it; volume default action
+    // color: of its volume, as EMhub's map_color (the swatch of its card)
     return { id: i + 1, data: { classId: i + 1 }, defaultAction: { id: "volume", label: "volume" },
+      color: ["#b2b2ff", "#d95926", "#199e70", "#c98500", "#d55181", "#0ca30c"][i],
       cellContexts: { include: { edit: { type: "boolean", field: "include" } } },
       cells: { include: true, classId: i + 1, volume: `run_it${String(it).padStart(3, "0")}_class00${i + 1}.mrc`,
       particles, percent: 25, resolution: Math.round((40 - it * 1.1 + i * 2.5) * 100) / 100 } };
   });
   return {
     title: `3D classes — Iteration ${it} (${n} classes)`,
+    colorColumn: "classId",
     columns: [
       { id: "include", label: "Selected", align: "center", width: 70 },
       { id: "classId", label: "Class", sortable: true }, { id: "volume", label: "Volume" },

@@ -47,6 +47,7 @@ import { getTableViewerActionIcon } from "./TableViewerActionIcons";
 import TableViewerGrid from "./TableViewerGrid";
 import TableViewerGallery, {
     initialGalleryState,
+    TableViewerColorSwatch,
     type GalleryViewState,
 } from "./TableViewerGallery";
 import type { VolumeDensity } from "./volume/volumeMath";
@@ -2221,7 +2222,15 @@ export default function TableViewerPane({
                                                                     "hidden",
                                                             }}
                                                         >
-                                                            {renderCell(
+                                                            {row.color && column.id === table.colorColumn ? (
+                                                                // The color of the row's item (of its 3D volume)
+                                                                <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
+                                                                    <TableViewerColorSwatch color={row.color} />
+                                                                    <Box sx={{ minWidth: 0 }}>
+                                                                        {renderCell(row, column.id, column.actions)}
+                                                                    </Box>
+                                                                </Box>
+                                                            ) : renderCell(
                                                                 row,
                                                                 column.id,
                                                                 column.actions,

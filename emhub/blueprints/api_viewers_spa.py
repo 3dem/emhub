@@ -56,6 +56,8 @@ from .api_viewers import (
     processing_project_manager,
     build_volume_viewer_pane_content,
     build_overlays_pane_content,
+    map_color,
+    with_map_color,
     with_relion_mask,
     _volume_dimensions,
     _volume_voxel_size,
@@ -881,8 +883,10 @@ def build_classes3d_table(full_path):
             'particles': counts.get(class_id, 0),
             'percent': round(100 * counts.get(class_id, 0) / total, 2) if total else 0,
             'resolution': _resolution(resolution),
+            # Of its card, its volume and its cell of the All row
+            'color': map_color(i - 1),
         }
-        rows.append({'id': class_id, 'cells': cells, 'actions': [],
+        rows.append({'id': class_id, 'cells': cells, 'actions': [], 'color': cells['color'],
                      'defaultAction': _table_view_action_payload(spec['default_action'])})
 
     if len(rows) > 1:
@@ -899,11 +903,14 @@ def build_classes3d_table(full_path):
 
     title = (f"{spec['title']} — {_iteration_label(os.path.basename(full_path))} "
              f"({len(classes)} classes, {total} particles, {float(ps):0.3f} Å/px)")
-    return {'title': title,
-            'columns': _table_view_column_actions(spec),
-            'rows': rows,
-            'variants': _iteration_variants(full_path),
-            'gallery': spec['gallery']}
+    table = {'title': title,
+             'columns': _table_view_column_actions(spec),
+             'rows': rows,
+             'variants': _iteration_variants(full_path),
+             'gallery': spec['gallery'],
+             # The swatch of the row colors (see map_color)
+             'colorColumn': 'classId'}
+    return table
 
 
 
@@ -921,7 +928,8 @@ def build_class3d_volume_pane_content(root, row_cells):
     content = build_volume_viewer_pane_content(
         root, volume, title=title, slices=False, density='inline',
         max_voxels=CLASS3D_MAX_VOXELS,
-        viewer_config=with_relion_mask(root, volume, MAP_VIEWER_CONFIG))
+        viewer_config=with_map_color(with_relion_mask(root, volume, MAP_VIEWER_CONFIG),
+                                     row_cells.get('color')))
     # The class at every iteration of the job, to play it through them
     if its := map_iterations_source(root, volume):
         content['iterations'] = its
@@ -957,7 +965,9 @@ def build_volumes_table(full_path, root):
     rows = []
     for i, volume in enumerate(volumes, 1):
         cells = {'classId': i, 'volume': os.path.basename(volume), 'volumePath': volume,
-                 'dimensions': '', 'pixelSize': ''}
+                 'dimensions': '', 'pixelSize': '',
+                 # Of its card, its volume and its cell of the All row
+                 'color': map_color(i - 1)}
         try:
             path = _resolve_data_path(root, volume)
             dims = _volume_dimensions(path)
@@ -967,7 +977,7 @@ def build_volumes_table(full_path, root):
                 cells['pixelSize'] = round(vs[0], 3)
         except Exception:
             pass  # A missing map: its row without the header values
-        rows.append({'id': i, 'cells': cells, 'actions': [],
+        rows.append({'id': i, 'cells': cells, 'actions': [], 'color': cells['color'],
                      'defaultAction': _table_view_action_payload(spec['default_action'])})
 
     if len(rows) > 1:
@@ -980,13 +990,16 @@ def build_volumes_table(full_path, root):
     return {'title': f"{spec['title']} ({len(volumes)} maps)",
             'columns': _table_view_column_actions(spec),
             'rows': rows,
-            'gallery': spec['gallery']}
+            'gallery': spec['gallery'],
+            # The swatch of the row colors (see map_color)
+            'colorColumn': 'classId'}
 
 
 def build_volumes_all_pane_content(root, row_cells):
     """VolumeViewer of the first map of a list of volumes (or of the 3D
-    classes of an iteration) with the others drawn over it, or tiled (the
-    display of its Maps button); volumeLabels: their short names. """
+    classes of an iteration), tiled at first: each map in its own cell, or
+    over the first one (the display of its Maps button); volumeLabels: their
+    short names. """
     volumes = row_cells.get('volumePaths') or []
     if not volumes:
         raise Exception('Missing volume paths')
@@ -994,8 +1007,10 @@ def build_volumes_all_pane_content(root, row_cells):
               or [f'Class {i}' for i in range(1, len(volumes) + 1)])
     return build_overlays_pane_content(
         root, volumes[0], list(zip(labels[1:], volumes[1:])),
-        title=f'{len(volumes)} maps over {labels[0].lower()} ({os.path.basename(volumes[0])})',
-        main_label=labels[0])
+        title=f'{len(volumes)} maps ({labels[0]}: {os.path.basename(volumes[0])})',
+        main_label=labels[0], layout='tile',
+        # As the rows of the table (their cards and volumes)
+        colors=[map_color(i) for i in range(len(volumes))])
 
 
 def build_volumes_volume_pane_content(root, row_cells):
@@ -1006,7 +1021,8 @@ def build_volumes_volume_pane_content(root, row_cells):
     title = f"Class {row_cells.get('classId')}: {row_cells.get('volume')}"
     return build_volume_viewer_pane_content(
         root, volume, title=title, slices=False, density='inline',
-        max_voxels=CLASS3D_MAX_VOXELS, viewer_config=MAP_VIEWER_CONFIG)
+        max_voxels=CLASS3D_MAX_VOXELS,
+        viewer_config=with_map_color(MAP_VIEWER_CONFIG, row_cells.get('color')))
 
 
 def create_classes_subset(root, star_path, classes):

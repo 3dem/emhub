@@ -65,6 +65,28 @@ function fillGalleryTemplate(
     });
 }
 
+/** The color of a row's item (TableViewerRow.color, e.g. of the 3D volume
+ * of a class): a small swatch, before the title of its card and in its
+ * cell of the table (TableViewerData.colorColumn). */
+export function TableViewerColorSwatch({ color }: { color: string }) {
+    return (
+        <Tooltip title="Color of its 3D volume">
+            <Box
+                component="span"
+                aria-hidden="true"
+                sx={{
+                    flexShrink: 0,
+                    width: 12,
+                    height: 12,
+                    borderRadius: "3px",
+                    border: "1px solid rgba(15,23,42,0.35)",
+                    backgroundColor: color,
+                }}
+            />
+        </Tooltip>
+    );
+}
+
 type DensityResult = { density?: VolumeDensity; error?: string };
 
 type TableViewerGalleryProps = {
@@ -274,12 +296,17 @@ function GalleryCard({
                 border: selected
                     ? "2px solid var(--emf-teal-600)"
                     : "1px solid var(--emf-gray-200)",
+                // Its color under the card (the color of its 3D volume)
+                boxShadow: row.color ? `inset 0 -4px 0 ${row.color}` : undefined,
+                pb: row.color ? "4px" : 0,
                 m: selected ? 0 : "1px",
                 opacity: checked ? 1 : 0.5,
                 transition: "opacity 120ms, box-shadow 120ms",
                 // The image keeps its square, the footer its line
                 "& > *": { flexShrink: 0 },
-                "&:hover": { boxShadow: "0 2px 8px rgba(15,23,42,0.12)" },
+                "&:hover": {
+                    boxShadow: `${row.color ? `inset 0 -4px 0 ${row.color}, ` : ""}0 2px 8px rgba(15,23,42,0.12)`,
+                },
             }}
         >
             {/* Header: selection, title and the 3D volume */}
@@ -306,11 +333,17 @@ function GalleryCard({
                         sx={{ p: 0.5, "& .MuiSvgIcon-root": { fontSize: 17 } }}
                     />
                 )}
+                {/* The color of its volume (in the 3D volume, alone or with the others) */}
+                {row.color && (
+                    <Box sx={{ display: "flex", ml: selection ? 0.25 : 0.75, mr: 0.5 }}>
+                        <TableViewerColorSwatch color={row.color} />
+                    </Box>
+                )}
                 <Typography
                     sx={{
                         flex: 1,
                         minWidth: 0,
-                        pl: selection ? 0 : 0.75,
+                        pl: selection || row.color ? 0 : 0.75,
                         fontSize: "0.76rem",
                         fontWeight: 700,
                         color: "var(--emf-teal-800)",

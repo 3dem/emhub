@@ -240,7 +240,7 @@ class TestAlignVolumesView(unittest.TestCase):
 
     def test_classes3d_all(self):
         """ The 3D classes of an iteration: an All row first, every class
-        in the 3D volume tab (over class 1, or tiled). """
+        in the 3D volume tab (tiled at first, or over class 1). """
         from emhub.blueprints.api_viewers_spa import build_classes3d_table, build_spa_pane_content
 
         job = os.path.join(self.root, 'Class3D/job040')
@@ -268,6 +268,17 @@ class TestAlignVolumesView(unittest.TestCase):
         config = pane['viewerConfig']
         self.assertEqual(config['overlaysMainLabel'], 'Class 1')
         self.assertEqual([o['label'] for o in config['overlays']], ['Class 2'])
+        # Each class in its own cell at first
+        self.assertEqual(config['overlaysLayout'], 'tile')
+        # The colors of the rows (their gallery cards): the same in the All
+        # pane and in the volume of each class
+        colors = [r['color'] for r in rows[1:]]
+        self.assertEqual(table['colorColumn'], 'classId')
+        self.assertEqual(len(set(colors)), 2)
+        self.assertNotIn('color', rows[0])
+        self.assertEqual([config['defaults']['iso']['color']] + [o['color'] for o in config['overlays']], colors)
+        pane = build_spa_pane_content('volume', self.root, 'classes3d', rows[2]['cells'])
+        self.assertEqual(pane['viewerConfig']['defaults']['iso']['color'], colors[1])
         # Its volume cell too
         pane = build_spa_pane_content('volume', self.root, 'classes3d', rows[0]['cells'])
         self.assertIn('overlays', pane['viewerConfig'])

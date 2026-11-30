@@ -701,12 +701,16 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     const overlayMaps = useDensityGrids(overlayGiven, builtIso || sliceMapsWanted);
     const [overlayOpts, setOverlayOpts] = useState<OverlayOptions[]>([]);
     useEffect(() => {
+      // Tiled at first (overlaysLayout): the first TILE_MAX maps are shown
+      let room = props.overlaysLayout === "tile" ? TILE_MAX - 1 : Infinity;
       setOverlayOpts((overlaysCfg ?? []).map((o, i) => ({
-        show: o.show !== false,
+        show: o.show !== false && room-- > 0,
         color: o.color ?? OVERLAY_COLORS[i % OVERLAY_COLORS.length],
         opacity: o.opacity ?? 1,
         threshold: o.threshold ?? null,
       })));
+      // (the first layout is only read with the config)
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [overlaysCfg]);
     const [showMain, setShowMain] = useState(true);
     // The color of the volume's surface (its swatch in the Slices maps panel)

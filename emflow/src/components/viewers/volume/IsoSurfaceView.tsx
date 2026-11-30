@@ -271,6 +271,12 @@ const IsoSurfaceView = forwardRef<IsoSurfaceHandle, Props>(function IsoSurfaceVi
     // the defaults are only read once
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [density, opts]);
+  // Another color given (the volume of another row of a table, each with
+  // its color): the surface takes it
+  const givenColor = dflt.color;
+  useEffect(() => {
+    if (givenColor) setOpts((o) => (o && o.color !== givenColor ? { ...o, color: givenColor } : o));
+  }, [givenColor]);
   const onChange = (patch: Partial<DensityOptions>) => {
     setOpts((o) => {
       if (!o) return o;
