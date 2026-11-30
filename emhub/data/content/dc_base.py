@@ -754,6 +754,10 @@ class DataContent:
         except Exception as e:
             sdata = None
             otfMessage = f'The OTF project is not ready yet ({e}).'
+        # Error from the session worker (e.g. creating the OTF project)
+        otfConf = (session.extra or {}).get('otf') or {}
+        if otfConf.get('status') == 'failed' and otfConf.get('error'):
+            otfMessage = f"OTF failed: {otfConf['error']}"
 
         def _microns(v):
             return round(v * 0.0001, 3)

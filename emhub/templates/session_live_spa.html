@@ -72,7 +72,8 @@
                 <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12 mb-5">
 
                     <!-- Row: Status cards -->
-                    {% set otf_processes = ((s.extra or {}).get('otf') or {}).get('processes') or [] %}
+                    {% set otf_extra = (s.extra or {}).get('otf') or {} %}
+                    {% set otf_processes = otf_extra.get('processes') or [] %}
                     <div class="row">
                         {% call dash_card('Session') %}
                             <!-- Instrument and date | Staff, Owner and Project -->
@@ -119,6 +120,9 @@
                         {% endif %}
                         {% call dash_card('OTF', otf_links) %}
                             <h3 class="font-weight-bold text-nowrap mb-2" style="color: #3d405c">{{ s.otf_status }}</h3>
+                            {% if s.otf_status == 'failed' and otf_extra.get('error') %}
+                                <div class="text-danger small mb-1" title="{{ otf_extra.error }}" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ otf_extra.error }}</div>
+                            {% endif %}
                             {{ dash_row('Processes', otf_processes|length, 'label_processes') }}
                             {{ dash_row('Updated', s.extra['updated'], 'label_updated') }}
                         {% endcall %}
@@ -243,7 +247,7 @@
             <div class="row col-6">
                 <div class="row col-12"><h3 style="color: red">Files for this session have not been processed yet</h3></div>
                 {% if otf_message %}
-                <div class="row col-12"><h5 class="text-muted">{{ otf_message }}</h5></div>
+                <div class="row col-12"><h5 class="{{ 'text-danger' if otf_message.startswith('OTF failed') else 'text-muted' }}">{{ otf_message }}</h5></div>
                 {% endif %}
                 <div class="row col-12"><h5 id="reload_label">Reloading in seconds</h5></div>
             </div>
