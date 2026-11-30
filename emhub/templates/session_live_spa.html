@@ -200,6 +200,9 @@
         {% else %}
             <div class="row col-6">
                 <div class="row col-12"><h3 style="color: red">Files for this session have not been processed yet</h3></div>
+                {% if otf_message %}
+                <div class="row col-12"><h5 class="text-muted">{{ otf_message }}</h5></div>
+                {% endif %}
                 <div class="row col-12"><h5 id="reload_label">Reloading in seconds</h5></div>
             </div>
         {% endif %}

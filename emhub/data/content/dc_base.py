@@ -746,7 +746,14 @@ class DataContent:
         tsList = []
         micIds = []  # Ids used to load each micrograph (load_micrograph_data)
 
-        sdata = self.app.dm.get_processing_project(session_id=session.id)['project']
+        # The OTF project might not be ready yet, e.g. its folder is being
+        # created again after a clean restart of the OTF
+        try:
+            sdata = self.app.dm.get_processing_project(session_id=session.id)['project']
+            otfMessage = '' if sdata else 'The OTF project is not created yet.'
+        except Exception as e:
+            sdata = None
+            otfMessage = f'The OTF project is not ready yet ({e}).'
 
         def _microns(v):
             return round(v * 0.0001, 3)
@@ -759,11 +766,12 @@ class DataContent:
             'classes2d': []
         }
 
-        if not sdata:
-            data['stats'] = {'movies': {'count': 0}}
-            raise Exception('OTF project not found.')
-
-        data['stats'] = sdata.get_stats()
+        if sdata:
+            data['stats'] = sdata.get_stats()
+        else:
+            data['stats'] = {'movies': {'count': 0}, 'ctfs': {'count': 0},
+                             'classes2d': 0, 'coordinates': {'count': 0}}
+            data['otf_message'] = otfMessage
 
         if result == 'micrographs':
             firstMic = lastMic = None
@@ -771,7 +779,7 @@ class DataContent:
             rbins = Bins([3, 4, 6])
             epuData = None
 
-            if data['stats']['ctfs']['count'] > 0:
+            if sdata and data['stats']['ctfs']['count'] > 0:
                 for i, mic in enumerate(sdata.get_micrographs()):
                     micFn = mic['micrograph']
                     micName = mic.get('micName', micFn)
@@ -821,10 +829,12 @@ class DataContent:
                 'resolution_bins': rbins.toList(),
                 'gridsquares': gridsquares,
                 'gs_info': True,  # epuData is not None,
-                'ctfs_run_id': sdata.get_ctfs_runid()
+                'ctfs_run_id': sdata.get_ctfs_runid() if sdata else ''
             })
 
         elif result == 'classes2d':
+            if not sdata:
+                raise Exception(otfMessage)
             runId = int(kwargs.get('run_id', -1))
 
             if selection := kwargs.get('selection', None):  # Save selection file, not load classes 2d
