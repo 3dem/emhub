@@ -44,7 +44,11 @@ import type {
     TableViewerInitialAction,
     TableViewerVariantData,
 } from "@/services/ProjectService";
-import { getTableViewerActionIcon, getTableViewerLinkIcon } from "./TableViewerActionIcons";
+import {
+    getTableViewerActionIcon,
+    getTableViewerLinkIcon,
+    TABLE_VIEWER_LINK_BUTTON_SX,
+} from "./TableViewerActionIcons";
 import TableViewerGrid from "./TableViewerGrid";
 import TableViewerGallery, {
     initialGalleryState,
@@ -1759,18 +1763,12 @@ export default function TableViewerPane({
                             <Tooltip key={link.id} title={link.title ?? `Show ${link.label}`}>
                                 <span>
                                     <Button
-                                        size="small"
-                                        variant="outlined"
+                                        variant="contained"
+                                        disableElevation
                                         disabled={linkLoading}
-                                        startIcon={<LinkIcon size={14} />}
+                                        startIcon={<LinkIcon size={15} />}
                                         onClick={() => void openLink(link.target, link.label)}
-                                        sx={{
-                                            height: 34,
-                                            borderRadius: 2,
-                                            textTransform: "none",
-                                            fontSize: "0.76rem",
-                                            whiteSpace: "nowrap",
-                                        }}
+                                        sx={{ ...TABLE_VIEWER_LINK_BUTTON_SX, height: 34, fontSize: "0.78rem" }}
                                     >
                                         {link.label}
                                     </Button>

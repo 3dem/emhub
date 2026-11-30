@@ -16,7 +16,7 @@ import { useLoad } from "@/data/DataLoaderContext";
 import { useProjectService } from "@/ProjectServiceContext";
 import type { AnalyzeViewerResolveDecision, TableViewerLink } from "@/services/ProjectService";
 import type { VolumeViewerDecision } from "@/utils/analyze-viewer-decision";
-import { getTableViewerLinkIcon } from "./TableViewerActionIcons";
+import { getTableViewerLinkIcon, TABLE_VIEWER_LINK_BUTTON_SX } from "./TableViewerActionIcons";
 import VolumeViewer from "./VolumeViewer";
 
 type VolumeViewerDialogProps = {
@@ -27,11 +27,6 @@ type VolumeViewerDialogProps = {
    * without it the links are not shown. */
   onDecision?: (decision: AnalyzeViewerResolveDecision) => void;
 };
-
-/** Colors of the link buttons of the title bar: the teal accent of the
- * viewers (--emf-teal-600 / 700 of the light theme), fixed since the title
- * bar is dark in both themes. */
-const LINK_BUTTON = { bg: "#3f7f8a", hover: "#4c93a0", disabled: "rgba(63,127,138,0.5)" };
 
 /** The pane content of a response: {paneContent} or the pane itself. */
 const paneOf = (r: any) => (r && typeof r === "object" && "paneContent" in r ? r.paneContent : r);
@@ -123,19 +118,10 @@ export default function VolumeViewerDialog({ decision, onClose, protocolLabel = 
         {links.map((link) => {
           const LinkIcon = getTableViewerLinkIcon(link.icon);
           return (
-            // The accent of the viewers (the teal of the table headers), filled:
-            // it stands out on the dark title bar in both themes
             <Button key={link.id} variant="contained" disableElevation disabled={linkLoading}
                     title={link.title ?? `Show ${link.label}`}
                     startIcon={<LinkIcon size={16} />} onClick={() => void openLink(link)}
-                    sx={{ flexShrink: 0, height: 36, px: 1.75, borderRadius: 2, textTransform: "none",
-                          fontSize: "0.84rem", fontWeight: 600, letterSpacing: 0, whiteSpace: "nowrap",
-                          color: "#fff", backgroundColor: LINK_BUTTON.bg,
-                          border: "1px solid rgba(255,255,255,0.22)",
-                          boxShadow: "0 1px 2px rgba(0,0,0,0.25)",
-                          "& .MuiButton-startIcon": { mr: 0.75 },
-                          "&:hover": { backgroundColor: LINK_BUTTON.hover, borderColor: "rgba(255,255,255,0.4)" },
-                          "&.Mui-disabled": { color: "rgba(255,255,255,0.6)", backgroundColor: LINK_BUTTON.disabled } }}>
+                    sx={{ ...TABLE_VIEWER_LINK_BUTTON_SX, height: 36, fontSize: "0.84rem" }}>
               {link.label}
             </Button>
           );
