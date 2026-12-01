@@ -136,14 +136,16 @@ def register_content(dc):
         sessions = dm.get_sessions()
         session_projects = dm.get_session_project_ids(sessions)
 
-        for s in sessions:
-            if session_projects[s.id] == project.id:
-                # Booking may be from another project if the session
-                # project_id was set explicitly
-                b = project_bookings_by_id.get(s.booking_id) or s.booking
-                if b is not None and _new_booking(b):
-                    entries.append(b)
-                    bookings.add(b.id)
+        project_sessions = [s for s in sessions
+                            if session_projects[s.id] == project.id]
+
+        for s in project_sessions:
+            # Booking may be from another project if the session
+            # project_id was set explicitly
+            b = project_bookings_by_id.get(s.booking_id) or s.booking
+            if b is not None and _new_booking(b):
+                entries.append(b)
+                bookings.add(b.id)
 
         entries.extend([b for b in project_bookings if _new_booking(b)])
         entries.sort(key=ekey, reverse=True)
@@ -158,7 +160,35 @@ def register_content(dc):
             'entries': entries,
             'config': config,
             'user_can_edit_entry': project_perms.get('user_can_edit_entry', False),
-            'locked_entries': locked_entries
+            'locked_entries': locked_entries,
+            'summary': _project_summary(project_sessions, entries)
+        }
+
+    def _project_summary(sessions, entries):
+        """ Summary of the project: sample entries and, per instrument,
+        the number of sessions, images and data size. """
+        instruments = {}
+        total = {'sessions': 0, 'images': 0, 'size': 0}
+
+        for s in sessions:
+            r = s.resource
+            name = r.name if r else 'Unknown'
+            if name not in instruments:
+                instruments[name] = {
+                    'resource': r, 'sessions': 0, 'images': 0, 'size': 0}
+            values = {'sessions': 1, 'images': s.images or 0,
+                      'size': s.total_size or 0}
+            for row in (instruments[name], total):
+                for k, v in values.items():
+                    row[k] += v
+
+        samples = [dc.sample_info(e) for e in entries
+                   if getattr(e, 'type', None) == 'sample']
+
+        return {
+            'instruments': [instruments[k] for k in sorted(instruments)],
+            'total': total,
+            'samples': samples
         }
 
     @dc.content
