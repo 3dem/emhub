@@ -669,7 +669,18 @@ class DataContent:
                 if apps and not apps[0].allows_access(user):
                     continue
             p.sessions = []
+            p.samples = []
             projects[p.id] = p
+
+        # Sample entries of the listed projects (one query for all of them),
+        # only if the 'sample' entry type is enabled in config:projects
+        show_samples = 'sample' in project_config.get('entries', {})
+        if show_samples:
+            for e in dm.get_entries(condition="type='sample'"):
+                if e.project_id in projects:
+                    projects[e.project_id].samples.append(self.sample_info(e))
+            for p in projects.values():
+                p.samples.sort(key=lambda si: si['id'])
 
 
         display_table = project_config.get('display_table', {})
@@ -729,8 +740,20 @@ class DataContent:
                 'possible_scopes': view_options,
                 'scope': scope,
                 'resource_days_tag': resource_days_tag,
-                'extra_columns': extra_columns
+                'extra_columns': extra_columns,
+                'show_samples': show_samples
                 }
+
+    @staticmethod
+    def sample_info(entry):
+        """ Name and status of a 'sample' entry, to display it as a pill. """
+        data = (entry.extra or {}).get('data', {})
+        return {
+            'id': entry.id,
+            'project_id': entry.project_id,
+            'name': data.get('name') or entry.title or f'Sample {entry.id}',
+            'status': data.get('status', '')
+        }
 
     def get_session_data(self, session, **kwargs):
         result = kwargs.get('result', 'micrographs')

@@ -7,6 +7,7 @@
                 <th>last updated</th>
                 <th>user/pi</th>
                 <th>title</th>
+                {% if show_samples %} <th>samples</th> {% endif %}
                 <th>{{ resource_days_tag }} days</th>
                 {% set show_sessions = 'sessions' in extra_columns %}
                 {% set show_images = 'images' in extra_columns %}
@@ -44,6 +45,17 @@
                     {% set app = ' / %s'|format(apps[0].code) if apps and show_application else '' %}
                     <td>{{ p.user|pairname }} {{ app }}</td>
                     <td>{{ p.display_title }}</td>
+                    {% if show_samples %}
+                        {% set nsamples = p.samples|length %}
+                        <td data-order="{{ nsamples }}" style="max-width: 250px">
+                            {% if nsamples %}
+                                <span class="mr-1">{{ nsamples }}</span>
+                                {% for s in p.samples %}{{ macros.sample(s) }}{% endfor %}
+                            {% else %}
+                                <span class="badge badge-danger" title="No Sample Description in this project">0</span>
+                            {% endif %}
+                        </td>
+                    {% endif %}
 
                         <td>
                             {% if 'data' in extra_columns and p.stats %}
