@@ -7,8 +7,9 @@
 // any section): one line each (what it is for and on which sections), its
 // instructions in a tooltip (the help icon, also the button's title) to
 // keep the box small; and what is drawn. The contours are edited on
-// their own Z slices: the Contours button, on a slice without one, goes to
-// the slice of the contour (VolumeViewer's drawTool).
+// their own Z slices and the border lines on their own Y / X slices: the
+// Contours and Lamella borders buttons, on slices without them, go to the
+// slice where they are (VolumeViewer's drawTool).
 import { CircleHelp, Move, PenTool, SeparatorHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 import styles from "../VolumeViewer.module.css";
@@ -43,7 +44,8 @@ export default function DrawPanel({ mode, drawing, onTool }: Props) {
             "Click points around the region, click the first one to close. Drag a point to move it, right-click to remove it. "
             + "On a slice without a contour, this button goes to the slice of the contour, where its points are.")}
       {tool("border", <SeparatorHorizontal size={14} />, "Lamella borders", "Y / X slices",
-            "Click the start and the end of the lower and of the upper border. Drag an end, right-click a line to remove it.")}
+            "Click the start and the end of the lower and of the upper border. Drag an end, right-click a line to remove it. "
+            + "On slices without a border line, this button goes to the slice of the lines, where their ends are.")}
       {tool("move", <Move size={14} />, "Move mask", "all slices",
             "Drag on any slice to move all the contours and borders together. Undo goes back step by step.")}
       <div className={styles.drawCounts}>

@@ -1072,23 +1072,34 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       }
     };
     // Each change of the drawing is an undo step
-    // The slice of the contour edited last (where the Contours tool goes back)
+    // The slice of the contour edited last (where the Contours tool goes
+    // back), and the section slice of the border line edited last
     const lastContourZ = useRef<number | null>(null);
+    const lastBorder = useRef<{ axis: "x" | "y"; index: number } | null>(null);
     const onDrawing = props.onDrawing ? (d: SliceDrawing) => {
       history.current.push({ type: "drawing", prev: props.drawing ?? null });
       const before = new Map((props.drawing?.contours ?? []).map((c) => [c.z, c.points]));
       const edited = d.contours.find((c) => before.get(c.z) !== c.points);
       if (edited) lastContourZ.current = edited.z;
+      const lines = new Set((props.drawing?.borders ?? []).map((b) => b.points));
+      const line = d.borders.find((b) => !lines.has(b.points));
+      if (line) lastBorder.current = { axis: line.axis, index: line.index };
       props.onDrawing!(d);
     } : undefined;
     // The contours are edited on their own Z slices: the tools go there
     const contourZs = useMemo(() => contourSlices(props.drawing), [props.drawing]);
     const zKey = keys.z.length ? keys.z[nearest(keys.z, pos.z)] : Math.round(pos.z);
     const goToZ = useCallback((z: number) => setPos({ z }, true), [setPos]);
-    /** A tool of the drawing box. The contours are edited on their own Z
-     * slices: the Contours tool, on a slice without a contour, goes to the
-     * one edited last (else the nearest), also when clicked again while it
-     * is the tool; on a contour slice, clicking it again leaves the tool. */
+    const yKey = keys.y.length ? keys.y[nearest(keys.y, pos.y)] : Math.round(pos.y);
+    const xKey = keys.x.length ? keys.x[nearest(keys.x, pos.x)] : Math.round(pos.x);
+    const borders = props.drawing?.borders;
+    /** A tool of the drawing box. What is drawn is edited on its own slice,
+     * where its points are: the Contours tool, on a Z slice without a
+     * contour, goes to the one edited last (else the nearest); the Lamella
+     * borders tool, when neither the Y nor the X slice has a border line,
+     * goes to the slice of the line edited last (else the nearest). Also
+     * when clicked again while it is the tool; on such a slice, clicking it
+     * again leaves the tool. */
     const drawTool = useCallback((t: Mode) => {
       if (t === "contour" && contourZs.length && !contourZs.includes(zKey)) {
         const last = lastContourZ.current;
@@ -1097,8 +1108,18 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         if (mode !== "contour") setTool(t);
         return;
       }
+      const here = (b: { axis: "x" | "y"; index: number }) => b.index === (b.axis === "y" ? yKey : xKey);
+      if (t === "border" && borders?.length && !borders.some(here)) {
+        const last = lastBorder.current;
+        const away = (b: { axis: "x" | "y"; index: number }) => Math.abs(b.index - (b.axis === "y" ? yKey : xKey));
+        const to = last && borders.some((b) => b.axis === last.axis && b.index === last.index) ? last
+          : borders.reduce((n, b) => (away(b) < away(n) ? b : n));
+        setPos({ [to.axis]: to.index }, true);
+        if (mode !== "border") setTool(t);
+        return;
+      }
       setTool(t);
-    }, [mode, contourZs, zKey, goToZ, setTool]);
+    }, [mode, contourZs, zKey, yKey, xKey, borders, goToZ, setPos, setTool]);
 
     /* ---------- size ---------- */
     // room: the height the viewer may take (its content box): the container
