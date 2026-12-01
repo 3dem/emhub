@@ -763,7 +763,8 @@ class DataContent:
             return round(v * 0.0001, 3)
 
         def _ts(fn):
-            return os.path.getmtime(sdata.join(fn))
+            # The micrograph .mrc might be removed, keeping its thumbnail
+            return Thumbnail.MicrographCache(sdata.path).mtime(fn)
 
         data = {
             'session': session.json(),
@@ -803,8 +804,9 @@ class DataContent:
                     if 'ts' in mic:
                         tsList.append(mic['ts'] * 1000)  # Timestamp in milliseconds
 
-                if firstMic and lastMic:
-                    tsFirst, tsLast = _ts(firstMic), _ts(lastMic)
+                tsFirst = _ts(firstMic) if firstMic else None
+                tsLast = _ts(lastMic) if lastMic else None
+                if tsFirst is not None and tsLast is not None:
                     step = (tsLast - tsFirst) / len(defocus)
                 else:
                     tsFirst = dt.datetime.timestamp(dt.datetime.now())

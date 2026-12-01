@@ -191,9 +191,11 @@ def register_content(dc):
 
             elif plot == 'aligned':
                 items = []
+                # The micrograph .mrc might be removed, keeping its thumbnail
+                cache = Thumbnail.MicrographCache(project.path)
                 for mic in project.get_micrographs():
-                    micFn = project.join(mic['micrograph'])
-                    items.append({'ts': os.path.getmtime(micFn)})
+                    if (ts := cache.mtime(mic['micrograph'])) is not None:
+                        items.append({'ts': ts})
                 items.sort(key=lambda item: item['ts'])
             else:
                 raise Exception('Unknown plot type: ' + plot)
