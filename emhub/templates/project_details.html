@@ -139,18 +139,13 @@
             </div>
 
             {% if can_edit %}
-            <div class="dropdown">
-                <a class="btn btn-primary btn-lg btn-block dropdown-toggle" href="#" role="button" id="addEntryBtn" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-                    <i class="fas fa-plus-circle mr-1"></i> Add Entry </a>
-                <div class="dropdown-menu w-100" aria-labelledby="addEntryBtn">
-                    {% for entry in config['entries_menu'] %}
-                        {% if not entry %}
-                            <div class="dropdown-divider"></div>
-                        {% else %}
-                            <a class="dropdown-item" href="javascript:showEntryForm(null, {{ project.id }}, '{{ entry[0] }}')">{{ entry[1] }}</a>
-                        {% endif %}
-                    {% endfor %}
-                </div>
+            {# One button per entry type of the menu (dividers are skipped) #}
+            <div class="d-flex flex-column align-items-start">
+                {% for entry in config['entries_menu'] if entry %}
+                    {% set entry_config = config['entries'].get(entry[0], {}) %}
+                    <a class="btn btn-primary w-50 mb-2 text-left" href="javascript:showEntryForm(null, {{ project.id }}, '{{ entry[0] }}')">
+                        <i class="{{ entry_config.get('iconClass', 'fas fa-plus-circle') }} mr-2" style="width: 1.2em"></i>{{ entry[1] if entry[1].startswith('Request') else 'Add ' + entry[1] }}</a>
+                {% endfor %}
             </div>
             {% endif %}
         </div>
