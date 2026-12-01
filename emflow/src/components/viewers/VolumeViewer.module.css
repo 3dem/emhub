@@ -950,6 +950,46 @@
   font-size: 0.72rem;
 }
 
+/* The contour slices: previous / next, and the current one */
+.drawNav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: -2px;
+  font-size: 0.72rem;
+}
+
+.drawNav span {
+  flex: 1;
+  text-align: center;
+  opacity: 0.8;
+}
+
+.drawNav button,
+.drawHere {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--input);
+  border-radius: 5px;
+  background: var(--background);
+  color: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.drawNav button:hover:not(:disabled),
+.drawHere:hover {
+  border-color: var(--vv-accent);
+}
+
+.drawNav button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 /* The hints of the mask drawing tools in the readout: smaller, so they fit
    on one line */
 .outHint {

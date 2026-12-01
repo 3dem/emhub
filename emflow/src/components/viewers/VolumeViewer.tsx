@@ -83,6 +83,7 @@ import { DETAILS } from "./volume/DensityPanel";
 import IterationsBar from "./volume/IterationsBar";
 import MaskPanel, { type MaskOptions } from "./volume/MaskPanel";
 import DrawPanel from "./volume/DrawPanel";
+import { contourSlices, interpolatedContour } from "./volume/maskDrawing";
 import OverlaysPanel, { type OverlayItem, type OverlayOptions } from "./volume/OverlaysPanel";
 import ResolutionPanel, { type ResolutionStats } from "./volume/ResolutionPanel";
 import IsoSurfaceView, {
@@ -107,6 +108,7 @@ import {
   rulerLength,
   scaleText,
   sectionSize,
+  nearest,
   sliceKeys,
   volumeDataFromPane,
   type Axis,
@@ -1061,10 +1063,41 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       }
     };
     // Each change of the drawing is an undo step
+    // The slice of the contour edited last (where the Contours tool goes back)
+    const lastContourZ = useRef<number | null>(null);
     const onDrawing = props.onDrawing ? (d: SliceDrawing) => {
       history.current.push({ type: "drawing", prev: props.drawing ?? null });
+      const before = new Map((props.drawing?.contours ?? []).map((c) => [c.z, c.points]));
+      const edited = d.contours.find((c) => before.get(c.z) !== c.points);
+      if (edited) lastContourZ.current = edited.z;
       props.onDrawing!(d);
     } : undefined;
+    // The contours are edited on their own Z slices: the tools go there
+    const contourZs = useMemo(() => contourSlices(props.drawing), [props.drawing]);
+    const zKey = keys.z.length ? keys.z[nearest(keys.z, pos.z)] : Math.round(pos.z);
+    const goToZ = useCallback((z: number) => setPos({ z }, true), [setPos]);
+    /** A tool of the drawing box: the Contours tool, when the slice has no
+     * contour, goes to the one edited last, else to the nearest one. */
+    const drawTool = useCallback((t: Mode) => {
+      if (t === "contour" && mode !== "contour" && contourZs.length && !contourZs.includes(zKey)) {
+        const last = lastContourZ.current;
+        goToZ(last != null && contourZs.includes(last) ? last
+          : contourZs.reduce((b, z) => (Math.abs(z - zKey) < Math.abs(b - zKey) ? z : b)));
+      }
+      setTool(t);
+    }, [mode, contourZs, zKey, goToZ, setTool]);
+    /** A contour on this slice from the interpolated region (its outline):
+     * to correct the shape between two contours. False if there is none. */
+    const contourHere = (): boolean => {
+      const d = props.drawing;
+      if (!d || !onDrawing || contourZs.includes(zKey)) return false;
+      const points = interpolatedContour(d.contours, zKey, dim.x, dim.y);
+      if (!points) return false;
+      onDrawing({ ...d, contours: [...d.contours, { z: zKey, points }].sort((a, b) => a.z - b.z) });
+      lastContourZ.current = zKey;
+      if (mode !== "contour") setTool("contour");
+      return true;
+    };
 
     /* ---------- size ---------- */
     // room: the height the viewer may take (its content box): the container
@@ -1647,7 +1680,8 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
               drawing={props.drawing ?? null}
               onDrawing={onDrawing}
               corner={props.onDrawing
-                ? <><DrawPanel mode={mode} drawing={props.drawing ?? null} onTool={setTool} />{sliceKey}</>
+                ? <><DrawPanel mode={mode} drawing={props.drawing ?? null} onTool={drawTool}
+                               z={zKey} onGoToZ={goToZ} onContourHere={contourHere} />{sliceKey}</>
                 : sliceKey}
               voxelSize={vs}
               getImage={getImage}

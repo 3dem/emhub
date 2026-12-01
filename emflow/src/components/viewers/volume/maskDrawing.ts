@@ -247,3 +247,126 @@ export function translateDrawing(d: SliceDrawing, delta: Vec3, dim: Vec3): Slice
         points: b.points.map(([z, y]) => [z + dz, y + delta.y]) as SliceBorder["points"] }));
   return { ...d, contours: [...contours.values()].sort((x, y) => x.z - y.z), borders };
 }
+
+/** The Z slices of the contours, sorted. */
+export const contourSlices = (d: SliceDrawing | null | undefined): number[] =>
+  (d?.contours ?? []).map((c) => c.z).sort((a, b) => a - b);
+
+/** Most grid cells along a side when tracing an interpolated contour, and
+ * the most points it keeps. */
+const TRACE_CELLS = 192;
+const TRACE_MAX_POINTS = 60;
+
+/** The outline of the region of the Z contours on the slice z (a W x H
+ * section): a copy of the contour of the slice, or of the nearest one
+ * beyond the first and the last; between two contours, the zero line of
+ * their interpolated signed distance (as the region: insideContours),
+ * traced on a grid (marching squares) and simplified, its largest loop. So
+ * "Contour here" starts from what the interpolation already gives. Points
+ * in voxels of the Z section; null without contours or region. */
+export function interpolatedContour(contours: SliceContour[], z: number, W: number, H: number): [number, number][] | null {
+  const sorted = [...contours].sort((a, b) => a.z - b.z), n = sorted.length;
+  if (!n) return null;
+  const copy = (c: SliceContour) => c.points.map(([x, y]) => [x, y] as [number, number]);
+  const c = z + 0.5;
+  if (c <= sorted[0].z + 0.5) return copy(sorted[0]);
+  if (c >= sorted[n - 1].z + 0.5) return copy(sorted[n - 1]);
+  let j = 0;
+  while (sorted[j].z + 0.5 <= c) j++;
+  const A = sorted[j - 1], B = sorted[j];
+  if (A.z === z) return copy(A);
+  const t = (c - (A.z + 0.5)) / ((B.z + 0.5) - (A.z + 0.5));
+  const f = (x: number, y: number) => (1 - t) * polygonSdf(A.points, x, y) + t * polygonSdf(B.points, x, y);
+  // The grid: over both contours (outside of them both distances are > 0)
+  const all = [...A.points, ...B.points];
+  const s = Math.max(1, Math.max(W, H) / TRACE_CELLS);
+  const x0 = Math.max(0, Math.min(...all.map((p) => p[0])) - 2 * s), x1 = Math.min(W, Math.max(...all.map((p) => p[0])) + 2 * s);
+  const y0 = Math.max(0, Math.min(...all.map((p) => p[1])) - 2 * s), y1 = Math.min(H, Math.max(...all.map((p) => p[1])) + 2 * s);
+  const nx = Math.max(2, Math.ceil((x1 - x0) / s) + 1), ny = Math.max(2, Math.ceil((y1 - y0) / s) + 1);
+  const gx = (i: number) => x0 + i * s, gy = (k: number) => y0 + k * s;
+  const v = new Float64Array(nx * ny);
+  for (let k = 0; k < ny; k++) {
+    for (let i = 0; i < nx; i++) {
+      // The box edges are outside (closed loops where the region touches them)
+      v[k * nx + i] = i === 0 || k === 0 || i === nx - 1 || k === ny - 1 ? 1 : f(gx(i), gy(k));
+    }
+  }
+  const val = (i: number, k: number) => v[k * nx + i];
+  // Marching squares: the crossing point of each grid edge ("h" from (i, k)
+  // to (i + 1, k), "v" from (i, k) to (i, k + 1)), and the segments
+  const point = (e: string): [number, number] => {
+    const [kind, si, sk] = e.split(",");
+    const i = +si, k = +sk, i2 = kind === "h" ? i + 1 : i, k2 = kind === "h" ? k : k + 1;
+    const a = val(i, k), b = val(i2, k2), u = a / (a - b);
+    return [gx(i) + u * (gx(i2) - gx(i)), gy(k) + u * (gy(k2) - gy(k))];
+  };
+  const links = new Map<string, string[]>();
+  const link = (p: string, q: string) => {
+    (links.get(p) ?? links.set(p, []).get(p)!).push(q);
+    (links.get(q) ?? links.set(q, []).get(q)!).push(p);
+  };
+  for (let k = 0; k < ny - 1; k++) {
+    for (let i = 0; i < nx - 1; i++) {
+      const a = val(i, k) <= 0, b = val(i + 1, k) <= 0, cc = val(i + 1, k + 1) <= 0, d = val(i, k + 1) <= 0;
+      const top = `h,${i},${k}`, right = `v,${i + 1},${k}`, bottom = `h,${i},${k + 1}`, left = `v,${i},${k}`;
+      const cut = [a !== b && top, b !== cc && right, d !== cc && bottom, a !== d && left].filter(Boolean) as string[];
+      if (cut.length === 2) {
+        link(cut[0], cut[1]);
+      } else if (cut.length === 4) {
+        // Saddle: decided by the center
+        const center = (val(i, k) + val(i + 1, k) + val(i + 1, k + 1) + val(i, k + 1)) / 4 <= 0;
+        if (a === center) { link(top, right); link(bottom, left); } else { link(top, left); link(right, bottom); }
+      }
+    }
+  }
+  // The loops, the largest one
+  const seen = new Set<string>();
+  let best: [number, number][] | null = null, bestArea = 0;
+  for (const start of links.keys()) {
+    if (seen.has(start)) continue;
+    const loop: string[] = [];
+    let prev = "", cur = start;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      loop.push(cur);
+      const next = (links.get(cur) ?? []).find((q) => q !== prev && !seen.has(q)) ?? "";
+      prev = cur;
+      cur = next;
+    }
+    if (loop.length < 3) continue;
+    const pts = loop.map(point);
+    const area = Math.abs(pts.reduce((sum, p, m) => {
+      const q = pts[(m + 1) % pts.length];
+      return sum + p[0] * q[1] - q[0] * p[1];
+    }, 0)) / 2;
+    if (area > bestArea) { best = pts; bestArea = area; }
+  }
+  if (!best) return null;
+  // Simplified (closed Douglas-Peucker), at most TRACE_MAX_POINTS points
+  let tol = Math.max(0.75, 0.6 * s), out = simplifyClosed(best, tol);
+  while (out.length > TRACE_MAX_POINTS) out = simplifyClosed(best, tol *= 1.5);
+  return out.length >= 3 ? out : null;
+}
+
+/** Douglas-Peucker of a closed polygon: split at the point farthest from
+ * the first one, each half simplified. */
+function simplifyClosed(pts: [number, number][], tol: number): [number, number][] {
+  if (pts.length <= 4) return pts;
+  let far = 0, fd = -1;
+  for (let i = 1; i < pts.length; i++) {
+    const d = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]);
+    if (d > fd) { fd = d; far = i; }
+  }
+  const dp = (seq: [number, number][]): [number, number][] => {
+    if (seq.length <= 2) return seq;
+    let idx = 0, dmax = 0;
+    for (let i = 1; i < seq.length - 1; i++) {
+      const d = segmentDistance(seq[i], seq[0], seq[seq.length - 1])[0];
+      if (d > dmax) { dmax = d; idx = i; }
+    }
+    if (dmax <= tol) return [seq[0], seq[seq.length - 1]];
+    return [...dp(seq.slice(0, idx + 1)).slice(0, -1), ...dp(seq.slice(idx))];
+  };
+  const first = dp(pts.slice(0, far + 1)), second = dp([...pts.slice(far), pts[0]]);
+  return [...first.slice(0, -1), ...second.slice(0, -1)];
+}
