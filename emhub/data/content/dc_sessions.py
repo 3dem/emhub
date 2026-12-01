@@ -209,7 +209,11 @@ def register_content(dc):
     @dc.content
     def session_micrographs(**kwargs):
         data = session_live(**kwargs)
-        return {'micrographs': data['defocus'][:8]}
+        # Same parameters as the session micrograph card: the micrographs
+        # are loaded from the CTF run (cached JPEG thumbnails when available)
+        return {'micrographs': data['defocus'][:8],
+                'session_id': int(kwargs['session_id']),
+                'ctfs_run_id': data.get('ctfs_run_id', '')}
 
     @dc.content
     def session_gridsquares(**kwargs):
