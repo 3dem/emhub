@@ -463,7 +463,15 @@ export default function ProtocolForm({
 
   const getParamCurrentValue = (sectionIdx: number, paramName: string) => {
     const key = `${sectionIdx}_${paramName}`;
-    const state = protocolDetails.params?.[key];
+    let state = protocolDetails.params?.[key];
+    if (!state) {
+      // A param of another section (e.g. the Mode of the Input section in
+      // the conditions of the Training section), as the server evaluates
+      // the conditions: on all the params
+      const other = Object.keys(protocolDetails.params ?? {})
+        .find((k) => k.replace(/^\d+_/, "") === paramName);
+      state = other ? protocolDetails.params[other] : undefined;
+    }
     if (!state) return "";
     if (getParamClass(state) === "EnumParam" && state.choices) {
       const choicesRaw = state.choices;
