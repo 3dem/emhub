@@ -289,9 +289,12 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
         </Box>
 
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-          <Tooltip title="Forget the drawing of this tomogram: its input mask (or none)">
+          {/* What deleting the drawing leaves: the input mask, or no mask */}
+          <Tooltip title={isEmpty(drawing) ? "Nothing drawn on this tomogram yet"
+            : t.mask ? "Delete what you drew on this tomogram. It keeps its input mask, unchanged."
+              : "Delete what you drew on this tomogram. It will have no mask."}>
             <span>
-              <IconButton size="small" aria-label="Revert to the input mask" disabled={isEmpty(drawing)}
+              <IconButton size="small" aria-label="Delete the drawing of this tomogram" disabled={isEmpty(drawing)}
                           onClick={() => update(t.name, null)}>
                 <TrashBinIcon />
               </IconButton>
