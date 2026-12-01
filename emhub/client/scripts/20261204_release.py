@@ -16,14 +16,21 @@
 # **************************************************************************
 
 """
-Add the 'sample' project entry (Sample Description: sample intake and
-biosafety declaration). Once its status is 'Ready', the entry is locked
-(see the 'lock' option in the form config): only managers can modify or
-delete it.
+Data updates for the release of Dec 4, 2026.
 
-It creates (or updates) the form 'entry_form:sample' (FORM_SAMPLE below)
-and registers the 'sample' entry type in the
-'config:projects' form (entries and entries_menu).
+1. Sample form: add the 'sample' project entry (Sample Description: sample
+   intake and biosafety declaration). Once its status is 'Ready', the entry
+   is locked (see the 'lock' option in the form config): only managers can
+   modify or delete it. It creates (or updates) the form 'entry_form:sample'
+   and registers the 'sample' entry type in 'config:projects'
+   (entries and entries_menu).
+
+2. Request-based instruments: users request these instruments from a project
+   with a 'Request Microscope Access' entry. Only the resources listed in
+   'config.request_resources' of 'entry_form:access_microscopes' can be
+   selected there, with their default number of requested days. This adds
+   REQUEST_RESOURCES below to that config, keeping entries for other
+   resources. It checks that every resource exists on the server.
 
 The server is taken from the usual EMHUB_SERVER_URL / EMHUB_USER /
 EMHUB_PASSWORD environment variables (see emhub.client.open_client).
@@ -37,8 +44,9 @@ from emtools.utils import Pretty, Color
 from emhub.client import open_client
 
 
+# ---------------------------- Sample form --------------------------------
 ENTRY_TYPE = 'sample'
-FORM_NAME = f'entry_form:{ENTRY_TYPE}'
+SAMPLE_FORM_NAME = f'entry_form:{ENTRY_TYPE}'
 ENTRY_CONFIG = {
     "label": "Sample Description",
     "group": 1,
@@ -61,6 +69,7 @@ FORM_SAMPLE = """
         {
             "label": "General",
             "params": [
+                {"id": "name", "label": "Name"},
                 {"id": "status", "label": "Status", "default": "In preparation",
                  "enum": {"display": "radio", "choices": ["In preparation", "Ready"]}},
                 {"id": "status_note", "label": "", "type": "label", "layout": "wide",
@@ -318,9 +327,73 @@ FORM_SAMPLE = """
 }
 """
 
+# ---------------------- Request-based instruments ------------------------
+ACCESS_FORM_NAME = 'entry_form:access_microscopes'
+
+# Resource name -> default days of a request
+REQUEST_RESOURCES = {
+    'Krios02': {'days': 2},
+    'Krios03': {'days': 2},
+    'Aquilos2': {'days': 1},
+    'Arctis': {'days': 1},
+    'Hydra': {'days': 1},
+}
+
 
 def log(message):
     print(f"{Pretty.now()}: {message}", flush=True)
+
+
+def update_sample_form(dc, forms, dry_run):
+    definition = json.loads(FORM_SAMPLE)
+
+    # 1. Create or update the entry form
+    if form := forms.get(SAMPLE_FORM_NAME):
+        log(Color.bold(f"Updating form '{SAMPLE_FORM_NAME}' (id={form['id']})"))
+        form['definition'] = definition
+        if not dry_run:
+            dc.request('update_form', jsonData={'attrs': form})
+    else:
+        log(Color.bold(f"Creating form '{SAMPLE_FORM_NAME}'"))
+        if not dry_run:
+            dc.request('create_form', jsonData={
+                'attrs': {'name': SAMPLE_FORM_NAME, 'definition': definition}})
+
+    # 2. Register the entry type in config:projects
+    form = forms['config:projects']
+    config = form['definition']
+    config.setdefault('entries', {})[ENTRY_TYPE] = ENTRY_CONFIG
+    menu = config.setdefault('entries_menu', [])
+    index = next((i for i, item in enumerate(menu)
+                  if item and item[0] == ENTRY_TYPE), None)
+    if index is None:
+        menu.insert(0, MENU_ITEM)
+    else:
+        menu[index] = MENU_ITEM  # Update the label if changed
+    log(Color.bold("Updating 'config:projects'"))
+    print(json.dumps({'entries.sample': ENTRY_CONFIG,
+                      'entries_menu': menu}, indent=4))
+    if not dry_run:
+        dc.request('update_form', jsonData={'attrs': form})
+
+
+def update_request_resources(dc, forms, dry_run):
+    resources = {r['name'].strip()
+                 for r in dc.request('get_resources', jsonData={}).json()}
+    if missing := [n for n in REQUEST_RESOURCES if n not in resources]:
+        raise Exception(f"Resources not found: {', '.join(missing)}")
+
+    if not (form := forms.get(ACCESS_FORM_NAME)):
+        raise Exception(f"Form '{ACCESS_FORM_NAME}' not found")
+
+    config = form['definition'].setdefault('config', {})
+    current = config.setdefault('request_resources', {})
+    log(f"Current request_resources: {json.dumps(current)}")
+    current.update(REQUEST_RESOURCES)
+    log(Color.bold(f"Updating '{ACCESS_FORM_NAME}' (id={form['id']})"))
+    print(json.dumps({'request_resources': current}, indent=4))
+    if not dry_run:
+        dc.request('update_form', jsonData={'attrs': form})
 
 
 def main():
@@ -329,40 +402,11 @@ def main():
                    help="Do not modify anything, only print the changes.")
     args = p.parse_args()
 
-    definition = json.loads(FORM_SAMPLE)
-
     with open_client() as dc:
         forms = {f['name']: f
                  for f in dc.request('get_forms', jsonData=None).json()}
-
-        # 1. Create or update the entry form
-        if form := forms.get(FORM_NAME):
-            log(Color.bold(f"Updating form '{FORM_NAME}' (id={form['id']})"))
-            form['definition'] = definition
-            if not args.dry_run:
-                dc.request('update_form', jsonData={'attrs': form})
-        else:
-            log(Color.bold(f"Creating form '{FORM_NAME}'"))
-            if not args.dry_run:
-                dc.request('create_form', jsonData={
-                    'attrs': {'name': FORM_NAME, 'definition': definition}})
-
-        # 2. Register the entry type in config:projects
-        form = forms['config:projects']
-        config = form['definition']
-        config.setdefault('entries', {})[ENTRY_TYPE] = ENTRY_CONFIG
-        menu = config.setdefault('entries_menu', [])
-        index = next((i for i, item in enumerate(menu)
-                      if item and item[0] == ENTRY_TYPE), None)
-        if index is None:
-            menu.insert(0, MENU_ITEM)
-        else:
-            menu[index] = MENU_ITEM  # Update the label if changed
-        log(Color.bold("Updating 'config:projects'"))
-        print(json.dumps({'entries.sample': ENTRY_CONFIG,
-                          'entries_menu': menu}, indent=4))
-        if not args.dry_run:
-            dc.request('update_form', jsonData={'attrs': form})
+        update_sample_form(dc, forms, args.dry_run)
+        update_request_resources(dc, forms, args.dry_run)
 
     log(Color.green("Done." if not args.dry_run else "Dry run, nothing changed."))
 
