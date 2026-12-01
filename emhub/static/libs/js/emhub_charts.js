@@ -1648,7 +1648,6 @@ function session_getData(attrs) {
                 else if ('defocus' in jsonResponse) {
                     var count = session_data == null ? 0 : session_data.resolution.length;
                     session_data = jsonResponse;
-                    // TODO: Update Defocus plot with new values since last time
                     var new_count = session_data.resolution.length;
                     if (new_count > count) {
                         session_updatePlots();
@@ -1746,84 +1745,84 @@ function session_updatePlots() {
 
     session_updateCounters();
 
-    if (session_plots == null)  // Create new plots
-    {
-        var config = {
-            color: '#852999',
-            label: 'Defocus',
-            suffix: 'µm',
-            maxY: 0.0,
-            startX: session_timespan.first,
-            stepX: session_timespan.step
-        }
-
-        var data = [];
-        session_plots = {};
-        var data_defocus = [];
-        var data_resolution = [];
-        var tsInc = config.startX;
-        var date, gs;
-
-        gsLines = [];
-
-        var lastGs = null;
-
-        for (var i = 0; i < session_data.defocusAngle.length; ++i) {
-
-            var angle = session_data.defocusAngle[i];
-            if (angle < 0)
-                angle = 360 + angle;
-            const a = session_data.astigmatism[i];
-            if (a > config.maxY)
-                config.maxY = a;
-            data.push([angle, a])
-            var ts = i < session_data.timestamps.length ? session_data.timestamps[i] : tsInc;
-
-            date = new Date(ts)
-            gs = session_data.gridsquares[i];
-            if (gs !== lastGs) {
-                lastGs = gs;
-                gsLines.push({color: 'gray', value: date, width: 1});
-            }
-
-            data_defocus.push([ts, session_data.defocus[i]]);
-            data_resolution.push([ts, session_data.resolution[i]])
-            tsInc += config.stepX;
-        }
-        config.maxY = config.maxY + (config.maxY * 0.1)
-        session_plots.defocus = create_hc_defocus_series('defocus_plot', {
-            points: data_defocus,
-            lines: gsLines,
-            micIds: session_data.micIds,
-            min: Math.min(...session_data.defocus),
-            max: Math.max(...session_data.defocus)
-        }, );
-        session_plots.defocusHist = create_hc_defocus_histogram('defocus_hist1', session_data.defocus, 70);
-
-        //session_plots.resolution = create_hc_series('resolution_plot', data_resolution, config);
-        session_plots.resolution = create_hc_resolution_series('resolution_plot', {
-            points: data_resolution,
-            lines: gsLines,
-            micIds: session_data.micIds,
-            min: Math.min(...session_data.resolution),
-            max: Math.max(...session_data.resolution)
+    // Draw the plots again with all the data (new micrographs might be
+    // anywhere in the acquisition order, not only at the end)
+    if (session_plots != null) {
+        Object.values(session_plots).forEach(function(chart) {
+            if (chart && chart.destroy)
+                chart.destroy();
         });
-
-        session_plots.resolutionHist = create_hc_resolution_histogram('resolution_hist1', session_data.resolution, 70);
-
-        config.color = '#55D8C1';
-        config.maxY = 0.2;
-        session_plots.polarAll = create_hc_polar('polar1', data, 'Azimuth (all)', config);
-        session_plots.polar10 = create_hc_polar('polar4', data.slice(Math.round(data.length * 0.9)),
-                        'Azimuth (last 10%)', config);
+        session_plots = null;
     }
-    else {  // update existing plots
-        // session_plots.defocus.series[0].setData(session_data.defocus);
-        // session_plots.defocusHist = create_hc_defocus_histogram('defocus_hist1', session_data.defocus, 70);
-        // session_plots.resolution.series[0].setData(session_data.resolution);
-        // session_plots.resolutionHist = create_hc_resolution_histogram('resolution_hist1', session_data.resolution, 70);
-        //
+
+    var config = {
+        color: '#852999',
+        label: 'Defocus',
+        suffix: 'µm',
+        maxY: 0.0,
+        startX: session_timespan.first,
+        stepX: session_timespan.step
     }
+
+    var data = [];
+    session_plots = {};
+    var data_defocus = [];
+    var data_resolution = [];
+    var tsInc = config.startX;
+    var date, gs;
+
+    gsLines = [];
+
+    var lastGs = null;
+
+    for (var i = 0; i < session_data.defocusAngle.length; ++i) {
+
+        var angle = session_data.defocusAngle[i];
+        if (angle < 0)
+            angle = 360 + angle;
+        const a = session_data.astigmatism[i];
+        if (a > config.maxY)
+            config.maxY = a;
+        data.push([angle, a])
+        var ts = i < session_data.timestamps.length ? session_data.timestamps[i] : tsInc;
+
+        date = new Date(ts)
+        gs = session_data.gridsquares[i];
+        if (gs !== lastGs) {
+            lastGs = gs;
+            gsLines.push({color: 'gray', value: date, width: 1});
+        }
+
+        data_defocus.push([ts, session_data.defocus[i]]);
+        data_resolution.push([ts, session_data.resolution[i]])
+        tsInc += config.stepX;
+    }
+    config.maxY = config.maxY + (config.maxY * 0.1)
+    session_plots.defocus = create_hc_defocus_series('defocus_plot', {
+        points: data_defocus,
+        lines: gsLines,
+        micIds: session_data.micIds,
+        min: Math.min(...session_data.defocus),
+        max: Math.max(...session_data.defocus)
+    }, );
+    session_plots.defocusHist = create_hc_defocus_histogram('defocus_hist1', session_data.defocus, 70);
+
+    //session_plots.resolution = create_hc_series('resolution_plot', data_resolution, config);
+    session_plots.resolution = create_hc_resolution_series('resolution_plot', {
+        points: data_resolution,
+        lines: gsLines,
+        micIds: session_data.micIds,
+        min: Math.min(...session_data.resolution),
+        max: Math.max(...session_data.resolution)
+    });
+
+    session_plots.resolutionHist = create_hc_resolution_histogram('resolution_hist1', session_data.resolution, 70);
+
+    config.color = '#55D8C1';
+    config.maxY = 0.2;
+    session_plots.polarAll = create_hc_polar('polar1', data, 'Azimuth (all)', config);
+    session_plots.polar10 = create_hc_polar('polar4', data.slice(Math.round(data.length * 0.9)),
+                    'Azimuth (last 10%)', config);
 }
 
 
