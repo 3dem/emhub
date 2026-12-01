@@ -1420,20 +1420,54 @@ def build_tomogram_volume_slider_pane_content(
 OVERLAY_MAX_SIZE = 192
 
 
+# Colors of the maps of a list (the classes of an iteration, the volumes of
+# a table), by their position: the one of the volume in emflow's VolumeViewer
+# (ChimeraX's map color) and then its OVERLAY_COLORS, so the maps drawn
+# together (the All row), their gallery cards and each map opened alone
+# have the same color
+MAP_COLORS = ['#b2b2ff', '#d95926', '#199e70', '#c98500', '#d55181',
+              '#0ca30c', '#9085e9', '#e66767', '#3987e5']
+
+
+def map_color(index):
+    """ Color of the map at this position (0-based) of a list of maps. """
+    return MAP_COLORS[index % len(MAP_COLORS)]
+
+
+def with_map_color(config, color):
+    """ The viewer config with this color for the surface of its volume
+    (emflow's `defaults.iso.color`). """
+    if not color:
+        return config
+    config = dict(config or {})
+    defaults = dict(config.get('defaults') or {})
+    defaults['iso'] = dict(defaults.get('iso') or {}, color=color)
+    config['defaults'] = defaults
+    return config
+
+
 def build_overlays_pane_content(root, main, overlays, title=None, main_label=None,
-                                main_description=None):
+                                main_description=None, layout=None, colors=None):
     """ VolumeViewer pane of a map with other maps on the same box drawn
     over it (emflow's `overlays`, each one shown or hidden in its Maps
     panel), e.g. the references of a 3D classification over the map of
     their poses. main: the map (path); overlays: [(label, path)], a short
     label (e.g. 'Class 2'); the full names (tooltips) are the files, or
-    main_description. """
+    main_description. layout: 'tile' to show each map in its own cell at
+    first, instead of over each other (emflow's `overlaysLayout`). colors:
+    of the map and of each overlay (see map_color), else the viewer's. """
     config = dict(MAP_VIEWER_CONFIG,
                   overlays=[{'label': label, 'description': rel,
                              'density': volume_density_source(root, rel, OVERLAY_MAX_SIZE)}
                             for label, rel in overlays],
                   overlaysMainLabel=main_label or os.path.basename(main),
                   overlaysMainDescription=main_description or main)
+    if layout:
+        config['overlaysLayout'] = layout
+    if colors:
+        config = with_map_color(config, colors[0])
+        for o, color in zip(config['overlays'], colors[1:]):
+            o['color'] = color
     return build_volume_viewer_pane_content(
         root, main, title=title or main, slices=False, density='lazy',
         max_size=OVERLAY_MAX_SIZE, viewer_config=config)
@@ -1510,11 +1544,39 @@ def with_relion_mask(root, vol_rel, viewer_config):
         'density': volume_density_source(root, mask, VOLUME_OUTPUT_MAX_SIZE)})
 
 
+def analyze_results_link(root, file_path, row_id=None):
+    """ Link (TableViewerLink) from the viewer of a file of a Relion job (the
+    3D classes of an iteration, a map) to the Analyze Results of the job
+    (its 'relion-iterations' job view), at the row row_id (an iteration: its
+    optimiser STAR file name); None outside a project or when the job has
+    no Analyze Results. file_path: absolute, or relative to root. """
+    # Imported here: the job views use the viewers of the blueprints
+    from emhub.data.processing.job_views import RelionIterationsView, job_view_value
+
+    if not root:
+        return None
+    root = os.path.abspath(root)
+    job_dir = os.path.dirname(os.path.join(root, file_path))
+    job_id = os.path.relpath(job_dir, root)
+    view = RelionIterationsView()
+    if job_id.startswith('..') or not view.available(job_dir):
+        return None
+    target = {'pointerClass': 'JobView', 'label': view.label,
+              'path': job_view_value(job_id, view.id)}
+    if row_id:
+        target['rowId'] = row_id
+    return {'id': 'analyze-results', 'label': view.label, 'icon': 'plots',
+            'title': 'The plots and results of the iterations of the job',
+            'target': target}
+
+
 def build_volume_output_pane_content(root, rel_path, pointer_class='Volume'):
     """ VolumeViewer of a Volume output, or of a VolumeMask output: the map
     it was created from with the mask over it (or the mask alone if the map
     is not found). The density is loaded by the viewer and the slices are
-    drawn from it. """
+    drawn from it. A map of a Relion job with Analyze Results (Refine3D,
+    initial model, 3D classification) has a link to them (`links`, a button
+    of the viewer dialog), at the row of its iteration. """
     vol_rel, config = rel_path, dict(VOLUME_OUTPUT_VIEWER_CONFIG)
     title = rel_path
     if pointer_class == 'VolumeMask' and (source := _mask_source_map(root, rel_path)):
@@ -1535,6 +1597,11 @@ def build_volume_output_pane_content(root, rel_path, pointer_class='Volume'):
     if pointer_class != 'VolumeMask' and (its := map_iterations_source(root, vol_rel)):
         its['payload']['maxSize'] = VOLUME_OUTPUT_MAX_SIZE
         content['iterations'] = its
+    if pointer_class != 'VolumeMask':
+        from emhub.data.processing.relion_iterations import map_optimiser
+        vol_path = _resolve_data_path(root, vol_rel)
+        if vol_path and (link := analyze_results_link(root, vol_path, map_optimiser(vol_path))):
+            content['links'] = [link]
     return content
 
 

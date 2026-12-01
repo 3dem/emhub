@@ -210,7 +210,8 @@ class RelionIterationsView(JobView):
 
     def table(self, root, job_dir):
         job_id = os.path.relpath(job_dir, root)
-        return build_iterations_table(self._load(root, job_dir), f'{self.label} — {job_id}')
+        return build_iterations_table(self._load(root, job_dir), f'{self.label} — {job_id}',
+                                      job_id=job_id)
 
     def pane(self, root, job_dir, action_id, row_cells):
         return build_iteration_pane(root, self._load(root, job_dir), action_id, row_cells)
