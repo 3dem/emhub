@@ -190,6 +190,47 @@ const MASK_DRAW_FORM = {
     ],
   }],
 };
+// emw-maskseg: the same wizard for its training masks (data.training: the
+// "Accept" mode and the note), shown only when the job trains; its Mode (in
+// the Input section) also hides the params of the other sections
+const MASKSEG_PROTOCOL = "emw-maskseg";
+const MASKSEG_FORM = {
+  name: MASKSEG_PROTOCOL,
+  label: "EMwrap Mask Segmentation",
+  wizards: [{ id: "mask_draw", label: "Draw tomogram masks", params: ["drawings"] }],
+  sections: [{
+    label: "Input",
+    params: [
+      { name: "input_tomograms", label: "Input tomograms:", paramClass: "PathParam", default: "EMwrap/job030/tomograms.star" },
+      { name: "mode", label: "Mode", paramClass: "EnumParam", default: "0",
+        choices: { 0: "Train & Infer", 1: "Train only", 2: "Infer only" } },
+      { name: "draw_masks", label: "Draw the training masks?", paramClass: "BooleanParam", default: true,
+        condition: "mode != 2" },
+      { label: "Training masks", paramClass: "Group", condition: "mode != 2 && draw_masks", params: [
+        { name: "drawings", label: "Drawings", paramClass: "TableParam", wizard: "mask_draw",
+          condition: "mode != 2 && draw_masks",
+          params: ["tomo", "mode", "borders", "contours"].map((n) => ({
+            name: n, label: n, paramClass: "StringParam" })) }] },
+    ],
+  }, {
+    label: "Training",
+    params: [
+      { name: "train.epochs", label: "Epochs:", paramClass: "EnumParam", default: "250", condition: "mode != 2",
+        choices: { 50: "50", 250: "250", 1000: "1000" } },
+      { name: "train.folds", label: "Folds:", paramClass: "EnumParam", default: "1", condition: "mode != 2",
+        choices: { 1: "1", 5: "5" } },
+      { name: "train.val_fraction", label: "Validation tomograms (%):", paramClass: "FloatParam", default: 15,
+        condition: "mode != 2 && train.folds == 1" },
+    ],
+  }, {
+    label: "Inference",
+    params: [
+      { name: "infer.model", label: "Model:", paramClass: "PathParam", condition: "mode == 2" },
+      { name: "infer.threshold", label: "Probability threshold:", paramClass: "FloatParam", default: 0.5,
+        condition: "mode != 1" },
+    ],
+  }],
+};
 const FAKE_TOMO_PANE_PATH = "/fake/tomogram_pane";
 const FAKE_DRAW_DIMS = [256, 180, 64];
 const FAKE_DRAW_BINNING = 4;
@@ -248,7 +289,8 @@ const fakeDrawErrors = (outputs) => Object.entries(outputs.drawings ?? {}).flatM
 
 const DEV_FORMS = { [WIZARD_PROTOCOL]: WIZARD_FORM, [MASK_PROTOCOL]: MASK_FORM,
                     [MASK_CREATE_PROTOCOL]: MASK_CREATE_FORM, [PYTOM_PROTOCOL]: PYTOM_FORM,
-                    [GEOMETRY_PROTOCOL]: GEOMETRY_FORM, [MASK_DRAW_PROTOCOL]: MASK_DRAW_FORM };
+                    [GEOMETRY_PROTOCOL]: GEOMETRY_FORM, [MASK_DRAW_PROTOCOL]: MASK_DRAW_FORM,
+                    [MASKSEG_PROTOCOL]: MASKSEG_FORM };
 const wizardMenu = {
   Wizards: { text: "Wizards (dev)", value: null, icon: null, tag: null, openItem: true, visible: true,
     childs: [{ text: "Warp - Export Particles", value: WIZARD_PROTOCOL, icon: null, tag: "protocol",
@@ -262,6 +304,8 @@ const wizardMenu = {
              { text: "Geometry Mask", value: GEOMETRY_PROTOCOL, icon: null, tag: "protocol",
                openItem: true, visible: true, childs: [] },
              { text: "Mask Draw", value: MASK_DRAW_PROTOCOL, icon: null, tag: "protocol",
+               openItem: true, visible: true, childs: [] },
+             { text: "Mask Segmentation", value: MASKSEG_PROTOCOL, icon: null, tag: "protocol",
                openItem: true, visible: true, childs: [] }] },
 };
 const FAKE_MAP_ANGPIX = 2;
@@ -1176,7 +1220,7 @@ export function createFakeService() {
       if (wizardId === "mask_draw") {
         if (!params.input_tomograms) return { errors: ["Select the input tomograms before opening the wizard."] };
         return { id: wizardId, label: "Draw tomogram masks", ui: "MaskDrawWizard", inputs: { drawings: {} },
-                 data: { tomograms: fakeDrawTomograms() }, warnings: [] };
+                 data: { tomograms: fakeDrawTomograms(), training: cls === MASKSEG_PROTOCOL }, warnings: [] };
       }
       if (wizardId === "geometry_mask") {
         const n = 64, dims = [n, n, n];

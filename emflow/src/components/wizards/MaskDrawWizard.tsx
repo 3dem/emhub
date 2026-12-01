@@ -2,7 +2,7 @@
 // emwrap.base.wizards.MaskDrawWizard, emw-mask-draw): the tomograms of the
 // input set on the left, in its order, with their status (input mask, drawn,
 // none: drawn ones with a green bar and chip, those without a mask in red)
-// and the flag of emw-mask-predict; the drawing of the selected one
+// and the flag of the prediction (emw-maskseg); the drawing of the selected one
 // below them (mode, contours, borders). On the right, the
 // tomogram in a VolumeViewer (its pane, loaded from the host's request) with
 // its input mask and the mask drawing tools (their own box in the Slices
@@ -13,6 +13,9 @@
 // With coordinates as the input (their tomograms), the particles of the
 // tomogram are shown over it, in / outside of the mask being drawn (as the
 // job will draw it, with the input mask of the pane's sets), with counts.
+// For a training (`data.training`, emw-maskseg): only the tomograms with a
+// drawn or an accepted mask are used, so the wizard says it, counts them and
+// has the mode "Accept" (the input mask as it is).
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert, Box, Button, Chip, CircularProgress, IconButton, List, ListItemButton, ListItemText, MenuItem,
@@ -25,7 +28,7 @@ import { useLoad } from "@/data/DataLoaderContext";
 import { TrashBinIcon } from "../../icons";
 import type { WizardComponentProps } from "./WizardDialog";
 
-type Mode = "draw" | "add" | "subtract" | "keep" | "none";
+type Mode = "draw" | "add" | "subtract" | "keep" | "accept" | "none";
 /** A contour as the server takes it (the tools draw on Z; those on other
  * axes, typed in the table, are kept). */
 type Contour = { axis: "x" | "y" | "z"; index: number; points: [number, number][] };
@@ -46,11 +49,13 @@ type Tomogram = {
   pane: { path: string; payload?: unknown };
 };
 
-const MODES: { id: Mode; label: string; help: string; base?: boolean }[] = [
+/** `training`: only offered when the masks are for a training. */
+const MODES: { id: Mode; label: string; help: string; base?: boolean; training?: boolean }[] = [
   { id: "draw", label: "Draw", help: "The region of the contours (the input mask is replaced)" },
   { id: "add", label: "Add", help: "The input mask plus the region of the contours", base: true },
   { id: "subtract", label: "Subtract", help: "The input mask without the region of the contours", base: true },
   { id: "keep", label: "Keep", help: "The input mask, only cut to the borders", base: true },
+  { id: "accept", label: "Accept", help: "The input mask as it is, used for the training", base: true, training: true },
   { id: "none", label: "No mask", help: "No mask for this tomogram" },
 ];
 const CONTOUR_MODES: Mode[] = ["draw", "add", "subtract"];
@@ -95,7 +100,7 @@ function particleSets(c: Coordinates, t: Tomogram, d: Drawing | undefined): numb
     const x = c.x[i] + 0.5, y = c.y[i] + 0.5, z = c.z[i] + 0.5;
     let m: boolean;
     if (mode === "none") m = false;
-    else if (mode === "keep") m = inMask(i);
+    else if (mode === "keep" || mode === "accept") m = inMask(i);
     else {
       const r = test.inRegion(x, y, z);
       m = mode === "draw" ? r : mode === "add" ? inMask(i) || r : inMask(i) && !r;
@@ -110,9 +115,13 @@ function particleSets(c: Coordinates, t: Tomogram, d: Drawing | undefined): numb
 const hasNoMask = (t: Tomogram, d: Drawing | undefined) =>
   isEmpty(d) ? !t.mask : d!.mode === "none";
 
-function status(t: Tomogram, d: Drawing | undefined): string {
-  if (isEmpty(d)) return t.mask ? "input mask" : "no mask";
-  if (d!.mode === "none") return "no mask (drawn)";
+function status(t: Tomogram, d: Drawing | undefined, training: boolean): string {
+  if (isEmpty(d)) {
+    if (training) return t.mask ? "input mask, not accepted" : "not drawn";
+    return t.mask ? "input mask" : "no mask";
+  }
+  if (d!.mode === "none") return training ? "no mask, not used" : "no mask (drawn)";
+  if (d!.mode === "accept" && !d!.borders.length) return "input mask, accepted";
   const n = d!.contours.length, b = d!.borders.length;
   return [MODES.find((m) => m.id === d!.mode)?.label.toLowerCase(),
           n ? `${n} contour${n > 1 ? "s" : ""}` : "", b ? `${b} border line${b > 1 ? "s" : ""}` : ""]
@@ -124,11 +133,14 @@ function flagText(c: Record<string, any> | null): string {
   const parts = [`mask ${(Number(c.fraction ?? 0) * 100).toFixed(1)}% of the tomogram`];
   if (c.uncertain_ratio != null) parts.push(`uncertain ratio ${Number(c.uncertain_ratio).toFixed(2)}`);
   if (c.disagreement != null) parts.push(`folds disagreement ${Number(c.disagreement).toFixed(2)}`);
-  return `Flagged by emw-mask-predict: ${parts.join(", ")}`;
+  return `Flagged by the prediction (emw-maskseg): ${parts.join(", ")}`;
 }
 
 export default function MaskDrawWizard({ inputs, data, onChange }: WizardComponentProps) {
   const tomograms: Tomogram[] = data.tomograms ?? [];
+  // The masks are for a training: only the drawn and accepted ones are used
+  const training = Boolean(data.training);
+  const modes = MODES.filter((m) => training || !m.training);
   const [drawings, setDrawings] = useState<Record<string, Drawing>>(() =>
     Object.fromEntries(Object.entries(inputs.drawings ?? {}).map(([k, d]: [string, any]) =>
       [k, { borders: [], contours: [], ...d }])));
@@ -165,7 +177,7 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
       ...s.contours.map((c) => ({ axis: "z" as const, index: c.z, points: c.points }))];
     let mode = d.mode;
     // Contours make a mask; without them, the input mask (cut to the borders)
-    if (contours.length && mode === "keep") mode = "draw";
+    if (contours.length && (mode === "keep" || mode === "accept")) mode = "draw";
     if (!contours.length && t.mask && CONTOUR_MODES.includes(mode)) mode = "keep";
     update(t.name, { ...d, mode, contours, borders: s.borders });
   };
@@ -183,13 +195,19 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
   const inCount = coordinateSets ? coordinateSets.set.filter((k) => k === 0).length : 0;
   const drawnCount = tomograms.filter((x) => !isEmpty(drawings[x.name])).length;
   const noMaskCount = tomograms.filter((x) => hasNoMask(x, drawings[x.name])).length;
+  const trainingCount = tomograms.filter((x) => !isEmpty(drawings[x.name]) && drawings[x.name].mode !== "none").length;
   const go = (i: number) => setCurrent(Math.max(0, Math.min(tomograms.length - 1, i)));
 
   if (!t) return <Alert severity="info">The input set has no tomograms.</Alert>;
   const mode = drawing?.mode ?? emptyDrawing(t).mode;
   const hint = isEmpty(drawing)
-    ? (t.mask ? "The input mask: draw to change it." : "No mask: draw contours on Z sections (contour tool).")
-    : drawing!.mode === "none" ? "This tomogram will have no mask."
+    ? (training
+      ? (t.mask ? "Not used for the training: accept its input mask (Mode), or draw to change it."
+        : "Not used for the training: draw contours on Z sections to use it.")
+      : (t.mask ? "The input mask: draw to change it." : "No mask: draw contours on Z sections (contour tool)."))
+    : drawing!.mode === "none" ? (training ? "No mask: not used for the training, nor predicted."
+      : "This tomogram will have no mask.")
+      : drawing!.mode === "accept" && !drawing!.borders.length ? "Its input mask is used for the training, as it is."
       : CONTOUR_MODES.includes(drawing!.mode) && !drawing!.contours.length
         ? "Draw at least one contour on a Z section."
         : "The mask is computed when the job runs.";
@@ -199,29 +217,46 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
       <Box sx={{ flex: "0 0 320px", display: "flex", flexDirection: "column", gap: 0.75, minHeight: 0,
                  "& > *": { flexShrink: 0 } }}>
         <Typography variant="subtitle2">
-          Tomograms ({tomograms.length}): drawn ({drawnCount})
-          {noMaskCount > 0 && (
-            <>, <Box component="span" sx={{ color: "error.main" }}>without a mask ({noMaskCount})</Box></>
+          {training ? (
+            <>Tomograms ({tomograms.length}): <Box component="span" sx={{ color: "success.main" }}>
+              for training ({trainingCount})</Box></>
+          ) : (
+            <>
+              Tomograms ({tomograms.length}): drawn ({drawnCount})
+              {noMaskCount > 0 && (
+                <>, <Box component="span" sx={{ color: "error.main" }}>without a mask ({noMaskCount})</Box></>
+              )}
+            </>
           )}
         </Typography>
+        {training && (
+          <Alert severity="info" sx={{ py: 0, fontSize: 12, "& .MuiAlert-icon": { py: 0.5 } }}>
+            Only the tomograms with a <b>drawn</b> or an <b>accepted</b> mask are used for the training.
+          </Alert>
+        )}
         {/* The list takes the room left; the drawing of the selected one stays below */}
         <List dense disablePadding ref={listRef}
               sx={{ flex: "1 1 auto", flexShrink: "1 !important", minHeight: 80, overflow: "auto",
                     border: 1, borderColor: "divider", borderRadius: 1 }}>
           {tomograms.map((x, i) => {
             const d = drawings[x.name];
-            const drawn = !isEmpty(d), none = hasNoMask(x, d);
+            // For a training: the green bar and chip are of the tomograms used
+            // (drawn or accepted), and the others are not in red
+            const drawn = !isEmpty(d) && !(training && d!.mode === "none");
+            const none = !training && hasNoMask(x, d);
+            const accepted = drawn && d!.mode === "accept" && !d!.borders.length;
             return (
             // Drawn: a green bar on the left; without a mask: the status in red
             <ListItemButton key={x.name} selected={i === current} onClick={() => go(i)}
                             sx={{ py: 0, pr: 0.5, borderLeft: 3,
                                   borderLeftColor: drawn ? "success.main" : "transparent" }}>
-              <ListItemText primary={x.name} secondary={status(x, d)} sx={{ my: 0.25 }}
+              <ListItemText primary={x.name} secondary={status(x, d, training)} sx={{ my: 0.25 }}
                             primaryTypographyProps={{ fontSize: 13, noWrap: true }}
                             secondaryTypographyProps={{ fontSize: 11,
                               ...(none ? { color: "error.main", fontWeight: 600 } : {}) }} />
               {drawn && (
-                <Chip label="drawn" size="small" color="success" sx={{ height: 18, fontSize: 10, mr: 0.5 }} />
+                <Chip label={accepted ? "accepted" : "drawn"} size="small" color="success"
+                      sx={{ height: 18, fontSize: 10, mr: 0.5 }} />
               )}
               {x.flag && (
                 <Tooltip title={flagText(x.confidence)}>
@@ -247,7 +282,7 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
                     title={t.mask ?? undefined}>
           {t.dimensions.join(" × ")} px{t.angpix ? `, ${t.angpix.toFixed(2)} Å/px` : ""}
           {" · "}{t.mask ? `input mask: ${t.mask.split("/").pop()}`
-            : <Box component="span" sx={{ color: "error.main", fontWeight: 600 }}>no input mask</Box>}
+            : <Box component="span" sx={training ? {} : { color: "error.main", fontWeight: 600 }}>no input mask</Box>}
         </Typography>
         {coordinateSets && (
           // The particles of the tomogram, by the mask the job will draw
@@ -261,12 +296,12 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
         )}
 
         <TextField select size="small" label="Mode" value={mode}
-                   helperText={MODES.find((m) => m.id === mode)?.help}
+                   helperText={modes.find((m) => m.id === mode)?.help}
                    // A smaller font than the default fields (as the list)
                    sx={{ "& .MuiSelect-select": { fontSize: 13, py: 0.75 },
                          "& .MuiFormHelperText-root": { fontSize: 11, mx: 0.5 } }}
                    onChange={(e) => update(t.name, { ...(drawing ?? emptyDrawing(t)), mode: e.target.value as Mode })}>
-          {MODES.map((m) => (
+          {modes.map((m) => (
             <MenuItem key={m.id} value={m.id} disabled={m.base && !t.mask} sx={{ fontSize: 13 }}>{m.label}</MenuItem>
           ))}
         </TextField>
