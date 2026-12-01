@@ -30,7 +30,35 @@ Data updates for the release of Dec 4, 2026.
    'config.request_resources' of 'entry_form:access_microscopes' can be
    selected there, with their default number of requested days. This adds
    REQUEST_RESOURCES below to that config, keeping entries for other
-   resources. It checks that every resource exists on the server.
+   resources.
+
+3. Dashboards: replace the 'dashboards' of 'config:resources' (the
+   instruments shown in the Dashboard page, selected in its 'Dashboard'
+   menu) with DASHBOARDS below: TEM, FIBSEM and Ancillary. The first one
+   is the default. 'status' lists the instruments in the Status card and
+   'roles' limits who can see the dashboard (empty: everybody; managers
+   see all of them).
+
+4. FIB-SEM booking: Aquilos2, Arctis and Hydra are tagged only 'fibsem'
+   (RESOURCE_TAGS below), dropping 'coescb' (booking restricted to
+   'staff-coescb'), 'aquilos' (direct booking by users) and 'microscope'.
+   Booking permissions in 'config:permissions' go by resource tag: 'fibsem'
+   is manager-only (as 'microscope' for Krios02), so users book these
+   instruments with a 'Request Microscope Access' entry in their projects
+   (see 2.) and the staff create the booking. The permission keys of the
+   tags no longer used by any resource are removed.
+
+5. News: the Dashboard banner asking to request Krios02 or Aquilos2
+   through Projects (news entry whose title starts with NEWS_TITLE_PREFIX)
+   now lists all the request-based instruments (REQUEST_RESOURCES).
+
+6. Cancellation: bookings of the TEM and FIB-SEM instruments (TEM + FIBSEM
+   of the dashboards) can only be cancelled by users up to
+   LATEST_CANCELLATION hours before they start (resource extra
+   'latest_cancellation'; managers are not restricted).
+
+Every resource name used here is checked on the server before changing
+anything.
 
 The server is taken from the usual EMHUB_SERVER_URL / EMHUB_USER /
 EMHUB_PASSWORD environment variables (see emhub.client.open_client).
@@ -340,6 +368,48 @@ REQUEST_RESOURCES = {
 }
 
 
+# ------------------------------ Dashboards -------------------------------
+TEM = ['Krios01', 'Krios02', 'Krios03', 'Arctica01', 'TalosL120C']
+FIBSEM = ['Aquilos2', 'Arctis', 'Hydra']
+# The LSM resource name has a trailing space on the server, names are
+# compared after stripping (see check_resources)
+ANCILLARY = ['Vitrobot01', 'Vitrobot02', 'CryoCapCell HPF', 'LSM 900 Airyscan 2 ']
+
+DASHBOARDS = [
+    {'id': 'tem', 'name': 'TEM', 'roles': [],
+     'instruments': TEM, 'status': TEM},
+    {'id': 'fibsem', 'name': 'FIBSEM', 'roles': [],
+     'instruments': FIBSEM, 'status': FIBSEM},
+    {'id': 'ancillary', 'name': 'Ancillary', 'roles': [],
+     'instruments': ANCILLARY, 'status': ANCILLARY},
+]
+
+
+# ---------------------------- FIB-SEM booking ----------------------------
+# Resource name -> new tags
+RESOURCE_TAGS = {
+    'Aquilos2': 'fibsem',
+    'Arctis': 'fibsem',
+    'Hydra': 'fibsem',
+}
+# Permission key -> {tag: roles} set in 'config:permissions'
+PERMISSIONS = {
+    'create_booking': {'fibsem': ['manager']},
+    'delete_booking': {'fibsem': ['manager', 'admin']},
+}
+# Tags whose permissions are removed if no resource uses them anymore
+REMOVED_TAGS = ['coescb', 'aquilos']
+
+
+# ------------------------------ Cancellation -----------------------------
+# Hours before the start of a booking after which users can not cancel it
+LATEST_CANCELLATION = 48
+CANCELLATION_RESOURCES = TEM + FIBSEM
+
+# --------------------------------- News ----------------------------------
+NEWS_TITLE_PREFIX = 'Please submit a booking request through Projects'
+
+
 def log(message):
     print(f"{Pretty.now()}: {message}", flush=True)
 
@@ -378,11 +448,6 @@ def update_sample_form(dc, forms, dry_run):
 
 
 def update_request_resources(dc, forms, dry_run):
-    resources = {r['name'].strip()
-                 for r in dc.request('get_resources', jsonData={}).json()}
-    if missing := [n for n in REQUEST_RESOURCES if n not in resources]:
-        raise Exception(f"Resources not found: {', '.join(missing)}")
-
     if not (form := forms.get(ACCESS_FORM_NAME)):
         raise Exception(f"Form '{ACCESS_FORM_NAME}' not found")
 
@@ -396,6 +461,97 @@ def update_request_resources(dc, forms, dry_run):
         dc.request('update_form', jsonData={'attrs': form})
 
 
+def update_dashboards(dc, forms, dry_run):
+    form = forms['config:resources']
+    config = form['definition']
+    current = [(d.get('id'), d.get('name')) for d in config.get('dashboards', [])]
+    log(f"Current dashboards: {current}")
+    config['dashboards'] = DASHBOARDS
+    log(Color.bold(f"Updating 'config:resources' dashboards (id={form['id']})"))
+    print(json.dumps({'dashboards': DASHBOARDS}, indent=4))
+    if not dry_run:
+        dc.request('update_form', jsonData={'attrs': form})
+
+
+def update_fibsem_booking(dc, forms, resources, dry_run):
+    for name, tags in RESOURCE_TAGS.items():
+        r = resources[name]
+        if r['tags'] == tags:
+            log(f"Resource '{name}' already has tags '{tags}'")
+            continue
+        log(Color.bold(f"Updating resource '{name}' (id={r['id']}) "
+                       f"tags: '{r['tags']}' -> '{tags}'"))
+        r['tags'] = tags  # Used below to check the tags still in use
+        if not dry_run:
+            dc.request('update_resource', jsonData={
+                'attrs': {'id': r['id'], 'tags': tags}})
+
+    used_tags = {t for r in resources.values() for t in r['tags'].split()}
+    form = forms['config:permissions']
+    config = form['definition']
+    for key, perms in PERMISSIONS.items():
+        tag_roles = config.setdefault(key, {})
+        for tag in REMOVED_TAGS:
+            if tag in tag_roles and tag not in used_tags:
+                log(f"Removing unused tag '{tag}' from '{key}'")
+                del tag_roles[tag]
+        tag_roles.update(perms)
+    log(Color.bold(f"Updating 'config:permissions' (id={form['id']})"))
+    print(json.dumps({k: config[k] for k in PERMISSIONS}, indent=4))
+    if not dry_run:
+        dc.request('update_form', jsonData={'attrs': form})
+
+
+def update_news(dc, dry_run):
+    names = list(REQUEST_RESOURCES)
+    title = (f"{NEWS_TITLE_PREFIX} for "
+             f"{', '.join(names[:-1])} or {names[-1]}")
+    entries = [e for e in dc.request('get_entries', jsonData={
+               'condition': "type='news'"}).json()
+               if e['title'].startswith(NEWS_TITLE_PREFIX)]
+    if not entries:
+        log(Color.warn(f"News '{NEWS_TITLE_PREFIX}...' not found, skipping"))
+    for e in entries:
+        log(Color.bold(f"Updating news (id={e['id']}): "
+                       f"'{e['title']}' -> '{title}'"))
+        if not dry_run:
+            dc.request('update_entry', jsonData={
+                'attrs': {'id': e['id'], 'title': title,
+                          # Required by update_entry (unchanged)
+                          'extra': e['extra'], 'validate': False}})
+
+
+def update_cancellation(dc, resources, dry_run):
+    for name in CANCELLATION_RESOURCES:
+        r = resources[name]
+        current = r.get('extra', {}).get('latest_cancellation')
+        if current == LATEST_CANCELLATION:
+            log(f"Resource '{name}' already has latest_cancellation "
+                f"{LATEST_CANCELLATION}")
+            continue
+        log(Color.bold(f"Updating resource '{name}' (id={r['id']}) "
+                       f"latest_cancellation: {current} -> "
+                       f"{LATEST_CANCELLATION}"))
+        if not dry_run:
+            # The extra dict is merged with the existing one
+            dc.request('update_resource', jsonData={
+                'attrs': {'id': r['id'], 'extra': {
+                    'latest_cancellation': LATEST_CANCELLATION}}})
+
+
+def check_resources(dc):
+    """ Check that all resources used in this script exist.
+    Return the resources by name (stripped). """
+    resources = {r['name'].strip(): r
+                 for r in dc.request('get_resources', jsonData={}).json()}
+    names = set(REQUEST_RESOURCES) | set(RESOURCE_TAGS)
+    for d in DASHBOARDS:
+        names.update(d['instruments'], d['status'])
+    if missing := sorted(n for n in names if n.strip() not in resources):
+        raise Exception(f"Resources not found: {', '.join(missing)}")
+    return resources
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--dry-run', action='store_true',
@@ -403,10 +559,15 @@ def main():
     args = p.parse_args()
 
     with open_client() as dc:
+        resources = check_resources(dc)
         forms = {f['name']: f
                  for f in dc.request('get_forms', jsonData=None).json()}
         update_sample_form(dc, forms, args.dry_run)
         update_request_resources(dc, forms, args.dry_run)
+        update_dashboards(dc, forms, args.dry_run)
+        update_fibsem_booking(dc, forms, resources, args.dry_run)
+        update_news(dc, args.dry_run)
+        update_cancellation(dc, resources, args.dry_run)
 
     log(Color.green("Done." if not args.dry_run else "Dry run, nothing changed."))
 
