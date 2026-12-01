@@ -366,10 +366,12 @@ function adaptTableViewData(tableViewData, outputPath, pointerClass) {
     var adapted = { ...row, data: row.cells, actions: renameTableActions(row.actions) };
     if (withSubset) {
       adapted.cells = { ...row.cells, [TABLE_INCLUDE_COL]: true };
-      adapted.cellContexts = {
-        ...row.cellContexts,
-        [TABLE_INCLUDE_COL]: { edit: { type: 'boolean', field: TABLE_INCLUDE_COL } }
-      };
+      // An All row (row.selectAll, e.g. of the 3D classes): its checkbox is
+      // the state of the others and sets them all; it is not an item
+      var edit = { type: 'boolean', field: TABLE_INCLUDE_COL };
+      if (row.selectAll)
+        edit.selectAll = true;
+      adapted.cellContexts = { ...row.cellContexts, [TABLE_INCLUDE_COL]: { edit: edit } };
     }
     return adapted;
   });
@@ -381,13 +383,36 @@ function adaptTableViewData(tableViewData, outputPath, pointerClass) {
     table.editActions = [{
       id: TABLE_SUBSET_ACTION, label: 'Create subset', requiresChanges: true
     }];
-    tableViewRowIds[outputPath] = rows.map(function (row) { return String(row.id); });
+    var items = rows.filter(function (row) { return !row.selectAll; });
+    tableViewRowIds[outputPath] = items.map(function (row) { return String(row.id); });
     tableViewRowParticles[outputPath] = {};
-    rows.forEach(function (row) {
+    items.forEach(function (row) {
       tableViewRowParticles[outputPath][String(row.id)] = Number(row.cells.particles) || 0;
     });
   }
   return table;
+}
+
+// Decision for a map or a mask (emflow's volume viewer dialog): its pane is
+// loaded by the viewer. ctx: of the output or of the viewer it is linked
+// from; its project and protocol are passed back with the links of the pane
+function volumeViewerDecision(ctx, title, pointerClass, path) {
+  return {
+    handled: true,
+    viewer: 'volume',
+    title: title,
+    pointerClass: pointerClass,
+    context: {
+      projectId: ctx.projectId,
+      protocolId: ctx.protocolId,
+      outputName: title,
+      protocolLabel: ctx.protocolLabel,
+    },
+    source: {
+      path: Api.urls.get_volume_viewer,
+      payload: { root: project_details.path, path: path, pointerClass: pointerClass }
+    }
+  };
 }
 
 async function buildTableViewerAnalyzeDecision(ctx, pointerClass) {
@@ -738,18 +763,8 @@ var svc = {
     var outputPath = ctx.value || ctx.outputRaw?.value || '';
 
     // Maps and masks: emflow's volume viewer dialog (a mask over its map)
-    if ((pointerClass === 'Volume' || pointerClass === 'VolumeMask') && /\.mrc$/i.test(outputPath)) {
-      return {
-        handled: true,
-        viewer: "volume",
-        title: ctx.outputName || outputPath,
-        pointerClass: pointerClass,
-        source: {
-          path: Api.urls.get_volume_viewer,
-          payload: { root: project_details.path, path: outputPath, pointerClass: pointerClass }
-        }
-      };
-    }
+    if ((pointerClass === 'Volume' || pointerClass === 'VolumeMask') && /\.mrc$/i.test(outputPath))
+      return volumeViewerDecision(ctx, ctx.outputName || outputPath, pointerClass, outputPath);
 
     // PDF files (e.g. Relion logfile.pdf): emflow's PDF viewer dialog, the
     // browser renders the file served by /api/get_pdf_file in an iframe
@@ -1088,6 +1103,37 @@ var svc = {
     return {
       context: { ...context, outputPath: outputPath },
       table: adaptTableViewData(tableViewData, outputPath, context.pointerClass),
+    };
+  },
+
+  // Another viewer shown in the place of the current one (a link of a
+  // table, of an action or of the volume viewer: TableViewerData.links,
+  // TableViewerAction.link, the `links` of a volume pane), e.g. the 3D
+  // classes of an iteration from the Analyze Results of its job and back,
+  // or the Analyze Results of the job of a map. target (from the server):
+  // {pointerClass, path, label?, rowId?}, a table; rowId: the row shown
+  // first in it (its default action)
+  async resolveViewerLink(context, target) {
+    var tableViewData = await loadTableViewData(target.path, target.pointerClass);
+    if (!tableViewData.rows || !tableViewData.rows.length)
+      throw new Error('Could not load ' + (target.label || target.path));
+    if (target.rowId != null && tableViewData.rows.some(function (row) {
+          return String(row.id) === String(target.rowId); }))
+      tableViewData.initialAction = { rowId: target.rowId };
+    return {
+      handled: true,
+      viewer: 'table',
+      title: target.label,
+      context: {
+        projectId: context.projectId,
+        protocolId: context.protocolId,
+        outputName: target.label || context.outputName,
+        pointerClass: target.pointerClass,
+        tableKey: 'global',
+        outputPath: target.path,
+        protocolLabel: context.protocolLabel,
+      },
+      table: adaptTableViewData(tableViewData, target.path, target.pointerClass),
     };
   },
 

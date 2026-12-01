@@ -7,7 +7,10 @@
 // (threshold; surface options) are stacked; below it (`width`) they are two
 // columns, so the panel is about half as high. The dark density (enclose the
 // values below the threshold) is the Invert button of the viewer toolbar.
-import { useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+// With several maps (`maps`, the volume and its overlays: MapsList) the list
+// of the maps, each one with its threshold, color and opacity, replaces the
+// histogram, threshold, color and opacity of the volume.
+import { useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import styles from "../VolumeViewer.module.css";
 import type { VolumeDensity } from "./volumeMath";
 
@@ -75,6 +78,67 @@ export function levelForFraction(h: Histogram, frac: number, below: boolean): nu
     acc += counts[i];
   }
   return hi;
+}
+
+/** Noise widths (of the left side of the peak) skipped right of the peak. */
+const AUTO_NOISE_SIGMAS = 3;
+/** Least share enclosed, of the voxels right of the noise: a few very high
+ * voxels (a junk class) do not leave the surface as a speck. */
+const AUTO_MIN_SHARE = 0.3;
+
+/**
+ * The threshold estimated from the histogram, always on the signal side of
+ * its peak (the solvent and noise, most of the voxels): the values past the
+ * peak (its mode + AUTO_NOISE_SIGMAS widths of its narrower side, which is
+ * only noise) are split in two groups, weak and strong density, by Otsu's method
+ * (the split with the most variance between the groups), and the threshold
+ * is that split. Dark density (`below`): the same on the mirrored histogram.
+ */
+export function autoThreshold(h: Histogram, below: boolean): number {
+  const sc = surfaceCounts(h);
+  const [lo, hi] = h.range;
+  const B = sc.counts.length;
+  const w = (hi - lo) / B;
+  // Signal to the right: mirrored for the dark density
+  const c = below ? sc.counts.slice().reverse() : sc.counts;
+  const over = below ? sc.below : sc.above;
+  const at = (k: number) => (below ? hi - k * w : lo + k * w);
+  if (B < 4) return at(B / 2);
+  let m = 0;
+  for (let i = 1; i < B; i++) if (c[i] > c[m]) m = i;
+  // Width of the noise: the narrower side of the peak (the other one also
+  // has the signal), in bins
+  const width = (from: number, to: number) => {
+    let num = 0, den = 0;
+    for (let i = from; i <= to; i++) {
+      num += c[i] * (m - i) * (m - i);
+      den += i === m ? c[i] / 2 : c[i];
+    }
+    return den ? Math.sqrt(num / den) : 0;
+  };
+  const sigma = Math.min(width(0, m), width(m, B - 1));
+  const k0 = Math.min(B - 2, m + Math.max(1, Math.ceil(AUTO_NOISE_SIGMAS * sigma)));
+  const r = c.slice(k0);
+  r[r.length - 1] += over;
+  const total = r.reduce((s, v) => s + v, 0);
+  if (!total) return at(k0);
+  const mean = r.reduce((s, v, k) => s + v * (k + 0.5), 0) / total;
+  let w0 = 0, mu = 0, best = -1, split = 0;
+  for (let k = 0; k < r.length - 1; k++) {
+    w0 += r[k] / total;
+    mu += (r[k] * (k + 0.5)) / total;
+    if (w0 <= 0 || w0 >= 1) continue;
+    const between = ((mean * w0 - mu) ** 2) / (w0 * (1 - w0));
+    if (between > best) { best = between; split = k + 1; }
+  }
+  // Not past the bin that leaves AUTO_MIN_SHARE of them enclosed
+  let left = total, most = 0;
+  for (let k = 0; k < r.length; k++) {
+    if (left < AUTO_MIN_SHARE * total) break;
+    most = k;
+    left -= r[k];
+  }
+  return at(k0 + Math.min(split, most));
 }
 
 /** 4 significant digits, without exponent for usual map values. */
@@ -149,6 +213,8 @@ type Props = DensityOptions & {
   width?: number;
   /** The height the panel needs to show without scrolling. */
   onHeight?: (height: number) => void;
+  /** The maps (MapsList), instead of the threshold group and the opacity. */
+  maps?: ReactNode;
 };
 
 export default function DensityPanel(props: Props) {
@@ -172,7 +238,7 @@ export default function DensityPanel(props: Props) {
   return (
     <div ref={root} className={cols ? `${styles.isoPanel} ${styles.isoCols}` : styles.isoPanel}
          style={{ maxHeight: props.maxHeight, width: props.width }}>
-      <div className={styles.isoGroup}>
+      {props.maps ? <div className={styles.isoGroup}>{props.maps}</div> : <div className={styles.isoGroup}>
         {h ? (
           <>
             <HistogramPlot h={h} binned={d.binning > 1} threshold={threshold} below={below} color={color}
@@ -210,7 +276,7 @@ export default function DensityPanel(props: Props) {
         {frac !== null && (
           <div className={styles.isoNote}>encloses {(frac * 100).toPrecision(2)}% of the voxels</div>
         )}
-      </div>
+      </div>}
 
       <div className={styles.isoGroup}>
         {/* One line, as the opacity: None (the first position) or the
@@ -230,12 +296,12 @@ export default function DensityPanel(props: Props) {
           <span className={styles.isoValue}>{props.dust > 0 ? `${props.dust} vx` : "None"}</span>
         </label>
 
-        <label className={styles.panelSelect}>
+        {!props.maps && <label className={styles.panelSelect}>
           <span>Opacity</span>
           <input type="range" min={5} max={100} step={1} value={Math.round(opacity * 100)} style={{ flex: 1, minWidth: 0 }}
                  onChange={(e) => onChange({ opacity: Number(e.target.value) / 100 })} />
           <span className={styles.isoValue}>{Math.round(opacity * 100)}%</span>
-        </label>
+        </label>}
 
         {props.onDetail && (
           <label className={styles.panelSelect}>

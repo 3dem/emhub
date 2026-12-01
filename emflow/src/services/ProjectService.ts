@@ -213,6 +213,25 @@ export type TableViewerCell =
   | null
   | undefined;
 
+/** Another viewer of the host (e.g. the 3D classes of an iteration, the
+ * Analyze Results of their job), shown in the place of the current one:
+ * resolveViewerLink gives its decision (a table). Its fields are the
+ * host's (emflow passes it back). */
+export type TableViewerLinkTarget = Record<string, unknown>;
+
+/** A link of a viewer to another one: a button of the toolbar of a table
+ * (TableViewerData.links) or of the volume viewer dialog (the `links` of
+ * its pane). */
+export type TableViewerLink = {
+  id: string;
+  label: string;
+  /** Tooltip. */
+  title?: string;
+  /** Named icon ("plots", "classes"). */
+  icon?: string;
+  target: TableViewerLinkTarget;
+};
+
 export type TableViewerAction = {
   id: string;
   label: string;
@@ -220,6 +239,10 @@ export type TableViewerAction = {
    * label as tooltip, never used as the cell's link; unknown names show the label. */
   icon?: string;
   disabled?: boolean;
+  /** The action shows another table in the place of this one (see
+   * TableViewerLinkTarget), instead of a pane (when the viewer can: in
+   * TableViewerDialog). */
+  link?: TableViewerLinkTarget;
 };
 
 export type TableViewerEditAction = {
@@ -281,6 +304,10 @@ export type TableViewerCellEdit = {
   /** Initial state of a checkbox in a cell holding another value (e.g. a
    * count), drawn next to it; without it, the cell value is the state. */
   checked?: boolean;
+  /** The checkbox of an All row: checked when the other rows of the table
+   * (with this edit, not disabled) all are, and clicking it checks or
+   * unchecks them all; it is never an edit itself. */
+  selectAll?: boolean;
 
   cascadeToChildren?: {
     childrenId: string;
@@ -324,6 +351,14 @@ export type TableViewerRow = {
   /** false: no card in the gallery (only in the table), e.g. a row of all
    * the volumes of a table. */
   gallery?: boolean;
+  /** CSS color of the row's item (e.g. the surface of the volume of a 3D
+   * class, as the host draws it with the others and alone): a swatch
+   * before the title of its gallery card and, in the table, before its
+   * cell of the column TableViewerData.colorColumn. */
+  color?: string;
+  /** Kept first, in their order, when the table is sorted (a row of all
+   * the others, e.g. All or Overall). */
+  pinned?: boolean;
 };
 
 export type TableViewerChildrenRequest = {
@@ -404,6 +439,10 @@ export type TableViewerData = {
   initialAction?: TableViewerInitialAction;
   variants?: TableViewerVariants;
   gallery?: TableViewerGallery;
+  /** Column whose cells show the swatch of the row colors (row.color). */
+  colorColumn?: string;
+  /** Other tables shown in the place of this one (toolbar buttons). */
+  links?: TableViewerLink[];
 
   actions?: TableViewerAction[];
 
@@ -673,6 +712,9 @@ export type AnalyzeViewerResolveDecision =
     viewer: "volume";
     title?: string;
     pointerClass?: string;
+    /** Passed back to resolveViewerLink with the links of the pane (its
+     * `links`: TableViewerLink[], buttons of the dialog). */
+    context?: Record<string, unknown>;
     data?: Record<string, any>;
     source?: { path: string; payload?: Record<string, unknown> };
   }
@@ -1476,6 +1518,15 @@ export interface ProjectService<
     context: TableViewerContext,
     variantId: string
   ): Promise<TableViewerVariantData | null>;
+
+  /** The viewer of a link (TableViewerData.links, TableViewerAction.link,
+   * the links of a volume pane): a "table" decision, shown in the place of
+   * the viewer it comes from (context: of that viewer); null: the host has
+   * no links. */
+  resolveViewerLink(
+    context: Record<string, unknown>,
+    target: TableViewerLinkTarget
+  ): Promise<AnalyzeViewerResolveDecision | null>;
 
   // ─────────────────────────────────────────────────────────────────────────────
   // Analyze Results (Coordinates 3D + linked tomograms)

@@ -8,17 +8,21 @@
 // like the density) is drawn over it. The surface may be colored by a local
 // resolution map (colorBy), with its color key over the scene, as ChimeraX's
 // "color sample ... key true".
-// Other maps on the same box (overlays) are drawn as iso-surfaces too; a
-// linked overlay follows the threshold of the density: it encloses the same
-// share of its voxels, so maps of other scales show at a comparable size.
+// Other maps on the same box (overlays) are drawn as iso-surfaces too, each
+// one at its own threshold (estimated from its histogram until it is set).
+// With overlays the side panel lists the maps (`maps`, MapsList), each with
+// its threshold, instead of the threshold of the density; tiled (`layout`)
+// each shown map is drawn in its own cell, with its name over it.
 // When the density changes to another map of a series (the iterations of a
 // Relion map, `preload`ed in the background) the same share of voxels stays
 // enclosed and the view is not framed again, so the series plays smoothly.
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import styles from "../VolumeViewer.module.css";
 import { useDataLoader, useLoad } from "@/data/DataLoaderContext";
-import { IsoSurfaceScene, RESOLUTION_PALETTE, type IsoMask, type IsoOverlay, type IsoState, type MaskStyle } from "./IsoSurfaceScene";
-import DensityPanel, { DETAILS, enclosedFraction, levelForFraction, type DensityOptions } from "./DensityPanel";
+import { IsoSurfaceScene, RESOLUTION_PALETTE, TILE_CELLS_MAX, tileGrid, type IsoLayout, type IsoMask, type IsoOverlay, type IsoState,
+         type MaskStyle } from "./IsoSurfaceScene";
+import MapsList, { type MapItem, type MapPatch } from "./MapsList";
+import DensityPanel, { DETAILS, autoThreshold, enclosedFraction, levelForFraction, type DensityOptions } from "./DensityPanel";
 import { densityValues, prepareDensity, removeDust } from "./densityGrid";
 import { isDensitySource, type DensitySource, type Vec3, type VolumeDensity } from "./volumeMath";
 
@@ -30,17 +34,22 @@ export type IsoMaskInput =
   | { type: "map"; density: VolumeDensity | DensitySource; threshold?: number };
 
 /** An overlay of the view (decoded, see IsoSurfaceScene.IsoOverlay): its
- * threshold, or null to follow the density's (the same enclosed share). */
+ * threshold, or null for the one estimated from its histogram. */
 export type IsoOverlayInput = Omit<IsoOverlay, "threshold" | "below"> & { threshold: number | null };
 
-/** Threshold of an overlay that encloses the same share of its voxels as
- * the density at `threshold` (the middle of its range without histograms). */
-export function linkedThreshold(main: VolumeDensity, threshold: number, below: boolean, d: VolumeDensity): number {
-  const h0 = main.histogram, h1 = d.histogram;
-  if (h0 && h1) return levelForFraction(h1, enclosedFraction(h0, threshold, below), below);
-  const [v0, v1] = d.valueRange;
-  return (v0 + v1) / 2;
-}
+/** The maps of the side panel (MapsList): the volume (its threshold, color
+ * and opacity are the view's) and the overlays, as the viewer keeps them. */
+export type IsoMapsInput = {
+  mainLabel: string;
+  mainDescription?: string;
+  /** The overlays (MapsList rows, in the order of the config). */
+  items: MapItem[];
+  onShowMain: (show: boolean) => void;
+  /** index: of the overlay (in items). */
+  onChange: (index: number, patch: MapPatch) => void;
+  /** Most maps shown at a time (tiled). */
+  maxShown?: number;
+};
 
 /** Timing of the density, for VolumeViewer's debug line. */
 export type DensityDebug = {
@@ -56,9 +65,11 @@ export type DensityDebug = {
 
 /** First options of the 3D volume tab. */
 export type IsoDefaults = {
-  /** Threshold in the units of the map; else the one enclosing `enclosed`. */
+  /** Threshold in the units of the map; else the one enclosing `enclosed`;
+   * without both it is estimated from the histogram (autoThreshold). */
   threshold?: number;
-  /** Share of the voxels enclosed by the first threshold (0.01, as ChimeraX). */
+  /** Share of the voxels enclosed by the first threshold (e.g. 0.01, as
+   * ChimeraX), instead of the estimated one. */
   enclosed?: number;
   /** Dark density: enclose the values below the threshold (false); the
    * viewer's `inverted` takes precedence. */
@@ -107,8 +118,9 @@ type Props = {
    * decoded in the background (two at a time, the detail of this one), so
    * they show at once; null entries are skipped. */
   preload?: (DensitySource | null)[];
-  /** Index (in preload) of a density loaded in the background. */
-  onPreloaded?: (index: number) => void;
+  /** Index (in preload) of a density loaded in the background (ok), or
+   * that could not be loaded. */
+  onPreloaded?: (index: number, ok: boolean) => void;
   /** The density shown now is the one of `density` (playback waits for it). */
   onShown?: (density: VolumeDensity | DensitySource) => void;
   /** Color the surface by this map (decoded, on the same box), e.g. a local
@@ -118,11 +130,15 @@ type Props = {
   overlays?: IsoOverlayInput[] | null;
   /** Show the density (true); false: only the overlays. */
   showDensity?: boolean;
-  /** Called with the thresholds the overlays take (linked or their own, in
+  /** Called with the thresholds the overlays take (estimated or their own, in
    * the order of `overlays`) and the dark density setting, when they change. */
   onOverlayThresholds?: (thresholds: number[], below: boolean) => void;
   /** Called with the color of the surface when it changes. */
   onColor?: (color: string) => void;
+  /** The maps in the side panel, instead of the threshold of the density. */
+  maps?: IsoMapsInput | null;
+  /** The density and the overlays over each other (default) or tiled. */
+  layout?: IsoLayout;
 };
 
 /** A map that colors the surface (see Props.colorBy). */
@@ -174,8 +190,14 @@ export function maskThreshold(d: VolumeDensity, given?: number): number {
   return v0 <= 0.5 && v1 >= 0.5 && v1 <= 1.001 ? 0.5 : (v0 + v1) / 2;
 }
 
-/** Share of the voxels enclosed by the first threshold (as ChimeraX does). */
-const INITIAL_ENCLOSED = 0.01;
+/** The first threshold of a map: the one estimated from its histogram
+ * (autoThreshold); the middle of its range without a histogram. */
+export function firstThreshold(d: VolumeDensity, below: boolean): number {
+  if (d.histogram) return autoThreshold(d.histogram, below);
+  const [v0, v1] = d.valueRange;
+  return v0 + (below ? 0.3 : 0.7) * (v1 - v0);
+}
+
 /** ChimeraX's default map color. */
 const DEFAULT_COLOR = "#b2b2ff";
 // No dust hidden at first (the Hide dust slider at None)
@@ -188,7 +210,6 @@ const isInline = (d: VolumeDensity | DensitySource): d is VolumeDensity => !isDe
 const IsoSurfaceView = forwardRef<IsoSurfaceHandle, Props>(function IsoSurfaceView(props, ref) {
   const { density: given, dim, width, height } = props;
   const dflt = props.defaults ?? {};
-  const enclosed = dflt.enclosed ?? INITIAL_ENCLOSED;
   const [detail, setDetail] = useState(dflt.maxVoxels ?? DETAILS[1][0]);
   const source = isInline(given) ? null : given;
   const loaded = useLoad<unknown>(source?.path, source ? { ...source.payload, maxVoxels: detail } : undefined);
@@ -239,10 +260,10 @@ const IsoSurfaceView = forwardRef<IsoSurfaceHandle, Props>(function IsoSurfaceVi
   useEffect(() => {
     if (!density || opts) return;
     const h = density.histogram;
-    const [v0, v1] = density.valueRange;
     const below = Boolean(props.inverted ?? dflt.below);
     setOpts({
-      threshold: dflt.threshold ?? (h ? levelForFraction(h, enclosed, below) : v0 + (below ? 0.3 : 0.7) * (v1 - v0)),
+      threshold: dflt.threshold
+        ?? (h && dflt.enclosed !== undefined ? levelForFraction(h, dflt.enclosed, below) : firstThreshold(density, below)),
       below,
       opacity: dflt.opacity ?? 1,
       color: dflt.color ?? DEFAULT_COLOR,
@@ -251,15 +272,24 @@ const IsoSurfaceView = forwardRef<IsoSurfaceHandle, Props>(function IsoSurfaceVi
     // the defaults are only read once
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [density, opts]);
+  // Another color given (the volume of another row of a table, each with
+  // its color): the surface takes it
+  const givenColor = dflt.color;
+  useEffect(() => {
+    if (givenColor) setOpts((o) => (o && o.color !== givenColor ? { ...o, color: givenColor } : o));
+  }, [givenColor]);
   const onChange = (patch: Partial<DensityOptions>) => {
     setOpts((o) => {
       if (!o) return o;
       const next = { ...o, ...patch };
       // Inverting (dark/bright density) inverts the threshold too: the same
       // share of the voxels from the other tail, so the surface keeps its size
+      // (with the maps of the side panel, each one is estimated again)
       const h = density?.histogram;
       if (patch.below !== undefined && patch.below !== o.below && h) {
-        next.threshold = levelForFraction(h, enclosedFraction(h, o.threshold, o.below), patch.below);
+        next.threshold = props.maps
+          ? autoThreshold(h, patch.below)
+          : levelForFraction(h, enclosedFraction(h, o.threshold, o.below), patch.below);
       }
       return next;
     });
@@ -425,14 +455,16 @@ const IsoSurfaceView = forwardRef<IsoSurfaceHandle, Props>(function IsoSurfaceVi
 
   /* ---------- overlays ---------- */
   const overlays = props.overlays ?? null;
+  // Without its own threshold: the one estimated from its histogram, until
+  // the user moves it
   const resolved = useMemo<IsoOverlay[]>(() => {
     if (!overlays || !density) return [];
     return overlays.map((o) => ({
       ...o,
       below,
-      threshold: o.threshold ?? linkedThreshold(density, thr, below, o.density),
+      threshold: o.threshold ?? firstThreshold(o.density, below),
     }));
-  }, [overlays, density, thr, below]);
+  }, [overlays, density, below]);
   useEffect(() => {
     sceneRef.current?.setOverlays(resolved);
   }, [resolved, error]);
@@ -461,6 +493,59 @@ const IsoSurfaceView = forwardRef<IsoSurfaceHandle, Props>(function IsoSurfaceVi
   useEffect(() => {
     if (resolved.length) onOverlayThresholdsRef.current?.(resolved.map((o) => o.threshold), below);
   }, [resolved, below]);
+
+  /* ---------- layout (overlay or tiled) ---------- */
+  const layout = props.layout ?? "overlay";
+  useEffect(() => {
+    sceneRef.current?.setLayout(layout);
+    // The cells have another aspect: framed again (until the user moves it)
+    autoFit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout, error]);
+  // The names over the cells (the scene draws the same grid: tileGrid)
+  const tileLabels = useMemo(() => {
+    if (layout !== "tile") return [];
+    const shown: { label: string; color: string }[] = [];
+    if (density && showDensity && opts) shown.push({ label: props.maps?.mainLabel ?? "Volume", color: opts.color });
+    resolved.forEach((o, k) => { if (o.show) shown.push({ label: o.label ?? `Map ${k + 1}`, color: o.color }); });
+    shown.splice(TILE_CELLS_MAX);
+    if (shown.length < 2) return [];
+    const cells = tileGrid(shown.length, width, height);
+    return shown.map((m, k) => ({ ...m, cell: cells[k] }));
+  }, [layout, density, showDensity, opts, resolved, width, height, props.maps?.mainLabel]);
+  // Another number of cells (a map shown or hidden): their aspect changed
+  useEffect(() => {
+    if (layout === "tile") autoFit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tileLabels.length]);
+
+  /* ---------- the maps of the side panel ---------- */
+  const maps = props.maps ?? null;
+  const onMapChange = (index: number, patch: MapPatch) => {
+    if (!maps) return;
+    const { show, threshold, ...style } = patch;
+    if (index === 0) {
+      if (show !== undefined) maps.onShowMain(show);
+      if (threshold !== undefined || Object.keys(style).length) {
+        onChange({ ...style, ...(threshold !== undefined ? { threshold } : {}) });
+      }
+      return;
+    }
+    const k = index - 1;
+    if (threshold !== undefined) maps.onChange(k, { threshold });
+    if (show !== undefined || Object.keys(style).length) {
+      maps.onChange(k, { ...style, ...(show !== undefined ? { show } : {}) });
+    }
+  };
+  const mapsPanel = maps && density && opts ? (
+    <MapsList
+      items={[{ label: maps.mainLabel, description: maps.mainDescription, show: showDensity, color: opts.color,
+                opacity: opts.opacity, density, status: null, current: opts.threshold }, ...maps.items]}
+      below={below}
+      onChange={onMapChange}
+      maxShown={maps.maxShown}
+    />
+  ) : null;
 
   /* ---------- color by a map (local resolution) ---------- */
   const colorBy = props.colorBy ?? null;
@@ -503,7 +588,8 @@ const IsoSurfaceView = forwardRef<IsoSurfaceHandle, Props>(function IsoSurfaceVi
           const d = r && r.density ? r.density : r;
           return d ? prepareDensity(d) : 0;
         })
-        .then(() => { if (live) onPreloadedRef.current?.(i); }, () => undefined)
+        .then(() => true, () => false)
+        .then((ok) => { if (live) onPreloadedRef.current?.(i, ok); })
         .then(next);
     };
     next();
@@ -521,6 +607,14 @@ const IsoSurfaceView = forwardRef<IsoSurfaceHandle, Props>(function IsoSurfaceVi
     <div className={styles.wrap3d} style={props.panelWidth !== undefined ? { flexDirection: "column" } : undefined}>
       <div className={styles.isoCol}>
         <div ref={host} className={styles.canvas3d} style={{ width, height }}>
+          {tileLabels.map((t, k) => (
+            <div key={k} className={styles.tileCell}
+                 style={{ left: t.cell.x, top: t.cell.y, width: t.cell.w, height: t.cell.h }}>
+              <span className={styles.tileLabel}>
+                <i style={{ background: t.color }} />{t.label}
+              </span>
+            </div>
+          ))}
           {density && colorBy && colorRange && (
             <ColorKey range={colorRange} title={colorBy.title ?? "Local resolution (Å)"} unit={colorBy.unit ?? "Å"} />
           )}
@@ -547,6 +641,7 @@ const IsoSurfaceView = forwardRef<IsoSurfaceHandle, Props>(function IsoSurfaceVi
           debug={props.debug}
           width={props.panelWidth}
           onHeight={props.onPanelHeight}
+          maps={mapsPanel}
         />
       )}
     </div>

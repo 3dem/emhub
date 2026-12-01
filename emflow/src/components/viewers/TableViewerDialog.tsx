@@ -45,14 +45,26 @@ export default function TableViewerDialog({
         setView(next);
         if (!inPlace) setPaneKey((k) => k + 1);
     }, []);
+    // Another table in the place of the shown one (a link, e.g. the 3D
+    // classes of an iteration from the Analyze Results of its job, and
+    // back): a new pane, and its own title
+    const [linked, setLinked] = useState(false);
     useEffect(() => {
         setView({ context: givenContext, table: givenTable });
+        setLinked(false);
     }, [givenContext, givenTable]);
     const { context, table } = view;
     // The gallery view settings stay when another version is shown
     const [galleryState, setGalleryState] = useState(() => initialGalleryState(givenTable.gallery));
+    const showLink = useCallback((next: TableViewerVariantData) => {
+        setView(next);
+        setLinked(true);
+        setPaneKey((k) => k + 1);
+        // The table or the gallery first, as the new table says
+        setGalleryState((cur) => ({ ...cur, show: Boolean(next.table.gallery?.default) }));
+    }, []);
     const resolvedTitle =
-        title ||
+        (linked ? "" : title) ||
         table.title ||
         context.outputName;
 
@@ -242,6 +254,7 @@ export default function TableViewerDialog({
                     context={context}
                     table={table}
                     onVariant={showVariant}
+                    onLink={showLink}
                     galleryState={galleryState}
                     onGalleryStateChange={setGalleryState}
                 />

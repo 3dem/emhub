@@ -1731,6 +1731,17 @@ export default function ProtocolNodeCard({
 
   const [tableViewerState, setTableViewerState] = useState<TableViewerDecision | null>(null);
   const [volumeViewerState, setVolumeViewerState] = useState<VolumeViewerDecision | null>(null);
+  // The viewer of a link of the shown one (a table or a volume, e.g. the
+  // Analyze Results of the job of a map): in its place
+  const showLinkedViewer = useCallback((decision: AnalyzeViewerResolveDecision) => {
+    if (isTableViewerAnalyzeDecision(decision)) {
+      setVolumeViewerState(null);
+      setTableViewerState(decision);
+    } else if (isVolumeViewerAnalyzeDecision(decision)) {
+      setTableViewerState(null);
+      setVolumeViewerState(decision);
+    }
+  }, []);
   const [pdfViewerState, setPdfViewerState] = useState<PdfViewerDecision | null>(null);
 
   const canOpenViewer = !isProjectNode && data.projectId != null;
@@ -2410,6 +2421,7 @@ export default function ProtocolNodeCard({
           decision={volumeViewerState}
           onClose={() => setVolumeViewerState(null)}
           protocolLabel={headerDisplayName}
+          onDecision={showLinkedViewer}
         />
       ) : null}
       {pdfViewerState ? (
