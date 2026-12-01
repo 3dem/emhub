@@ -1541,11 +1541,14 @@ def build_tomogram_volume_slider_pane_content(
         viewer_config=config, coordinates=coordinates)
 
 
-def tomogram_pane_source(root, tomo_rel, mask=None, title=None):
+def tomogram_pane_source(root, tomo_rel, mask=None, title=None, coordinates=None,
+                         tomo_name=None):
     """ Request of the VolumeViewer pane of a tomogram
     (build_tomogram_volume_slider_pane_content, with its mask), that emflow
     loads when it shows it: e.g. the tomograms of a wizard, built one at a
-    time. """
+    time. coordinates: a TomoCoordinates / TomoParticles set (its
+    optimisation_set.star), whose particles of the tomogram (tomo_name) are
+    shown over it (pane_coordinates). """
     try:
         url = flask.url_for('api.fetch_tomogram_pane')
     except RuntimeError:  # outside a request
@@ -1555,7 +1558,22 @@ def tomogram_pane_source(root, tomo_rel, mask=None, title=None):
                'version': _file_version(root, tomo_rel)}
     if mask:
         payload['maskVersion'] = _file_version(root, mask)
+    if coordinates and tomo_name:
+        payload.update(coordinates=coordinates, tomoName=tomo_name,
+                       coordinatesVersion=_file_version(root, coordinates))
     return {'path': url, 'payload': payload}
+
+
+def pane_coordinates(root, coordinates_set, tomo_name, mask=None):
+    """ The particles of a tomogram in a coordinates set, in tomogram voxels,
+    for its pane (tomogram_pane_source), with the sets of its mask (in /
+    outside, coordinates_mask_sets) when it has one: e.g. MaskDrawWizard
+    colors them by the mask being drawn. None without particles. """
+    from emhub.data.coords3d import load_tomogram_card_coordinates
+    coords = load_tomogram_card_coordinates(root, coordinates_set, tomo_name)
+    if not coords or not coords.get('x'):
+        return None
+    return coordinates_mask_sets(root, coords, mask) if mask else coords
 
 
 def row_tomo_mask(root, row_cells):

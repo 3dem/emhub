@@ -198,6 +198,7 @@ const fakeDrawTomograms = () => ["TS_01", "TS_02", "TS_03", "TS_04", "TS_05"].ma
   return { kind: "tomogram", name, path: `Tomograms/${name}.mrc`, mask, dimensions: FAKE_DRAW_DIMS, angpix: 13.48,
            flag: i === 2 ? true : null,
            confidence: i === 2 ? { tomo: name, flag: true, fraction: 0.08, uncertain_ratio: 0.62, disagreement: 1.3 } : null,
+           coordinates: "EMwrap/job031/optimisation_set.star",
            pane: { path: FAKE_TOMO_PANE_PATH, payload: { name, mask } } };
 });
 // A 0-1 grid (as fakeGrid) on a box of dims binned by b, from f(x, y, z) in voxels of the box
@@ -222,7 +223,23 @@ function fakeDrawPane(name, mask) {
     viewerConfig: { tabs: { volume3d: false },
                     ...(mask ? { mask: { type: "map", label: `${name}.mrc`, show: true, threshold: 0.5,
                                          density: fakeBoxGrid(FAKE_DRAW_DIMS, FAKE_DRAW_BINNING, fakeBaseMask) } } : {}) },
+    coordinates: fakeDrawCoordinates(name, mask),
   };
+}
+// The particles of a tomogram (the input is coordinates), with the sets of
+// its input mask, as EMhub's pane_coordinates (in / outside, voxels)
+function fakeDrawCoordinates(name, mask) {
+  let seed = [...name].reduce((h, ch) => h * 31 + ch.charCodeAt(0), 7) >>> 0;
+  const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+  const [X, Y, Z] = FAKE_DRAW_DIMS, n = 300;
+  const c = { x: [], y: [], z: [] };
+  for (let i = 0; i < n; i++) {
+    c.x.push(Math.floor(rand() * X)); c.y.push(Math.floor(rand() * Y)); c.z.push(Math.floor(rand() * Z));
+  }
+  if (!mask) return c;
+  const set = c.x.map((x, i) => (fakeBaseMask(x + 0.5, c.y[i] + 0.5, c.z[i] + 0.5) ? 0 : 1));
+  return { ...c, set, sets: [{ id: "inside", label: "In mask", color: "#4cd964" },
+                             { id: "outside", label: "Outside mask", color: "#ff3b30" }] };
 }
 const fakePoints = (pts) => pts.map((q) => q.map((v) => Math.round(v * 10) / 10).join(",")).join(" ");
 const fakeDrawErrors = (outputs) => Object.entries(outputs.drawings ?? {}).flatMap(([name, d]) =>

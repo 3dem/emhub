@@ -1290,14 +1290,20 @@ def fetch_volume_density():
 def fetch_tomogram_pane():
     """ The VolumeViewer pane of a tomogram of a project, with its mask
     (optional) over the slices: the request of tomogram_pane_source, e.g.
-    for the tomograms of a wizard. attrs: root, path, mask, title. """
+    for the tomograms of a wizard. attrs: root, path, mask, title, and
+    (optional) coordinates (a coordinates set) and tomoName: the particles
+    of the tomogram, with the sets of its mask (pane_coordinates). """
     def _handle(**attrs):
         root = resolve_project_root(attrs['root'])
         mask = attrs.get('mask') or None
         if mask and not os.path.exists(project_file_path(root, mask)):
             mask = None
+        coordinates = None
+        if attrs.get('coordinates') and attrs.get('tomoName'):
+            coordinates = pane_coordinates(root, attrs['coordinates'], attrs['tomoName'], mask)
         return build_tomogram_volume_slider_pane_content(
-            root, attrs['path'], title=attrs.get('title') or attrs['path'], mask=mask)
+            root, attrs['path'], title=attrs.get('title') or attrs['path'], mask=mask,
+            coordinates=coordinates)
 
     return _handle_item(_handle, 'paneContent')
 
@@ -2039,6 +2045,7 @@ def wizard_open():
                 for t in item:
                     if isinstance(t, dict) and t.get('kind') == 'tomogram':
                         t['pane'] = tomogram_pane_source(pm.path, t['path'], t.get('mask'),
+                                                         t.get('name'), t.get('coordinates'),
                                                          t.get('name'))
         return result
 

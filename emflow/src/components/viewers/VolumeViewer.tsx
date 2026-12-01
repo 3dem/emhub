@@ -128,6 +128,8 @@ import {
 
 export type { VolumeData, VolumeDensity } from "./volume/volumeMath";
 export type { SliceBorder, SliceContour, SliceDrawing } from "./volume/VolumeSlices";
+export type { CoordinateSet } from "./volume/volumeMath";
+export { drawingTester } from "./volume/maskDrawing";
 
 export type VolumeViewerTab = "slices" | "view3d" | "volume3d";
 
@@ -300,6 +302,10 @@ export type VolumeViewerProps = VolumeViewerConfig & {
    * and gives it back). */
   drawing?: SliceDrawing | null;
   onDrawing?: (d: SliceDrawing) => void;
+  /** The sets of the particles from the host, replacing those of the
+   * coordinates (same particles, `set` the index in `sets` of each one):
+   * e.g. MaskDrawWizard, in / outside of the mask being drawn. */
+  coordinateSets?: { set: number[]; sets: CoordinateSet[] } | null;
 };
 
 /** The mask options chosen by the user. */
@@ -563,7 +569,10 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     const viewSize = props.viewSize ?? 520;
     const fillHeight = props.height === "fill";
 
-    const P = volume.coordinates ?? null;
+    const P0 = volume.coordinates ?? null;
+    const hostSets = props.coordinateSets;
+    const P = useMemo(() => (P0 && hostSets && hostSets.set.length === P0.x.length
+      ? { ...P0, set: hostSets.set, sets: hostSets.sets, recompute: undefined } : P0), [P0, hostSets]);
     const nPart = P ? Math.min(P.x.length, P.y.length, P.z.length) : 0;
     const hasParticles = nPart > 0 && toolsCfg.particles !== false;
     const particles = hasParticles ? P : null;

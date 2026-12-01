@@ -17,7 +17,7 @@ from emhub.blueprints.api_viewers import (
     APPLY_MASK_ACTIONS, APPLY_MASK_SETS, MASK_SETS, apply_mask_coordinates,
     apply_mask_job_input, build_global_tilt_series_table,
     build_tomocoordinates_table, build_tomogram_volume_slider_pane_content,
-    tomogram_pane_source,
+    tomogram_pane_source, pane_coordinates,
     coordinates_mask_sets, create_apply_mask, row_tomo_mask)
 
 # Tomograms of 20 x 20 x 10 voxels of 10 A; TS_02 has no mask
@@ -135,6 +135,28 @@ class TestApplyMaskView(unittest.TestCase):
                          ('Job/TS_01.mrc', 'Job/masks/TS_01.mrc', 'TS_01'))
         self.assertIn('maskVersion', src['payload'])
         self.assertNotIn('maskVersion', tomogram_pane_source(self.root, 'Job/TS_01.mrc')['payload'])
+
+    def test_pane_coordinates(self):
+        # The particles of a tomogram of a coordinates set over its pane (e.g.
+        # MaskDrawWizard with coordinates), with the sets of its mask
+        src = tomogram_pane_source(self.root, 'Job/TS_01.mrc', 'Job/masks/TS_01.mrc', 'TS_01',
+                                   'Job/optimisation_set.star', 'TS_01')
+        p = src['payload']
+        self.assertEqual((p['coordinates'], p['tomoName']), ('Job/optimisation_set.star', 'TS_01'))
+        self.assertIn('coordinatesVersion', p)
+        self.assertNotIn('coordinates', tomogram_pane_source(self.root, 'Job/TS_01.mrc')['payload'])
+        coords = pane_coordinates(self.root, 'Job/optimisation_set.star', 'TS_01',
+                                  'Job/masks/TS_01.mrc')
+        # -50 A: left half (in the mask), +50 A: right half (outside)
+        self.assertEqual(len(coords['x']), 2)
+        self.assertEqual(coords['set'], [0, 1])
+        self.assertEqual(coords['sets'], MASK_SETS)
+        # Without a mask: no sets; a tomogram that is not in the set: an error
+        coords = pane_coordinates(self.root, 'Job/optimisation_set.star', 'TS_02')
+        self.assertEqual(len(coords['x']), 1)
+        self.assertNotIn('sets', coords)
+        with self.assertRaises(Exception):
+            pane_coordinates(self.root, 'Job/optimisation_set.star', 'TS_09')
 
     def test_coordinates_sets(self):
         coords = {'x': [5.0, 15.0, 30.0], 'y': [10.0, 10.0, 10.0], 'z': [5.0, 5.0, 5.0]}

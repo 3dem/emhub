@@ -370,3 +370,16 @@ function simplifyClosed(pts: [number, number][], tol: number): [number, number][
   const first = dp(pts.slice(0, far + 1)), second = dp([...pts.slice(far), pts[0]]);
   return [...first.slice(0, -1), ...second.slice(0, -1)];
 }
+
+/** Tests of a point (x, y, z voxels, the voxel i spans [i, i + 1)) against
+ * a drawing, as the job draws it: in the region of its Z contours, and
+ * between its borders (true without borders). E.g. MaskDrawWizard colors
+ * the particles by the mask being drawn. */
+export function drawingTester(d: SliceDrawing) {
+  const sorted = [...d.contours].sort((a, b) => a.z - b.z);
+  const planes = borderPlanes(d.borders);
+  return {
+    inRegion: (x: number, y: number, z: number) => insideContours(sorted, x, y, z),
+    between: (x: number, y: number, z: number) => insideBorders(planes, x, y, z),
+  };
+}

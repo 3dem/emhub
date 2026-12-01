@@ -10,13 +10,16 @@
 // as lines on Y / X sections; the region of the contours is filled (orange:
 // added, red: subtracted) and the sections are shaded outside the borders.
 // The wizard only draws: the masks are computed by the job, in parallel.
+// With coordinates as the input (their tomograms), the particles of the
+// tomogram are shown over it, in / outside of the mask being drawn (as the
+// job will draw it, with the input mask of the pane's sets), with counts.
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert, Box, Button, Chip, CircularProgress, IconButton, List, ListItemButton, ListItemText, MenuItem,
   TextField, Tooltip, Typography,
 } from "@mui/material";
 import VolumeViewer, {
-  type SliceBorder, type SliceDrawing, type VolumeViewerHandle,
+  drawingTester, type CoordinateSet, type SliceBorder, type SliceDrawing, type VolumeViewerHandle,
 } from "@/components/viewers/VolumeViewer";
 import { useLoad } from "@/data/DataLoaderContext";
 import { TrashBinIcon } from "../../icons";
@@ -68,6 +71,39 @@ const isEmpty = (d: Drawing | undefined) =>
   !d || (d.mode === "keep" && !d.borders.length);
 const emptyDrawing = (t: Tomogram): Drawing =>
   ({ mode: t.mask ? "keep" : "draw", contours: [], borders: [] });
+
+/** The sets of the particles, in / outside of the mask being drawn (as the
+ * emw-apply-mask sets, MASK_SETS of EMhub). */
+const MASK_SETS: CoordinateSet[] = [
+  { id: "inside", label: "In mask", color: "#4cd964" },
+  { id: "outside", label: "Outside mask", color: "#ff3b30" },
+];
+type Coordinates = { x: number[]; y: number[]; z: number[]; set?: number[]; sets?: CoordinateSet[] };
+
+/** The set of each particle (0: in the mask the job will draw, 1: outside),
+ * from the drawing (its Z contours and borders) and the input mask (the
+ * pane's sets: "inside" of the input mask; without them, all of them when
+ * the tomogram has one). Particles are in voxels (centers at i + 0.5). */
+function particleSets(c: Coordinates, t: Tomogram, d: Drawing | undefined): number[] {
+  const n = Math.min(c.x.length, c.y.length, c.z.length);
+  const inside = c.sets?.findIndex((s) => s.id === "inside") ?? -1;
+  const inMask = (i: number) => (c.set && inside >= 0 ? c.set[i] === inside : Boolean(t.mask));
+  const mode = isEmpty(d) ? "keep" : d!.mode;
+  const test = drawingTester(toSlice(d));
+  const out: number[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = c.x[i] + 0.5, y = c.y[i] + 0.5, z = c.z[i] + 0.5;
+    let m: boolean;
+    if (mode === "none") m = false;
+    else if (mode === "keep") m = inMask(i);
+    else {
+      const r = test.inRegion(x, y, z);
+      m = mode === "draw" ? r : mode === "add" ? inMask(i) || r : inMask(i) && !r;
+    }
+    out[i] = m && test.between(x, y, z) ? 0 : 1;
+  }
+  return out;
+}
 
 /** Without a mask in the output: none drawn on a tomogram without an input
  * mask, or the mode "No mask". */
@@ -137,6 +173,14 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
   const pane = useLoad<any>(t?.pane?.path, t?.pane?.payload);
   const content = pane.status === "ready" ? (pane.data?.paneContent ?? pane.data) : null;
   const sliceDrawing = useMemo(() => toSlice(drawing), [drawing]);
+  // The particles of the tomogram (coordinates input), by the mask drawn
+  const coords: Coordinates | null = content?.coordinates?.x?.length ? content.coordinates : null;
+  const coordinateSets = useMemo(
+    () => (coords && t ? { set: particleSets(coords, t, drawing), sets: MASK_SETS } : null),
+    // t follows the content (a new pane per tomogram)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [coords, drawing]);
+  const inCount = coordinateSets ? coordinateSets.set.filter((k) => k === 0).length : 0;
   const drawnCount = tomograms.filter((x) => !isEmpty(drawings[x.name])).length;
   const noMaskCount = tomograms.filter((x) => hasNoMask(x, drawings[x.name])).length;
   const go = (i: number) => setCurrent(Math.max(0, Math.min(tomograms.length - 1, i)));
@@ -205,6 +249,16 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
           {" · "}{t.mask ? `input mask: ${t.mask.split("/").pop()}`
             : <Box component="span" sx={{ color: "error.main", fontWeight: 600 }}>no input mask</Box>}
         </Typography>
+        {coordinateSets && (
+          // The particles of the tomogram, by the mask the job will draw
+          <Typography variant="caption" sx={{ mt: -0.75 }}>
+            Particles: <Box component="span" sx={{ color: "success.main", fontWeight: 600 }}>{inCount} in the mask</Box>
+            {", "}
+            <Box component="span" sx={{ color: "error.main", fontWeight: 600 }}>
+              {coordinateSets.set.length - inCount} outside
+            </Box>
+          </Typography>
+        )}
 
         <TextField select size="small" label="Mode" value={mode}
                    helperText={MODES.find((m) => m.id === mode)?.help}
@@ -260,7 +314,8 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
           // A new tomogram needs a new viewer; it fills the height of the row
           <VolumeViewer key={t.name} ref={viewer} data={content} {...(content.viewerConfig ?? {})}
                         height="fill" initialTab="slices" initialTool="contour"
-                        drawing={sliceDrawing} onDrawing={onDrawing} />
+                        drawing={sliceDrawing} onDrawing={onDrawing}
+                        coordinateSets={coordinateSets} />
         )}
       </Box>
     </Box>
