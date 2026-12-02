@@ -179,7 +179,7 @@ the input sets and their tomogram sizes) (set compared to itself: Coordinates, D
 `<tomo>.score`, else Relion's rule, a later coordinate within the distance),
 Kept, and the edit action `remove-duplicates` that the host
 (`executeTableViewerEditAction`) sends to `/api/create_remove_duplicates`
-`{root, entry_id, job, distance, edge}`, launching an `emw-subset-ts` job in
+`{root, entry_id, job, distance, edge}`, launching an `emw-subset-particles` job in
 its 'Remove duplicate / near-edge particles' mode (it computes the distances
 again); A vs B
 has a checkbox (`edit.checked`, drawn next to the count) in each A - B,
@@ -228,7 +228,8 @@ table: TableViewerData = {
   gets `{actionId, edits}`. An action with `options` is one button with a menu
   (chevron): each option runs as its own action id (EMhub: "Apply masks" of a
   TomoCoordinates table whose tomograms have selection masks, options
-  `apply-mask` / `apply-mask-invert`, see `createApplyMask` in
+  `apply-mask` / `apply-mask-invert`, an `emw-subset-particles` job in its
+  'Remove by tomogram mask' mode, see `createApplyMask` in
   `project_widget_svc.html`; the table's own actions come before "Create subset").
 - `gallery`: the table can be shown as a gallery (`TableViewerGallery.tsx`,
   a Table / Gallery toggle in the toolbar; `default: true` shows it first).
@@ -406,9 +407,10 @@ EMhub's adapter (`adaptTableViewData` in `project_widget_svc.html`):
 - for tilt-series / tomogram / TomoCoordinates / TomoParticles tables adds a
   **Selected** boolean column (id `include`, merged into the row's
   `cellContexts`) and a **Create subset** edit action, executed with
-  `create_tomo_subset` (rows left checked; an `emw-subset-ts` job, which for
-  an `optimisation_set.star` writes the tomograms and their particles, both
-  registered as outputs); keeps the row ids per output path.
+  `create_tomo_subset` (rows left checked; an `emw-subset-ts` job, or for
+  an `optimisation_set.star` an `emw-subset-particles` job, 'Explicit
+  tomogram names list' mode, which writes the tomograms and their particles,
+  both registered as outputs); keeps the row ids per output path.
 - for `Classes3D` (a Relion `run_itNNN_optimiser.star`; rows from the
   iteration's `_model.star` and particles counted from its `_data.star`) the
   server sends Class (id from the volume filename), **Volume** (column and

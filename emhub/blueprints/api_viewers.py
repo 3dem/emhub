@@ -498,41 +498,47 @@ def build_tomocoordinates_table(optimisation_set_path, root=None):
         }
         if any(row_tomo_mask(root, r['cells']) for r in rows):
             # Subsets of the particles by the masks of their tomograms (the
-            # host launches emw-apply-mask, see create_apply_mask)
+            # host launches emw-subset-particles, see create_apply_mask)
             table['editActions'] = [dict(a) for a in APPLY_MASK_ACTIONS]
         return table
 
 
 # Edit actions of a TomoCoordinates table whose tomograms have masks: one
-# button with a menu (the host launches emw-apply-mask with each option id)
+# button with a menu (the host launches emw-subset-particles, 'Remove by
+# tomogram mask', with each option id)
 APPLY_MASK_ACTIONS = [{
     'id': 'apply-mask-menu',
     'label': 'Apply masks',
     'title': 'A new set with the particles in the masks of their tomograms, '
-             'or outside of them (an emw-apply-mask job)',
+             'or outside of them (an emw-subset-particles job)',
     'options': [
         {'id': 'apply-mask', 'label': 'Keep particles in masks'},
         {'id': 'apply-mask-invert', 'label': 'Keep particles outside masks'},
     ],
 }]
 
-# The particles of the input of an emw-apply-mask job, by what the job did
+# The particles of the input of an emw-subset-particles job, by what the job
+# did (by the masks, as duplicates / near the edges, or not picked at random)
 APPLY_MASK_SETS = [
     {'id': 'kept', 'label': 'Kept', 'color': '#4cd964'},
-    {'id': 'removed', 'label': 'Removed by the mask', 'color': '#ff3b30'},
+    {'id': 'removed', 'label': 'Removed', 'color': '#ff3b30'},
 ]
+# The jobs that select particles of their input set (emw-apply-mask: the jobs
+# run with coordinates before emw-subset-particles took that over)
+PARTICLE_SUBSET_JOBS = ('emw-subset-particles', 'emw-apply-mask')
 
 
 def apply_mask_job_input(root, output_path):
-    """ The input set (optimisation_set.star) of the emw-apply-mask job that
-    wrote output_path, None if it is not the output of one. """
+    """ The input set (optimisation_set.star) of the emw-subset-particles
+    job (PARTICLE_SUBSET_JOBS) that wrote output_path, None if it is not the
+    output of one. """
     job_dir = os.path.dirname(output_path or '')
     job_star = project_file_path(root, os.path.join(job_dir, 'job.star'))
     if not job_dir or not os.path.exists(job_star):
         return None
     try:
         job = StarFile.getTableFromFile('job', job_star, guessType=False)
-        if not job or job[0].rlnJobTypeLabel != 'emw-apply-mask':
+        if not job or job[0].rlnJobTypeLabel not in PARTICLE_SUBSET_JOBS:
             return None
         input_set = RelionStar.read_jobstar(job_star).get('input_set') or ''
     except Exception:
@@ -552,9 +558,9 @@ def _particle_keys(root, star_path, tomo_name):
 
 
 def apply_mask_coordinates(root, output_path, tomo_name):
-    """ For the output of an emw-apply-mask job: the coordinates of the
-    tomogram in the job's input, in two sets: kept (in the output) and
-    removed by the mask (no sets if none was removed). None if output_path
+    """ For the output of an emw-subset-particles job: the coordinates of
+    the tomogram in the job's input, in two sets: kept (in the output) and
+    removed (no sets if none was removed). None if output_path
     is not of such a job. """
     from collections import Counter
     from emhub.data.coords3d import load_tomogram_card_coordinates
@@ -582,20 +588,20 @@ def apply_mask_coordinates(root, output_path, tomo_name):
 
 
 def create_apply_mask(root, star_path, invert=False):
-    """ Launch an emw-apply-mask job with the TomoCoordinates (or
-    TomoParticles) set star_path and the masks of its tomograms (its
-    'The masks of the input set's tomograms' source): the particles in the
-    masks, or outside of them (invert). """
+    """ Launch an emw-subset-particles job ('Remove by tomogram mask') with
+    the TomoCoordinates (or TomoParticles) set star_path and the masks of
+    its tomograms: the particles in the masks, or outside of them
+    (invert). """
     if not RelionStar.isTomoOptimisationSet(project_file_path(root, star_path)):
         raise Exception(f'{star_path} is not a set of coordinates (optimisation_set.star)')
+    from emwrap.base.subset_particles import MODE_MASK, KEEP_INSIDE, KEEP_OUTSIDE
     params = {
         'input_set': star_path,
-        'mask_source': '2',
-        'invert': bool(invert),
-        'write_masks': False,
+        'mode': str(MODE_MASK),
+        'mask_keep': str(KEEP_OUTSIDE if invert else KEEP_INSIDE),
     }
     pm = processing_project_manager(root)
-    job = pm.runJob('emw-apply-mask', params)
+    job = pm.runJob('emw-subset-particles', params)
     where = 'outside of' if invert else 'in'
     return {
         'success': True,
@@ -1879,7 +1885,10 @@ def processing_project_manager(root_abs):
 class ApiViewerHelper:
     @staticmethod
     def create_tomo_subset(root, pointer_class, star_path, subset_items, attrs=None):
-        """Create and launch an emw-subset-ts job for the selected tomograms.
+        """Create and launch a subset job for the selected tomograms: an
+        emw-subset-ts job, or for a set of coordinates / particles (an
+        optimisation_set.star) an emw-subset-particles job with the particles
+        of those tomograms ('Explicit tomogram names list').
 
         attrs['excludeTilts'], optional, is {tomoName: [movie indices]}: tilts
         to leave out of those tomograms' tilt-series STAR files.
@@ -1906,13 +1915,19 @@ class ApiViewerHelper:
             'mode': '0',    # explicit tomogram names list
             'subset_tomo_names': ' '.join(items),
         }
-        exclude = (attrs or {}).get('excludeTilts') or {}
-        rows = [{'tomoName': name,
-                 'excludedTilts': ' '.join(str(int(i)) for i in sorted(ids))}
-                for name, ids in exclude.items() if ids and name in items]
-        if rows:
-            params['exclude_tilts'] = rows
-        job = pm.runJob('emw-subset-ts', params)
+        rows = []
+        if RelionStar.isTomoOptimisationSet(input_star):
+            from emwrap.base.subset_particles import MODE_NAMES
+            params['mode'] = str(MODE_NAMES)
+            job = pm.runJob('emw-subset-particles', params)
+        else:
+            exclude = (attrs or {}).get('excludeTilts') or {}
+            rows = [{'tomoName': name,
+                     'excludedTilts': ' '.join(str(int(i)) for i in sorted(ids))}
+                    for name, ids in exclude.items() if ids and name in items]
+            if rows:
+                params['exclude_tilts'] = rows
+            job = pm.runJob('emw-subset-ts', params)
         count = len(items)
         n_tilts = sum(len(r['excludedTilts'].split()) for r in rows)
 

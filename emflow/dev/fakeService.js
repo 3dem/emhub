@@ -521,7 +521,7 @@ function fakeCompareTable(distance = 30, edge = distance) {
     variants: { label: "Distance (Å)", value: `coordinates-compare:${distance}:${edge}`, options: [],
                 template: "coordinates-compare:{distance}:{edge}", values: { distance, edge } },
     initialAction: { rowId: names[0], actionId: "tomo-view" },
-    // As EMhub's (an emw-subset-ts job, Remove duplicate particles mode)
+    // As EMhub's (an emw-subset-particles job, Remove duplicate / near-edge particles mode)
     editActions: self
       ? [{ id: "remove-duplicates", label: edge ? "Remove duplicates / edges" : "Remove duplicates",
            disabled: !rows.some((row) => row.cells.duplicates || row.cells.edge) }]

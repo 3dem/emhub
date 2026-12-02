@@ -64,7 +64,7 @@ TS_02 0 0 0
 JOB_STAR = """
 data_job
 
-_rlnJobTypeLabel emw-apply-mask
+_rlnJobTypeLabel emw-subset-particles
 _rlnJobIsContinue 0
 _rlnJobIsTomo 0
 
@@ -187,7 +187,7 @@ class TestApplyMaskView(unittest.TestCase):
                          ['apply-mask', 'apply-mask-invert'])
 
     def test_apply_mask_output(self):
-        # An emw-apply-mask job (Mask/) that kept the first particle of TS_01
+        # An emw-subset-particles job (Mask/) that kept the first particle of TS_01
         os.makedirs(self._p('Mask'))
         self._write('Mask/job.star', JOB_STAR)
         self._write('Mask/optimisation_set.star', OPTIMISATION_SET.replace(
@@ -210,12 +210,31 @@ class TestApplyMaskView(unittest.TestCase):
         with mock.patch('emhub.blueprints.api_viewers.processing_project_manager',
                         return_value=pm):
             result = create_apply_mask(self.root, 'Job/optimisation_set.star', invert=True)
-        pm.runJob.assert_called_once_with('emw-apply-mask', {
-            'input_set': 'Job/optimisation_set.star', 'mask_source': '2',
-            'invert': True, 'write_masks': False})
+        pm.runJob.assert_called_once_with('emw-subset-particles', {
+            'input_set': 'Job/optimisation_set.star', 'mode': '2', 'mask_keep': '1'})
         self.assertEqual(result['jobId'], 'EMwrap/job010')
         with self.assertRaises(Exception):
             create_apply_mask(self.root, 'Job/tomograms.star')
+
+
+    def test_create_subset(self):
+        # 'Create subset' of a table: the particles of the tomograms of a
+        # coordinates set are an emw-subset-particles job, tomograms an
+        # emw-subset-ts one
+        from emhub.blueprints.api_viewers import ApiViewerHelper
+        pm = mock.Mock()
+        pm.runJob.return_value.id = 'EMwrap/job011'
+        with mock.patch('emhub.blueprints.api_viewers.processing_project_manager',
+                        return_value=pm):
+            ApiViewerHelper.create_tomo_subset(
+                self.root, 'TomoCoordinates', 'Job/optimisation_set.star', ['TS_01'])
+            ApiViewerHelper.create_tomo_subset(
+                self.root, 'Tomograms', 'Job/tomograms.star', ['TS_01'])
+        self.assertEqual([c[0] for c in pm.runJob.call_args_list], [
+            ('emw-subset-particles', {'input_set': 'Job/optimisation_set.star',
+                                      'mode': '3', 'subset_tomo_names': 'TS_01'}),
+            ('emw-subset-ts', {'input_set': 'Job/tomograms.star', 'mode': '0',
+                               'subset_tomo_names': 'TS_01'})])
 
 
 if __name__ == '__main__':

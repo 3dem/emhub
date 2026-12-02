@@ -334,7 +334,7 @@ var TABLE_CLASSES_SUBSET_CLASSES = ['Classes3D'];
 var TABLE_INCLUDE_COL = 'include';
 var TABLE_SUBSET_ACTION = 'create-subset';
 // Edit action of the 'Coordinates Distances' job view of a set compared to
-// itself (job_views.CoordinatesCompareView): an emw-subset-ts job (Remove
+// itself (job_views.CoordinatesCompareView): an emw-subset-particles job (Remove
 // duplicate particles mode)
 var TABLE_REMOVE_DUPLICATES_ACTION = 'remove-duplicates';
 // and of two sets: an emw-merge-sets job without their overlaps
@@ -420,7 +420,7 @@ async function buildTableViewerAnalyzeDecision(ctx, pointerClass) {
 
 // Launch a job from a 'Coordinates Distances' table (outputPath
 // '<job>#coordinates-compare[:<distance>[:<edge>]]'): without the duplicates of its
-// set (emw-subset-ts, request.actionId remove-duplicates), or merging its two
+// set (emw-subset-particles, request.actionId remove-duplicates), or merging its two
 // sets without their overlaps (emw-merge-sets, merge-sets), without the sets
 // unchecked in the table (request.edits: rowId the tomogram, columnId the set)
 async function createFromCoordinatesCompare(context, request) {

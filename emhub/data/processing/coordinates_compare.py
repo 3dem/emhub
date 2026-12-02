@@ -15,8 +15,9 @@ so the sets can be recomputed here for any distance:
         coordinates within the distance of each other, the one with the
         highest score is kept (<tomo>.score, stored by the job when the
         set has a score), or without scores, as Relion's 'remove
-        duplicates', the last one.  They are removed with an emw-subset-ts
-        job, 'Remove duplicate particles' mode (remove_duplicates()).
+        duplicates', the last one.  They are removed with an
+        emw-subset-particles job, 'Remove duplicate / near-edge particles'
+        mode (remove_duplicates()).
     case 2: A & B, the coordinates of A with a coordinate of B within the
         distance; A - B, the other ones of A; B - A, the coordinates of B
         without one of A within the distance.
@@ -362,13 +363,14 @@ def recompute_source(root, job_id, tomo):
 
 
 def remove_duplicates(root, job_id, distance, edge=None):
-    """ Launch an emw-subset-ts job ('Remove duplicate particles' mode) with
+    """ Launch an emw-subset-particles job ('Remove duplicate / near-edge
+    particles' mode) with
     the set of the emw-coordinates-compare job (job_id, a set compared to
     itself) and the distance: the subset of its set without the duplicates.
     The subset job computes the distances again (with the same rule,
     emwrap's coordinates_compare.duplicates), so the count is the one of
     the table if the set did not change. """
-    from emwrap.base.subset_ts import MODE_REMOVE_DUPLICATES
+    from emwrap.base.subset_particles import MODE_DUPLICATES
     from emhub.blueprints.api_viewers import processing_project_manager
     from emhub.data.processing import resolve_project_root
 
@@ -385,13 +387,13 @@ def remove_duplicates(root, job_id, distance, edge=None):
     n_edge = sum(c['edge'] for c in counts)
     params = {
         'input_set': cc.inputs['input_set'],
-        'mode': str(MODE_REMOVE_DUPLICATES),
-        'subset_duplicates_distance': distance,
+        'mode': str(MODE_DUPLICATES),
+        'duplicates_distance': distance,
     }
     if edge:
-        params['subset_edge_distance'] = edge
+        params['edge_distance'] = edge
     pm = processing_project_manager(root_abs)
-    job = pm.runJob('emw-subset-ts', params)
+    job = pm.runJob('emw-subset-particles', params)
     by = f'highest {cc.score_column}' if cc.score_column else 'last one, no score'
     edge_text = f' and {n_edge} near the edges ({edge:g} Å)' if edge else ''
     return {

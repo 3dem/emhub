@@ -917,7 +917,8 @@ def _check_can_edit_project(attrs):
 @api_bp.route('/create_tomo_subset', methods=['POST'])
 @flask_login.login_required
 def create_tomo_subset():
-    """ Launch an emw-subset-ts job with the given tomograms (subsetItems)
+    """ Launch an emw-subset-ts job (emw-subset-particles for a set of
+    coordinates / particles) with the given tomograms (subsetItems)
     of a STAR file (starPath), optionally without some of their tilts
     (excludeTilts, {tomoName: [movie indices]}), if the current user may
     change the project (see _check_can_edit_processing). """
@@ -1075,8 +1076,8 @@ def _table_view_tomo_coordinates(attrs, root, type_key, row_cells, row_label):
     if not output_path:
         raise Exception('Missing optimisation_set.star output path')
     tomo_name = row_cells.get('tomoName') or row_label
-    # The output of an emw-apply-mask job: all the particles of its input,
-    # kept and removed
+    # The output of an emw-subset-particles job: all the particles of its
+    # input, kept and removed
     if (coordinates := apply_mask_coordinates(root, output_path, tomo_name)) is not None:
         return coordinates
     coordinates = load_tomogram_card_coordinates(root, output_path, tomo_name)
@@ -1335,8 +1336,8 @@ def fetch_coordinates_compare_sets():
 @api_bp.route('/create_remove_duplicates', methods=['POST'])
 @flask_login.login_required
 def create_remove_duplicates():
-    """ Launch an emw-subset-ts job without the duplicates (its 'Remove
-    duplicate particles' mode) of the set of an emw-coordinates-compare job (a set compared to itself) at a distance, if
+    """ Launch an emw-subset-particles job without the duplicates (its
+    'Remove duplicate / near-edge particles' mode) of the set of an emw-coordinates-compare job (a set compared to itself) at a distance, if
     the current user may change the project (see _check_can_edit_processing).
     attrs: root, job (job id), distance (Å; the job's maximum if empty) and
     edge (Å, the particles near the tomogram edges are also removed). """
@@ -1356,7 +1357,8 @@ def create_remove_duplicates():
 @api_bp.route('/create_apply_mask', methods=['POST'])
 @flask_login.login_required
 def create_apply_mask():
-    """ Launch an emw-apply-mask job keeping the particles of a
+    """ Launch an emw-subset-particles job ('Remove by tomogram mask')
+    keeping the particles of a
     TomoCoordinates / TomoParticles set in the masks of their tomograms (or
     outside of them), if the current user may change the project (see
     _check_can_edit_processing). attrs: root, starPath (the
