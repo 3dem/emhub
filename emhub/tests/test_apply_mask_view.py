@@ -182,6 +182,35 @@ class TestApplyMaskView(unittest.TestCase):
         self.assertNotIn('sets', result)
         self.assertEqual(result['x'], coords['x'])
 
+    def test_shifts(self):
+        # Refined particles: their position is the coordinate minus the
+        # shift (rlnOriginXAngst), in the viewer as in the jobs
+        os.makedirs(self._p('Refined'))
+        self._write('Refined/optimisation_set.star', OPTIMISATION_SET.replace(
+            'Job/particles.star', 'Refined/particles.star'))
+        # -20 A shifted to +10 A (out of the left half), +20 A to -15 A (in it)
+        self._write('Refined/particles.star', PARTICLES.replace(
+            '_rlnCenteredCoordinateZAngst\n', '_rlnCenteredCoordinateZAngst\n_rlnOriginXAngst\n'
+        ).replace('TS_01 -50 0 0', 'TS_01 -20 0 0 -30').replace(
+            'TS_01 50 0 0', 'TS_01 20 0 0 35').replace('TS_02 0 0 0', 'TS_02 0 0 0 0'))
+        coords = pane_coordinates(self.root, 'Refined/optimisation_set.star', 'TS_01',
+                                  'Job/masks/TS_01.mrc')
+        self.assertEqual(coords['x'], [11, 9])  # voxels of +10 A and -15 A (-> 8.5)
+        self.assertEqual(coords['set'], [1, 0])
+        # What the job keeps (emw-subset-particles: positions with the shifts)
+        from emtools.metadata import StarFile
+        from emwrap.base.apply_mask import read_mask, mask_values, selection
+        from emwrap.base.coordinates_compare import tomo_positions
+        table = StarFile.getTableFromFile('particles', self._p('Refined/particles.star'))
+        data, angpix = read_mask(self._p('Job/masks/TS_01.mrc'))
+        kept = selection(mask_values(data, tomo_positions(table)['TS_01'][1], angpix),
+                         0.5, False)
+        self.assertEqual([0 if k else 1 for k in kept], coords['set'])
+        # Without shifts nothing changes
+        coords = pane_coordinates(self.root, 'Job/optimisation_set.star', 'TS_01',
+                                  'Job/masks/TS_01.mrc')
+        self.assertEqual(coords['x'], [5, 15])
+
     def test_coordinates_table(self):
         table = build_tomocoordinates_table('Job/optimisation_set.star', root=self.root)
         self.assertEqual([a['id'] for a in table['editActions']],

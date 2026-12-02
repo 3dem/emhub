@@ -147,21 +147,41 @@ def _particle_score(row):
     return None
 
 
+def _particle_shift_pixels(row, tomo_row):
+    """ The refinement shifts of a particle (rlnOriginX/Y/ZAngst, 0 without
+    them) in tomogram pixels. """
+    ps = RelionStar.getTomoPixelSize(tomo_row)
+    shifts = []
+    for axis in 'XYZ':
+        try:
+            shifts.append(float(getattr(row, f'rlnOrigin{axis}Angst', 0) or 0) / ps)
+        except (TypeError, ValueError):
+            shifts.append(0.0)
+    return shifts
+
+
 def _particle_pixel_coords(row, tomo_row):
+    """ The position of a particle in pixels of its reconstructed tomogram,
+    with its refinement shifts, as the jobs take it (emwrap's
+    coordinates_compare.tomo_positions):
+
+        position (A) = rlnCenteredCoordinate(X/Y/Z)Angst - rlnOrigin(X/Y/Z)Angst
+
+    so the viewers show a refined particle where the jobs place it (e.g.
+    in or outside of a mask, or its distance to another one). """
     if hasattr(row, 'rlnCenteredCoordinateXAngst'):
-        return (
+        coords = [
             RelionStar.centeredAngstToPixel(
                 float(row.rlnCenteredCoordinateXAngst), tomo_row, 'rlnTomoSizeX'),
             RelionStar.centeredAngstToPixel(
                 float(row.rlnCenteredCoordinateYAngst), tomo_row, 'rlnTomoSizeY'),
             RelionStar.centeredAngstToPixel(
                 float(row.rlnCenteredCoordinateZAngst), tomo_row, 'rlnTomoSizeZ'),
-        )
-    return (
-        float(row.rlnCoordinateX),
-        float(row.rlnCoordinateY),
-        float(row.rlnCoordinateZ),
-    )
+        ]
+    else:
+        coords = [float(row.rlnCoordinateX), float(row.rlnCoordinateY),
+                  float(row.rlnCoordinateZ)]
+    return tuple(c - s for c, s in zip(coords, _particle_shift_pixels(row, tomo_row)))
 
 
 def _load_particles_table(particles_star):
