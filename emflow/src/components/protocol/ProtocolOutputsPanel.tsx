@@ -59,6 +59,18 @@ export default function ProtocolOutputsPanel({
 
 
     const [volumeViewerState, setVolumeViewerState] = useState<VolumeViewerDecision | null>(null);
+    // The viewer of a link of the shown one (a table or a volume, e.g. the
+    // Analyze Results of the job of a map): in its place
+    const showLinkedViewer = (decision: AnalyzeViewerResolveDecision) => {
+        if (!decision.handled) return;
+        if (decision.viewer === "table") {
+            setVolumeViewerState(null);
+            setTableViewerState(decision);
+        } else if (decision.viewer === "volume") {
+            setTableViewerState(null);
+            setVolumeViewerState(decision);
+        }
+    };
 
     const normalizedOutputs = useMemo<NormalizedOutput[]>(() => {
         const arr = Array.isArray(outputsFromApi) ? outputsFromApi : [];
@@ -936,6 +948,7 @@ export default function ProtocolOutputsPanel({
                     decision={volumeViewerState}
                     onClose={() => setVolumeViewerState(null)}
                     protocolLabel={protocolLabel}
+                    onDecision={showLinkedViewer}
                 />
             )}
 

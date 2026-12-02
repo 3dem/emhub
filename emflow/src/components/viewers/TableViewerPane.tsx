@@ -29,6 +29,7 @@ import {
 
 import type {
     TableViewerAction,
+    TableViewerLinkTarget,
     TableViewerCell,
     TableViewerCellContext,
     TableViewerContext,
@@ -43,10 +44,15 @@ import type {
     TableViewerInitialAction,
     TableViewerVariantData,
 } from "@/services/ProjectService";
-import { getTableViewerActionIcon } from "./TableViewerActionIcons";
+import {
+    getTableViewerActionIcon,
+    getTableViewerLinkIcon,
+    TABLE_VIEWER_LINK_BUTTON_SX,
+} from "./TableViewerActionIcons";
 import TableViewerGrid from "./TableViewerGrid";
 import TableViewerGallery, {
     initialGalleryState,
+    TableViewerColorSwatch,
     type GalleryViewState,
 } from "./TableViewerGallery";
 import type { VolumeDensity } from "./volume/volumeMath";
@@ -63,6 +69,10 @@ type TableViewerPaneProps = {
      * inPlace: for values of a pane (TableValuesContext), the pane and the
      * selection stay. */
     onVariant?: (view: TableViewerVariantData, inPlace?: boolean) => void;
+    /** Shows another table in the place of this one (TableViewerData.links
+     * and the actions with a `link`); without it the links are not shown
+     * and those actions show their pane. */
+    onLink?: (view: TableViewerVariantData) => void;
     /** Gallery view settings (TableViewerData.gallery), kept by the host
      * across versions of the table; the pane keeps its own if omitted. */
     galleryState?: GalleryViewState;
@@ -177,6 +187,7 @@ export default function TableViewerPane({
     context,
     table,
     onVariant,
+    onLink,
     galleryState: givenGalleryState,
     onGalleryStateChange,
 }: TableViewerPaneProps) {
@@ -206,6 +217,25 @@ export default function TableViewerPane({
         } catch (error) {
             toast.error(error instanceof Error ? error.message : String(error));
             setVariantLoading(null);
+        }
+    };
+    // Another table in the place of this one (a link of the toolbar or of
+    // an action), resolved by the host
+    const links = onLink ? table.links : undefined;
+    const [linkLoading, setLinkLoading] = useState(false);
+    const openLink = async (target: TableViewerLinkTarget, label: string) => {
+        if (!onLink || linkLoading) return;
+        setLinkLoading(true);
+        try {
+            const decision = await svc.resolveViewerLink(context, target);
+            if (decision?.handled && decision.viewer === "table") {
+                onLink({ context: decision.context, table: decision.table });
+            } else {
+                throw new Error(`The host cannot show ${label}.`);
+            }
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : String(error));
+            setLinkLoading(false);
         }
     };
     // Values chosen in the pane (TableValuesContext): the version of the
@@ -333,13 +363,17 @@ export default function TableViewerPane({
 
         const sign = sortState.direction === "asc" ? 1 : -1;
 
-        return [...rows].sort((a, b) =>
-            compareCellValues(
-                a.cells[sortColumn.id],
-                b.cells[sortColumn.id],
-                sign,
+        // Pinned rows (All, Overall) first, out of the sort
+        return [
+            ...rows.filter((row) => row.pinned),
+            ...rows.filter((row) => !row.pinned).sort((a, b) =>
+                compareCellValues(
+                    a.cells[sortColumn.id],
+                    b.cells[sortColumn.id],
+                    sign,
+                ),
             ),
-        );
+        ];
     }, [searchValue, sortState, table.columns, table.rows]);
 
     const hasRowActions = useMemo(
@@ -472,6 +506,11 @@ export default function TableViewerPane({
         remember = true,
     ) => {
         if (action.disabled) return;
+        // Another table instead of a pane
+        if (action.link && onLink) {
+            void openLink(action.link, action.label);
+            return;
+        }
         if (remember && row) {
             lastActionRef.current = { actionId: action.id, columnId };
         }
@@ -938,6 +977,68 @@ export default function TableViewerPane({
         return undefined;
     };
 
+    // The checkbox of an All row (edit.selectAll) and the rows it sets: the
+    // other rows with a boolean edit in the column, not disabled
+    const isSelectAll = (row: TableViewerRow, columnId: string): boolean =>
+        Boolean(row.cellContexts?.[columnId]?.edit?.selectAll);
+
+    const selectAllTargets = (columnId: string): TableViewerRow[] =>
+        table.rows.filter((row) => {
+            const cellEdit = row.cellContexts?.[columnId]?.edit;
+            return cellEdit?.type === "boolean" && !cellEdit.disabled
+                && !cellEdit.selectAll;
+        });
+
+    // Sets the column of these rows as draft edits (a value equal to the
+    // original one removes the edit); All rows are skipped (derived)
+    const setRowsSelection = (
+        rows: TableViewerRow[],
+        columnId: string,
+        valueOf: (current: boolean) => boolean,
+    ) => {
+        setDraftEdits((prev) => {
+            const next = { ...prev };
+
+            for (const row of rows) {
+                const cellEdit = row.cellContexts?.[columnId]?.edit;
+
+                if (
+                    cellEdit?.type !== "boolean" ||
+                    cellEdit.disabled ||
+                    cellEdit.selectAll
+                ) {
+                    continue;
+                }
+
+                const editKey = buildEditKey(row, columnId);
+                const originalValue = getOriginalBooleanValue(
+                    row,
+                    columnId,
+                );
+                const currentValue =
+                    next[editKey] !== undefined
+                        ? Boolean(next[editKey].value)
+                        : originalValue;
+                const nextValue = valueOf(currentValue);
+
+                if (nextValue === originalValue) {
+                    delete next[editKey];
+                    continue;
+                }
+
+                next[editKey] = {
+                    rowId: row.id,
+                    columnId,
+                    field: cellEdit.field,
+                    value: nextValue,
+                    rowData: row.data,
+                };
+            }
+
+            return next;
+        });
+    };
+
     const getEditableBooleanValue = (
         row: TableViewerRow,
         columnId: string,
@@ -955,6 +1056,14 @@ export default function TableViewerPane({
             cascadeValue !== undefined
         ) {
             return cascadeValue;
+        }
+
+        // An All row: checked when all the others are
+        if (!parentRow && isSelectAll(row, columnId)) {
+            const others = selectAllTargets(columnId);
+            return others.length > 0 && others.every(
+                (other) => getEditableBooleanValue(other, columnId),
+            );
         }
 
         const editKey = buildEditKey(
@@ -1061,6 +1170,16 @@ export default function TableViewerPane({
         const nextValue =
             !currentValue;
 
+        // An All row checks or unchecks all the others
+        if (!parentRow && cellEdit.selectAll) {
+            setRowsSelection(
+                selectAllTargets(columnId),
+                columnId,
+                () => nextValue,
+            );
+            return;
+        }
+
         setDraftEdits((prev) => {
             const next = {
                 ...prev,
@@ -1121,49 +1240,14 @@ export default function TableViewerPane({
                     ? filteredRows.slice(Math.max(clickedIndex, 0))
                     : filteredRows;
 
-        setDraftEdits((prev) => {
-            const next = { ...prev };
-
-            for (const row of targetRows) {
-                const cellEdit = row.cellContexts?.[columnId]?.edit;
-
-                if (
-                    cellEdit?.type !== "boolean" ||
-                    cellEdit.disabled
-                ) {
-                    continue;
-                }
-
-                const editKey = buildEditKey(row, columnId);
-                const originalValue = getOriginalBooleanValue(
-                    row,
-                    columnId,
-                );
-                const currentValue =
-                    next[editKey] !== undefined
-                        ? Boolean(next[editKey].value)
-                        : originalValue;
-                const nextValue =
-                    action === "invert"
-                        ? !currentValue
-                        : action === "select";
-
-                if (nextValue === originalValue) {
-                    delete next[editKey];
-                    continue;
-                }
-
-                next[editKey] = {
-                    rowId: row.id,
-                    columnId,
-                    field: cellEdit.field,
-                    value: nextValue,
-                    rowData: row.data,
-                };
-            }
-
-            return next;
-        });
+        setRowsSelection(
+            targetRows,
+            columnId,
+            (current) =>
+                action === "invert"
+                    ? !current
+                    : action === "select",
+        );
     };
 
     // Actions naming a known icon are drawn as icon buttons, the others as text
@@ -1677,6 +1761,27 @@ export default function TableViewerPane({
                             ? `${totalRows} items`
                             : `${table.rows.length} / ${totalRows} loaded`}
                     </Typography>
+
+                    {links?.map((link) => {
+                        const LinkIcon = getTableViewerLinkIcon(link.icon);
+                        return (
+                            <Tooltip key={link.id} title={link.title ?? `Show ${link.label}`}>
+                                <span>
+                                    <Button
+                                        variant="contained"
+                                        disableElevation
+                                        disabled={linkLoading}
+                                        startIcon={<LinkIcon size={15} />}
+                                        onClick={() => void openLink(link.target, link.label)}
+                                        sx={{ ...TABLE_VIEWER_LINK_BUTTON_SX, height: 34, fontSize: "0.78rem" }}
+                                    >
+                                        {link.label}
+                                    </Button>
+                                </span>
+                            </Tooltip>
+                        );
+                    })}
+                    {linkLoading && <CircularProgress size={16} />}
 
                     {variants && variants.options.length > 1 && (
                         <TextField
@@ -2229,7 +2334,15 @@ export default function TableViewerPane({
                                                                     "hidden",
                                                             }}
                                                         >
-                                                            {renderCell(
+                                                            {row.color && column.id === table.colorColumn ? (
+                                                                // The color of the row's item (of its 3D volume)
+                                                                <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, minWidth: 0 }}>
+                                                                    <TableViewerColorSwatch color={row.color} />
+                                                                    <Box sx={{ minWidth: 0 }}>
+                                                                        {renderCell(row, column.id, column.actions)}
+                                                                    </Box>
+                                                                </Box>
+                                                            ) : renderCell(
                                                                 row,
                                                                 column.id,
                                                                 column.actions,

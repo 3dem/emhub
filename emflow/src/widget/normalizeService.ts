@@ -211,6 +211,7 @@ export function normalizeServiceAPI(srv: any): ProjectService {
   }));
   ensureFn("resolveTableViewerChildren", async () => ({ columns: [], rows: [] }));
   ensureFn("loadTableViewerVariant", async () => null);
+  ensureFn("resolveViewerLink", async () => null);
 
   if (rawListProjectTags) {
     normalized.listProjectTags = async (projectId: any) => {
