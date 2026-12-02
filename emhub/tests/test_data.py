@@ -167,4 +167,7 @@ class TestDataLog(unittest.TestCase):
         dl = DataLog(dbPath)
         logs = dl.get_logs()
         self.assertEqual(2, len(logs))
+        # Only the last ones, still in id order
+        self.assertEqual(['deleting_file'], [l.name for l in dl.get_logs(limit=1)])
+        self.assertEqual([l.id for l in logs], [l.id for l in dl.get_logs(limit=5)])
         dl.close()

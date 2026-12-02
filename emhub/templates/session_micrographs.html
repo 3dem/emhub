@@ -69,7 +69,10 @@
 
         for (var i = 1; i < micrographs.length + 1; i++){
             mic_indexes.push(i);
-            var mic_card = new MicrographCard('mic_card' + i);
+            var mic_card = new MicrographCard('mic_card' + i, {
+                session_id: {{ session_id|tojson }},
+                run_id: {{ ctfs_run_id|tojson }}
+            });
             cards.push(mic_card);
             //mic_card.loadMicData(i);
         }

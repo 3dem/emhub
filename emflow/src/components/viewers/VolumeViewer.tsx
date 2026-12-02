@@ -17,7 +17,8 @@
 //     `density`. A Relion map (`iterations`) can be played through the
 //     iterations of its job, with their resolution and FSC
 //     (volume/IterationsBar.tsx); the Slices of a map have an iteration select.
-// Slice images (Slices, 3D planes) can be denoised (volume/DenoisePanel.tsx).
+// Slice images (Slices, 3D planes) can be denoised (volume/DenoiseFields.tsx),
+// an option of the Display (eye) panel (volume/DisplayPanel.tsx).
 // Each tab fits the room it has (the container, the window below it or the
 // whole window when expanded): the rest of the tab is measured.
 // An optional `mask` (a sphere or another map) is drawn over the 3D volume
@@ -51,9 +52,8 @@ import {
 } from "react";
 import {
   ChartLine,
-  Contrast,
   Crosshair,
-  EyeOff,
+  Eye,
   Layers,
   Maximize,
   Minimize,
@@ -62,7 +62,6 @@ import {
   Rainbow,
   RefreshCw,
   Ruler as RulerIcon,
-  Sparkles,
   Undo2,
   ZoomIn,
 } from "lucide-react";
@@ -80,7 +79,8 @@ import { VolumeScene3D, type ParticleDraw, type SceneState } from "./volume/Volu
 import ParticlesPanel, { type ParticleOptions } from "./volume/ParticlesPanel";
 import CoordinateSetsBar from "./volume/CoordinateSetsBar";
 import { TableValuesContext } from "./TableValuesContext";
-import DenoisePanel from "./volume/DenoisePanel";
+import { DenoiseFields } from "./volume/DenoiseFields";
+import DisplayPanel, { BACKGROUND_COLORS, type SceneBackground } from "./volume/DisplayPanel";
 import { DETAILS } from "./volume/DensityPanel";
 import IterationsBar from "./volume/IterationsBar";
 import MaskPanel, { type MaskOptions } from "./volume/MaskPanel";
@@ -249,7 +249,9 @@ export type VolumeViewerConfig = {
   /** Tools (all on by default; particles "auto": only if there are particles,
    * false: neither drawn nor in the toolbar). ruler and zoom exist only in
    * Slices; volume only in 3D planes. crosshair false: no slice lines at all
-   * (and no button to show or hide them, as with lines false). */
+   * (and no button to show or hide them, as with lines false). invert, lines,
+   * denoise, volume, box and background are options of the Display (eye)
+   * panel of each tab: the eye is hidden when a tab has none of them. */
   tools?: {
     select?: boolean;
     ruler?: boolean;
@@ -260,6 +262,11 @@ export type VolumeViewerConfig = {
     invert?: boolean;
     lines?: boolean;
     crosshair?: boolean;
+    /** Denoise of the slice images (Slices of tomograms, 3D planes). */
+    denoise?: boolean;
+    /** Show / hide the box outline and the background color (3D tabs). */
+    box?: boolean;
+    background?: boolean;
   };
   initialTool?: Mode;
   defaults?: VolumeViewerDefaults;
@@ -406,7 +413,6 @@ const ICON_MASK = svg(<>
   <rect x="2" y="2" width="12" height="12" rx="1" />
   <circle cx="8" cy="8" r="4.5" />
 </>);
-const ICON_VOLUME = svg(<><path d="M8 1.5l6 3v7l-6 3-6-3v-7z" strokeDasharray="2 2" /><path d="M2 4.5l6 3 6-3M8 7.5v7" /></>);
 
 /** A toolbar button (`styles.toolbar`); also used by TiltSeriesViewer. */
 export function ToolButton({ title, active, onClick, children, hidden }: {
@@ -564,7 +570,8 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     };
     const toolsCfg = {
       select: true, ruler: true, zoom: true, pan: true, particles: "auto" as boolean | "auto",
-      volume: true, invert: true, lines: true, crosshair: true, ...props.tools,
+      volume: true, invert: true, lines: true, crosshair: true, denoise: true, box: true, background: true,
+      ...props.tools,
       // Only for a host that keeps the drawing
       contour: Boolean(props.onDrawing),
       border: Boolean(props.onDrawing),
@@ -1120,9 +1127,12 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     // Denoise: Gaussian low-pass of the sections (Slices and 3D planes)
     const [filterOn, setFilterOn] = useState(false);
     const [filterSigma, setFilterSigma] = useState(FILTER_SIGMA);
-    const [denoiseOpen, setDenoiseOpen] = useState(false);
-    const denoiseRef = useRef<HTMLDivElement>(null);
     const shownSigma = filterOn ? filterSigma : 0;
+    // Display panel (eye button): box outline and background of the 3D tabs
+    const [background, setBackground] = useState<SceneBackground>("black");
+    const [showBox, setShowBox] = useState(true);
+    const [displayOpen, setDisplayOpen] = useState(false);
+    const displayRef = useRef<HTMLDivElement>(null);
 
     /* ---------- undo, invert, lines ---------- */
     const pushHistory = useCallback((e: HistoryEntry) => history.current.push(e), []);
@@ -1336,8 +1346,8 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
 
     /* ---------- expand to the browser window ---------- */
     useEffect(() => {
-      if (!full && !panelOpen && !maskOpen && !denoiseOpen && !resOpen && !overlaysOpen) return undefined;
-      // Captured: Esc closes the particles, mask, denoise or resolution panel, then collapses the
+      if (!full && !panelOpen && !maskOpen && !resOpen && !overlaysOpen && !displayOpen) return undefined;
+      // Captured: Esc closes the particles, mask, display or resolution panel, then collapses the
       // viewer, and does not reach a dialog around it
       const onKey = (e: KeyboardEvent) => {
         if (e.key !== "Escape") return;
@@ -1346,13 +1356,13 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         if (panelOpen) setPanelOpen(false);
         else if (maskOpen) setMaskOpen(false);
         else if (overlaysOpen) setOverlaysOpen(false);
-        else if (denoiseOpen) setDenoiseOpen(false);
+        else if (displayOpen) setDisplayOpen(false);
         else if (resOpen) setResOpen(false);
         else setFull(false);
       };
       document.addEventListener("keydown", onKey, true);
       return () => document.removeEventListener("keydown", onKey, true);
-    }, [full, panelOpen, maskOpen, denoiseOpen, resOpen, overlaysOpen]);
+    }, [full, panelOpen, maskOpen, resOpen, overlaysOpen, displayOpen]);
 
     /* ---------- particles panel ---------- */
     // A click outside the panel (and its button) closes it
@@ -1391,18 +1401,18 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       document.addEventListener("mousedown", onDown);
       return () => document.removeEventListener("mousedown", onDown);
     }, [overlaysOpen]);
-    // ... and for the denoise panel
+    // ... and for the display panel
     useEffect(() => {
-      if (!denoiseOpen) return undefined;
+      if (!displayOpen) return undefined;
       const onDown = (e: MouseEvent) => {
         const t = e.target as Node;
-        if (denoiseRef.current?.contains(t)) return;
-        if ((t as Element).closest?.("[data-denoise-button]")) return;
-        setDenoiseOpen(false);
+        if (displayRef.current?.contains(t)) return;
+        if ((t as Element).closest?.("[data-display-button]")) return;
+        setDisplayOpen(false);
       };
       document.addEventListener("mousedown", onDown);
       return () => document.removeEventListener("mousedown", onDown);
-    }, [denoiseOpen]);
+    }, [displayOpen]);
     // The same for the resolution panel
     useEffect(() => {
       if (!resOpen) return undefined;
@@ -1488,24 +1498,52 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         )}
       </span>
     );
-    // The denoise options, in the toolbar of the visible tab
-    const denoiseButton = (forTab: VolumeViewerTab) => (
-      <span className={styles.panelAnchor} data-denoise-button>
-        <ToolButton title="Denoise: Gaussian low-pass filter of the sections"
-                    active={denoiseOpen || filterOn} onClick={() => setDenoiseOpen((v) => !v)}>
-          <Sparkles size={16} />
-        </ToolButton>
-        {denoiseOpen && tab === forTab && (
-          <div ref={denoiseRef}>
-            <DenoisePanel on={filterOn} sigma={filterSigma}
-                          onChange={(o) => {
-                            if (o.on !== undefined) setFilterOn(o.on);
-                            if (o.sigma !== undefined) setFilterSigma(o.sigma);
-                          }} />
-          </div>
-        )}
-      </span>
+    // The denoise options (Slices of tomograms, 3D planes), in the Display panel
+    const denoiseFields = toolsCfg.denoise && (
+      <DenoiseFields on={filterOn} sigma={filterSigma}
+                     onChange={(o) => {
+                       if (o.on !== undefined) setFilterOn(o.on);
+                       if (o.sigma !== undefined) setFilterSigma(o.sigma);
+                     }} />
     );
+    // The display options of a tab (eye button): contrast, the slice lines
+    // (lines) or the box outline and background (scene: the three.js tabs),
+    // then the tab's own sections; no button when the config leaves none
+    const displayButton = (forTab: VolumeViewerTab, opts: {
+      title: string; note?: string; lines?: boolean; scene?: boolean; sections?: ReactNode[];
+    }) => {
+      const showInvert = Boolean(toolsCfg.invert);
+      const showLinesOpt = Boolean(opts.lines && toolsCfg.lines);
+      const showBoxOpt = Boolean(opts.scene && toolsCfg.box);
+      const showBgOpt = Boolean(opts.scene && toolsCfg.background);
+      const sections = (opts.sections ?? []).filter(Boolean);
+      if (!showInvert && !showLinesOpt && !showBoxOpt && !showBgOpt && !sections.length) return null;
+      return (
+        <span className={styles.panelAnchor} data-display-button>
+          <ToolButton title={opts.title} active={displayOpen}
+                      onClick={() => setDisplayOpen((v) => !v)}>
+            <Eye size={16} />
+          </ToolButton>
+          {displayOpen && tab === forTab && (
+            <div ref={displayRef}>
+              <DisplayPanel inverted={showInvert ? inverted : undefined}
+                            showLines={showLinesOpt ? !hideLines : undefined}
+                            showBox={showBoxOpt ? showBox : undefined}
+                            background={showBgOpt ? background : undefined}
+                            note={showInvert ? opts.note : undefined}
+                            onChange={(o) => {
+                              if (o.inverted !== undefined && o.inverted !== inverted) toggleInvert(false);
+                              if (o.showLines !== undefined && o.showLines === hideLines) toggleLines();
+                              if (o.showBox !== undefined) setShowBox(o.showBox);
+                              if (o.background !== undefined) setBackground(o.background);
+                            }}>
+                {sections.map((sec, i) => <div key={i} className={styles.panelSection}>{sec}</div>)}
+              </DisplayPanel>
+            </div>
+          )}
+        </span>
+      );
+    };
     // The mask options, in the toolbar of the visible tab
     const maskButton = (forTab: VolumeViewerTab) => maskCfg && (
       <span className={styles.panelAnchor} data-mask-button>
@@ -1596,18 +1634,12 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         {modeButton("ruler", "Ruler: click two points to measure", <RulerIcon size={16} />)}
         {modeButton("zoom", "Zoom: drag a rectangle over the region to enlarge", <ZoomIn size={16} />)}
         {modeButton("pan", "Move the zoomed section: drag it with the mouse", <Move size={16} />)}
-        {toolsCfg.invert && (
-          <ToolButton title="Invert the contrast" active={inverted} onClick={() => toggleInvert(false)}>
-            <Contrast size={16} />
-          </ToolButton>
-        )}
-        {toolsCfg.lines && (
-          <ToolButton title="Hide the slice lines (crosshair)" active={hideLines} onClick={toggleLines}>
-            <EyeOff size={16} />
-          </ToolButton>
-        )}
-        {/* Denoise: only for slice images (tomograms), not for maps */}
-        {volume.axes && denoiseButton("slices")}
+        {displayButton("slices", {
+          title: "Display: contrast, slice lines, denoise",
+          lines: true,
+          // Denoise: only for slice images (tomograms), not for maps
+          sections: [volume.axes && denoiseFields],
+        })}
         {gridSlices && iters && sliceIter !== null && (
           <label className={styles.iterSelect} title="Iteration of the map shown in the Slices">
             <select value={sliceIter} onChange={(e) => setSliceIter(Number(e.target.value))}>
@@ -1632,18 +1664,20 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       <div className={styles.toolbar}>
         {modeButton("select", "Select a point: moves the sliders there", <Crosshair size={16} />)}
         <span className={styles.sep} />
-        {toolsCfg.volume && (
-          <ToolButton title="Show the volume around the planes (its densest voxels)" active={volOn} onClick={() => setVolOn((v) => !v)}>
-            {ICON_VOLUME}
-          </ToolButton>
-        )}
-        {toolsCfg.invert && (
-          <ToolButton title="Invert the contrast" active={inverted} onClick={() => toggleInvert(false)}>
-            <Contrast size={16} />
-          </ToolButton>
-        )}
+        {displayButton("view3d", {
+          title: "Display: contrast, box outline, background, volume, denoise",
+          scene: true,
+          sections: [
+            toolsCfg.volume && (
+              <label className={styles.panelRow} title="Show the volume around the planes (its densest voxels)">
+                <input type="checkbox" checked={volOn} onChange={(e) => setVolOn(e.target.checked)} />
+                Show the volume (densest voxels)
+              </label>
+            ),
+            denoiseFields,
+          ],
+        })}
         {modeButton("pan", "Move the volume: drag it in any direction (or right-drag / shift+drag)", <Move size={16} />)}
-        {denoiseButton("view3d")}
         {particlesButton(true)}
         {maskButton("view3d")}
         <ToolButton title="Reset the 3D view" onClick={() => sceneRef.current?.reset()}>
@@ -1716,6 +1750,10 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     useEffect(() => {
       sceneRef.current?.setDensity(volGrid.density);
     }, [volGrid.density, built3d, sceneError]);
+    useEffect(() => {
+      sceneRef.current?.setBackground(BACKGROUND_COLORS[background]);
+      sceneRef.current?.setShowBox(showBox);
+    }, [background, showBox, built3d, sceneError, dim, keys, particles, vs, getImage, loadImage, hasVolDensity]);
     useEffect(() => {
       sceneRef.current?.resize(size3d[0], size3d[1]);
     }, [size3d]);
@@ -1914,12 +1952,11 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
                   <Move size={16} />
                 </ToolButton>
               )}
-              {toolsCfg.invert && (
-                <ToolButton active={inverted} onClick={() => toggleInvert(false)}
-                            title="Invert the contrast: enclose the dark density (the threshold moves to the other tail)">
-                  <Contrast size={16} />
-                </ToolButton>
-              )}
+              {displayButton("volume3d", {
+                title: "Display: contrast, box outline, background",
+                scene: true,
+                note: "Inverted: the dark density is enclosed (the threshold moves to the other tail).",
+              })}
               {maskButton("volume3d")}
               {overlaysButton}
               {iters && iterIdx !== null && (
@@ -1957,6 +1994,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
                                 width={sizeIso[0]} height={sizeIso[1]} pan={isoPan} defaults={defaults.iso}
                                 panelHeight={sizeIso[2]} panelWidth={sizeIso[3]}
                                 onPanelHeight={onIsoPanelHeight}
+                                background={BACKGROUND_COLORS[background]} showBox={showBox}
                                 inverted={inverted} onInvert={(v) => { if (v !== inverted) toggleInvert(false); }}
                                 mask={isoMask} maskStyle={maskStyle} colorBy={isoColorBy}
                                 overlays={isoOverlays} showDensity={showMain}

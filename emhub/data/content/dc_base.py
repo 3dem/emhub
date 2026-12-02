@@ -57,6 +57,9 @@ BOOKING_TYPES_COLORS = {
     'special': 'rgba(98,50,45,1.0)'
 }
 
+# Base64 thumbnails of resource images, keyed by (path, mtime)
+_RESOURCE_THUMBNAILS = {}
+
 
 class DataContent:
     """ This class acts as an intermediary between the DataManager and
@@ -116,6 +119,11 @@ class DataContent:
             if 'id' not in p:
                 return
             p['value'] = values.get(p['id'], p.get('default', ''))
+            # Checkbox widgets (e.g. param_checkboxes.html) store each
+            # option as a separate boolean value under the option id
+            for o in p.get('options', []):
+                if 'id' in o:
+                    o['value'] = bool(values.get(o['id'], o.get('default', False)))
 
         if 'params' in definition:
             for p in definition['params']:
@@ -304,6 +312,17 @@ class DataContent:
 
         return bd
 
+    def _request_cached(self, key, func):
+        """ Return func() cached for the current request (in flask.g), or
+        just func() when there is no request context (e.g. scripts). """
+        try:
+            cache = flask.g.setdefault('_emhub_request_cache', {})
+        except RuntimeError:
+            return func()
+        if key not in cache:
+            cache[key] = func()
+        return cache[key]
+
     def booking_from_entry(self, entry, scopes):
         """ Create a booking instance from an existing entry of type
         'microscope_access'
@@ -319,8 +338,11 @@ class DataContent:
                 r = scopes[rid]
                 days = data.get('days', '1')
                 # When using 'default', we read the config in the entry form
+                # (once per request, this is called for many entries)
                 if days == 'default':
-                    formDef = dm.get_form_definition('access_microscopes')
+                    formDef = self._request_cached(
+                        'form:access_microscopes',
+                        lambda: dm.get_form_definition('access_microscopes'))
                     reqResources = formDef['config']['request_resources']
                     days = reqResources.get(r.name, {'days': '1'})['days']
 
@@ -505,11 +527,12 @@ class DataContent:
             # current quarter
             now = dt.datetime.now()
             qi = (now.month - 1) // 3
+            # Dates are formatted as YYYY/MM/DD
             start, end = [
                 ('01/01', '03/31'),
-                ('01/04', '06/30'),
-                ('01/07', '09/30'),
-                ('01/10', '12/31')
+                ('04/01', '06/30'),
+                ('07/01', '09/30'),
+                ('10/01', '12/31')
             ][qi]
             d = {'start': '%d/%s' % (now.year, start),
                  'end': '%d/%s' % (now.year, end)
@@ -553,8 +576,12 @@ class DataContent:
 
             fn = dm.get_resource_image_path(r)
             if os.path.exists(fn):
-                thumb = Thumbnail(output_format='base64', max_size=(128, 128))
-                return 'data:image/%s;base64, ' + thumb.from_path(fn)
+                # Thumbnails are rebuilt only when the image file changes
+                key = (fn, os.path.getmtime(fn))
+                if key not in _RESOURCE_THUMBNAILS:
+                    thumb = Thumbnail(output_format='base64', max_size=(128, 128))
+                    _RESOURCE_THUMBNAILS[key] = thumb.from_path(fn)
+                return 'data:image/%s;base64, ' + _RESOURCE_THUMBNAILS[key]
             else:
                 return flask.url_for('images.static', filename=r.image)
 
@@ -590,7 +617,6 @@ class DataContent:
         pid = int(kwargs.get('pid', 0))
         scope = kwargs.get('scope', 'lab')
         stats = bool(int(kwargs.get('stats', 0)))
-        print(">>>>> get_user_projects: stats = ", stats, flush=True)
 
         project_perms = dm.get_config("permissions")['projects']
         project_config = dm.get_config("projects")
@@ -643,7 +669,18 @@ class DataContent:
                 if apps and not apps[0].allows_access(user):
                     continue
             p.sessions = []
+            p.samples = []
             projects[p.id] = p
+
+        # Sample entries of the listed projects (one query for all of them),
+        # only if the 'sample' entry type is enabled in config:projects
+        show_samples = 'sample' in project_config.get('entries', {})
+        if show_samples:
+            for e in dm.get_entries(condition="type='sample'"):
+                if e.project_id in projects:
+                    projects[e.project_id].samples.append(self.sample_info(e))
+            for p in projects.values():
+                p.samples.sort(key=lambda si: si['id'])
 
 
         display_table = project_config.get('display_table', {})
@@ -652,22 +689,34 @@ class DataContent:
                                           ['days', 'sessions', 'images', 'data'])
 
         if stats:
-            # Find sessions for each project (based on project_id or booking's project)
-            for s in dm.get_sessions():
-                if p := s.project:
-                    if p.id in projects:
-                        projects[p.id].sessions.append(s)
+            # Load bookings, sessions and resources once and group them here,
+            # instead of lazy-loading p.bookings / b.session / s.project
+            # per item (that was thousands of queries for all projects)
+            resources = {r.id: r for r in dm.get_resources()}
+            bookings_by_project = defaultdict(list)
+            for b in dm.get_bookings():
+                if b.project_id in projects:
+                    bookings_by_project[b.project_id].append(b)
+
+            sessions = dm.get_sessions()
+            session_projects = dm.get_session_project_ids(sessions)
+            sessions_by_booking = defaultdict(list)
+            for s in sessions:
+                if s.booking_id:
+                    sessions_by_booking[s.booking_id].append(s)
+                if (s_pid := session_projects[s.id]) in projects:
+                    projects[s_pid].sessions.append(s)
 
             # Update Sessions stats
-            for i, p in enumerate(projects.values()):
+            for p in projects.values():
                 days = sessions = images = size = 0
-                for b in p.bookings:
+                for b in bookings_by_project[p.id]:
                     # Only count days for microscopes
-
-                    if resource_days_tag not in b.resource.tags:
+                    r = resources.get(b.resource_id)
+                    if r is None or resource_days_tag not in r.tags:
                         continue
                     days += b.units(hours=24)
-                    for s in b.session:
+                    for s in sessions_by_booking[b.id]:
                         sessions += 1
                         images += s.images
                         size += s.size
@@ -691,8 +740,20 @@ class DataContent:
                 'possible_scopes': view_options,
                 'scope': scope,
                 'resource_days_tag': resource_days_tag,
-                'extra_columns': extra_columns
+                'extra_columns': extra_columns,
+                'show_samples': show_samples
                 }
+
+    @staticmethod
+    def sample_info(entry):
+        """ Name and status of a 'sample' entry, to display it as a pill. """
+        data = (entry.extra or {}).get('data', {})
+        return {
+            'id': entry.id,
+            'project_id': entry.project_id,
+            'name': data.get('name') or entry.title or f'Sample {entry.id}',
+            'status': data.get('status', '')
+        }
 
     def get_session_data(self, session, **kwargs):
         result = kwargs.get('result', 'micrographs')
@@ -706,25 +767,39 @@ class DataContent:
         tsRange = {}
         beamshifts = []
         tsList = []
+        micIds = []  # Ids used to load each micrograph (load_micrograph_data)
 
-        sdata = self.app.dm.get_processing_project(session_id=session.id)['project']
+        # The OTF project might not be ready yet, e.g. its folder is being
+        # created again after a clean restart of the OTF
+        try:
+            sdata = self.app.dm.get_processing_project(session_id=session.id)['project']
+            otfMessage = '' if sdata else 'The OTF project is not created yet.'
+        except Exception as e:
+            sdata = None
+            otfMessage = f'The OTF project is not ready yet ({e}).'
+        # Error from the session worker (e.g. creating the OTF project)
+        otfConf = (session.extra or {}).get('otf') or {}
+        if otfConf.get('status') == 'failed' and otfConf.get('error'):
+            otfMessage = f"OTF failed: {otfConf['error']}"
 
         def _microns(v):
             return round(v * 0.0001, 3)
 
         def _ts(fn):
-            return os.path.getmtime(sdata.join(fn))
+            # The micrograph .mrc might be removed, keeping its thumbnail
+            return Thumbnail.MicrographCache(sdata.path).mtime(fn)
 
         data = {
             'session': session.json(),
             'classes2d': []
         }
 
-        if not sdata:
-            data['stats'] = {'movies': {'count': 0}}
-            raise Exception('OTF project not found.')
-
-        data['stats'] = sdata.get_stats()
+        if sdata:
+            data['stats'] = sdata.get_stats()
+        else:
+            data['stats'] = {'movies': {'count': 0}, 'ctfs': {'count': 0},
+                             'classes2d': 0, 'coordinates': {'count': 0}}
+            data['otf_message'] = otfMessage
 
         if result == 'micrographs':
             firstMic = lastMic = None
@@ -732,10 +807,11 @@ class DataContent:
             rbins = Bins([3, 4, 6])
             epuData = None
 
-            if data['stats']['ctfs']['count'] > 0:
+            if sdata and data['stats']['ctfs']['count'] > 0:
                 for i, mic in enumerate(sdata.get_micrographs()):
                     micFn = mic['micrograph']
                     micName = mic.get('micName', micFn)
+                    micIds.append(mic.get('micId') or i + 1)
                     gridsquares.append(mic.get('gs', None))
                     if not defocus:
                         firstMic = micFn
@@ -751,8 +827,9 @@ class DataContent:
                     if 'ts' in mic:
                         tsList.append(mic['ts'] * 1000)  # Timestamp in milliseconds
 
-                if firstMic and lastMic:
-                    tsFirst, tsLast = _ts(firstMic), _ts(lastMic)
+                tsFirst = _ts(firstMic) if firstMic else None
+                tsLast = _ts(lastMic) if lastMic else None
+                if tsFirst is not None and tsLast is not None:
                     step = (tsLast - tsFirst) / len(defocus)
                 else:
                     tsFirst = dt.datetime.timestamp(dt.datetime.now())
@@ -775,15 +852,18 @@ class DataContent:
                 'resolution': resolution,
                 'tsRange': tsRange,
                 'timestamps': tsList,
+                'micIds': micIds,
                 'beamshifts': beamshifts,
                 'defocus_bins': dbins.toList(),
                 'resolution_bins': rbins.toList(),
                 'gridsquares': gridsquares,
                 'gs_info': True,  # epuData is not None,
-                'ctfs_run_id': sdata.get_ctfs_runid()
+                'ctfs_run_id': sdata.get_ctfs_runid() if sdata else ''
             })
 
         elif result == 'classes2d':
+            if not sdata:
+                raise Exception(otfMessage)
             runId = int(kwargs.get('run_id', -1))
 
             if selection := kwargs.get('selection', None):  # Save selection file, not load classes 2d
@@ -1632,7 +1712,12 @@ def register_content(dc):
         scopes = {r.id: r for r in dm.get_resources()}
 
         # Retrieve open requests for each scope from entries and bookings
-        for p in dm.get_projects():
+        # (bookings and entries of all active projects loaded at once,
+        # users kept loaded for p.user)
+        users = dm.get_users()
+        active_projects = dm.preload_projects_items(
+            [p for p in dm.get_projects() if p.is_active])
+        for p in active_projects:
             if p.is_active:
                 last_bookings = {}
                 # Find last bookings for each scope

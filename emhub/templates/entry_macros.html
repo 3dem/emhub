@@ -238,6 +238,25 @@
 {%- endmacro %}
 
 
+{# Badge class for the status of a 'sample' entry #}
+{% macro sample_status_class(status) -%}
+    {{ {'In preparation': 'badge-warning', 'Ready': 'badge-success'}.get(status, 'badge-secondary') }}
+{%- endmacro %}
+
+{# Status pill of a sample entry, it opens the entry form #}
+{% macro sample_status(entry_id, project_id, status) -%}
+    <a href="javascript:showEntryForm({{ entry_id }}, {{ project_id }})"
+       class="badge {{ sample_status_class(status) }} ml-1" title="Open Sample Description">{{ status }}</a>
+{%- endmacro %}
+
+{# Sample pill (name, colored by status), it opens the entry form #}
+{% macro sample(s) -%}
+    <a href="javascript:showEntryForm({{ s.id }}, {{ s.project_id }})"
+       class="badge {{ sample_status_class(s.status) }} mr-1 mt-1"
+       title="{{ s.status or 'No status' }}: open Sample Description">{{ s.name }}</a>
+{%- endmacro %}
+
+
 {% macro resource(r) -%}
     <span class='badge' style='background: {{ r.color }}; color: #fff;'>{{r.name}}</span>
 {%- endmacro %}
@@ -259,20 +278,24 @@
 
 
 {% macro bins_table(label, bins) -%}
-    <div class="col-12 p-0 m-0 pt-1 pb-1" style="background-color: 	#F5F5F5; border: solid 0.5px #BEBEBE; border-radius: 5px">
-    <div class="row col-12 p-0 m-0">
-        <div class="col-6 font-bold">{{ label }}</div>
-        <div class="col-3 font-bold text-right">#</div>
-        <div class="col-3 font-bold text-right">%</div>
-    </div>
-    {% for label, b, p in bins %}
-        <div class="row col-12 p-0 m-0">
-            <div class="col-5">{{ label }}</div>
-            <div class="col-4 text-right">{{ b }}</div>
-            <div class="col-3 text-right">{{ p }}</div>
-        </div>
-    {% endfor %}
-    </div>
+    <table class="table table-sm mb-0" style="font-size: 12px; background-color: #F5F5F5; border: solid 0.5px #BEBEBE; border-radius: 5px; border-collapse: separate">
+        <thead>
+            <tr>
+                <th class="text-nowrap border-top-0 pl-2">{{ label }}</th>
+                <th class="text-right border-top-0">#</th>
+                <th class="text-right border-top-0 pr-2">%</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for label, b, p in bins %}
+            <tr>
+                <td class="text-nowrap pl-2 pt-0 pb-0 border-top-0">{{ label }}</td>
+                <td class="text-right pt-0 pb-0 border-top-0">{{ b }}</td>
+                <td class="text-right pr-2 pt-0 pb-0 border-top-0">{{ p }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
 {%- endmacro  %}
 
 

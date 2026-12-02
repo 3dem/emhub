@@ -31,7 +31,7 @@ import sys
 from glob import glob
 
 
-__version__ = '2.0.0-rc261113'
+__version__ = '2.0.0-rc261202'
 
 
 def create_app(test_config=None):

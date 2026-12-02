@@ -1,7 +1,7 @@
-// src/components/viewers/volume/DenoisePanel.tsx
+// src/components/viewers/volume/DenoiseFields.tsx
 //
-// The denoise options of VolumeViewer, in a panel opened by the Denoise
-// button of the Slices and 3D planes toolbars: on/off and the sigma of the
+// The denoise options of VolumeViewer, in the Display (eye) panel of the
+// Slices (tomograms) and 3D planes: on/off and the sigma of the
 // Gaussian low-pass (voxels). Zoomed sections are filtered by the host on
 // their full-resolution voxels, the rest (slice images, 3D planes) here.
 import styles from "../VolumeViewer.module.css";
@@ -16,9 +16,10 @@ type Props = DenoiseOptions & {
   onChange: (patch: Partial<DenoiseOptions>) => void;
 };
 
-export default function DenoisePanel({ on, sigma, onChange }: Props) {
+/** The denoise checkbox and sigma. */
+export function DenoiseFields({ on, sigma, onChange }: Props) {
   return (
-    <div className={styles.panel} role="dialog" aria-label="Denoise">
+    <>
       <label className={styles.panelRow}>
         <input type="checkbox" checked={on} onChange={(e) => onChange({ on: e.target.checked })} />
         Denoise (Gaussian low-pass)
@@ -30,7 +31,6 @@ export default function DenoisePanel({ on, sigma, onChange }: Props) {
                  onChange={(e) => onChange({ sigma: Number(e.target.value) })} />
         </div>
       </fieldset>
-      <div className={styles.panelNote}>Slices and 3D planes. The contrast is kept.</div>
-    </div>
+    </>
   );
 }

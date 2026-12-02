@@ -89,6 +89,11 @@ def register_content(dc):
         config = dm.get_config('projects')
         project_perms = dm.get_config('permissions')['projects']
 
+        # Keep resources and projects loaded (one query each), so lookups
+        # by id below and in the template (s.project, b.resource) are free
+        resources = dm.get_resources()
+        projects = dm.get_projects()
+
         def ekey(e):
             if isinstance(e, dm.Booking):  # e.type == 'booking':
                 return e.start, e.start
@@ -113,27 +118,77 @@ def register_content(dc):
 
         entries = [_update(e) for e in project.entries]
 
+        # Entries locked by their form config (e.g. a Sample Description
+        # with status 'Ready'), only managers can modify or delete them
+        locks = {t: dm.get_entry_lock(t) for t in {e.type for e in entries}}
+        locked_entries = {e.id for e in entries
+                          if locks[e.type] and dm.is_entry_locked(e, locks[e.type])}
+
         # Find all sessions related to this project and their bookings
         bookings = set()
 
         def _new_booking(b):
             return b.type == 'booking' and b.id not in bookings
 
-        for s in dm.get_sessions():
-            if s.project == project:
-                b = s.booking
-                if _new_booking(b):
-                    entries.append(b)
-                    bookings.add(b.id)
+        # Compare project ids instead of loading s.project per session
+        project_bookings = list(project.bookings)
+        project_bookings_by_id = {b.id: b for b in project_bookings}
+        sessions = dm.get_sessions()
+        session_projects = dm.get_session_project_ids(sessions)
 
-        entries.extend([b for b in project.bookings if _new_booking(b)])
+        project_sessions = [s for s in sessions
+                            if session_projects[s.id] == project.id]
+
+        for s in project_sessions:
+            # Booking may be from another project if the session
+            # project_id was set explicitly
+            b = project_bookings_by_id.get(s.booking_id) or s.booking
+            if b is not None and _new_booking(b):
+                entries.append(b)
+                bookings.add(b.id)
+
+        entries.extend([b for b in project_bookings if _new_booking(b)])
         entries.sort(key=ekey, reverse=True)
+
+        # Fill b.session of the listed bookings from the sessions already
+        # loaded (instead of a query per booking in the template)
+        dm.preload_bookings_sessions(
+            [e for e in entries if isinstance(e, dm.Booking)], sessions)
 
         return {
             'project': project,
             'entries': entries,
             'config': config,
-            'user_can_edit_entry': project_perms.get('user_can_edit_entry', False)
+            'user_can_edit_entry': project_perms.get('user_can_edit_entry', False),
+            'locked_entries': locked_entries,
+            'summary': _project_summary(project_sessions, entries)
+        }
+
+    def _project_summary(sessions, entries):
+        """ Summary of the project: sample entries and, per instrument,
+        the number of sessions, images and data size. """
+        instruments = {}
+        total = {'sessions': 0, 'images': 0, 'size': 0}
+
+        for s in sessions:
+            r = s.resource
+            name = r.name if r else 'Unknown'
+            if name not in instruments:
+                instruments[name] = {
+                    'resource': r, 'sessions': 0, 'images': 0, 'size': 0}
+            values = {'sessions': 1, 'images': s.images or 0,
+                      'size': s.total_size or 0}
+            for row in (instruments[name], total):
+                for k, v in values.items():
+                    row[k] += v
+
+        samples = [dc.sample_info(e) for e in entries
+                   if getattr(e, 'type', None) == 'sample']
+
+        return {
+            'instruments': [instruments[k] for k in sorted(instruments)],
+            'total': total,
+            'samples': samples
         }
 
     @dc.content
@@ -170,6 +225,12 @@ def register_content(dc):
 
         project = entry.project
 
+        # Locked entries (e.g. Sample Description 'Ready') are read-only
+        # for non-managers
+        if (entry.id and not dc.app.user.is_manager
+                and dm.is_entry_locked(entry)):
+            read_only = True
+
         entry_config = dm.get_entry_config(entry.type)
         form_id = "entry_form:%s" % entry.type
         form = dm.get_form_by(name=form_id)
@@ -177,6 +238,7 @@ def register_content(dc):
         form_config = {
             'show_title': True,
             'show_desc': True,
+            'show_date': True,
         }
         entry_label = entry_config['label']
 
@@ -190,7 +252,7 @@ def register_content(dc):
                 form_data = {**form_data, **preload}
             dc.set_form_values(form, form_data)
             if 'config' in form.definition:
-                form_config = form.definition['config']
+                form_config = {**form_config, **form.definition['config']}
             dc.load_form_content(form, data)
             if project.status == dc.INVENTORY_STATUS:
                 data['inventory_items'] = dc.get_inventory_items_with_operations(

@@ -1078,8 +1078,10 @@ def create_data_models(dm):
         @property
         def project(self):
             """ Get the project based on project_id or the booking's project. """
-            return (dm.get_project_by(id=self.project_id) or
-                    (self.booking.project if self.booking else None))
+            pid = self.project_id
+            # 0 or empty means no project (skip the query, it finds nothing)
+            p = dm.get_project_by(id=pid) if pid not in (None, 0, '0', '') else None
+            return p or (self.booking.project if self.booking else None)
 
         @property
         def raw(self):

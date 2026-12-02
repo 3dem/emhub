@@ -413,6 +413,9 @@ def register_content(dc):
         bookings, range_dict = dc.get_booking_in_range(kwargs,
                                                        asJson=False,
                                                        filter=_filter)
+        # Load the sessions of all bookings at once, used by the
+        # 'data' and 'images' metrics (b.total_size / b.total_images)
+        dm.preload_bookings_sessions(bookings)
         entries_usage = {}
         entries_operators = {}
         entries_down = {}
@@ -498,7 +501,8 @@ def register_content(dc):
                 entry_color = types_colors[entry_key]
                 _register(b, b.type)
             else:
-                if b.project:
+                # project_id=0 means no project, avoid a query for it
+                if b.project_id and b.project:
                     pi = b.project.user.get_pi()
                     entry_project = b.project.id
                 else:
@@ -708,6 +712,8 @@ def register_content(dc):
         data = report_microscopes_usage(**kwargs)
         dm = dc.app.dm  # shortcut
         sessions = dm.get_sessions()
+        # Set s.booking for all sessions at once (instead of a query each)
+        dm.preload_bookings_sessions(dm.get_bookings(), sessions)
         selected_resources = data['selected_resources']
         start_date = data['start_date']
         end_date = data['end_date']
@@ -755,8 +761,10 @@ def register_content(dc):
 
         active_pi = defaultdict(lambda: [])
         for userEmail in active_emails:
-            user = all_users[userEmail]
-            pi = user.get_pi()
+            if (user := all_users.get(userEmail)) is None:
+                continue
+            # Users without PI (e.g. staff) are grouped as their own PI
+            pi = user.get_pi() or user
             active_pi[pi.email].append(user)
 
         users_monthly = defaultdict(lambda: 0)
@@ -798,8 +806,8 @@ def register_content(dc):
              'users_yearly': users_yearly,
              'sessions_images': sessions_images,
              'sessions_size': sessions_size,
-             'avg_images': sum(sessions_images) // n,
-             'avg_size': sum(sessions_size) // n,
+             'avg_images': sum(sessions_images) // n if n else 0,
+             'avg_size': sum(sessions_size) // n if n else 0,
              'active_users': active_users,
              'biggest': '%d images (%s)' % (biggest[0], Pretty.size(biggest[1]))
         })
@@ -819,12 +827,13 @@ def register_content(dc):
             dkey = p.creation_date.strftime('%Y-%m-01')
             projects_monthly[dkey][0] += 1
 
-        for s in dc.app.dm.get_sessions():
-            b = s.booking
-            p = s.project
-            if p:
+        # Use project ids, instead of loading s.project for each session
+        sessions = data['sessions']
+        session_projects = dc.app.dm.get_session_project_ids(sessions)
+        for s in sessions:
+            if pid := session_projects[s.id]:
                 dkey = s.start.strftime('%Y-%m-01')
-                projects_monthly[dkey][1].add(p.id)
+                projects_monthly[dkey][1].add(pid)
 
         data.update({
             'projects_monthly': [(k, v[0], len(v[1]))

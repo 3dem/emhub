@@ -385,14 +385,6 @@ def build_row_metadata_pane_content(root, row_cells, output_path, label):
     return {'kind': 'text', 'title': f'Metadata — {label}', 'text': '\n'.join(lines)}
 
 
-def _mrc_2d(path):
-    """2D data of an MRC image (first slice of stacks, e.g. ctffind outputs)."""
-    import mrcfile
-    with mrcfile.open(path, permissive=True) as mrc:
-        data = mrc.data
-        return data[0] if data.ndim == 3 else data
-
-
 def _coordinates(root, row_cells):
     """Picked coordinates (x, y) of the micrograph, from its coordinates STAR."""
     path = _resolve_data_path(root, row_cells.get('rlnMicrographCoordinates'))
@@ -449,31 +441,51 @@ def _coordinates_switch(n):
     return style, switch
 
 
-def _micrograph_html(mic, coords, values, psd_path=None, max_size=768):
-    """HTML with the micrograph thumbnail and the coordinates (x, y in
-    micrograph pixels) over it, with a switch to show them as dots, circles
-    or not at all, and on the side the PSD (optional) and a table with the
-    given (label, value) pairs. """
+def _micrograph_thumbnails(root):
     from emtools.image import Thumbnail
+    return Thumbnail.MicrographCache(resolve_project_root(root))
 
-    micArray = _mrc_2d(mic)
-    ys, xs = micArray.shape
-    micThumb = Thumbnail.Micrograph(max_size=(max_size, max_size))
-    micData = micThumb.from_array(micArray)
-    w, h = round(xs / micThumb.scale), round(ys / micThumb.scale)
+
+def _require_micrograph(root, row_cells):
+    """Full path of the row micrograph, that must exist or have a cached
+    thumbnail (the .mrc of old projects may be removed, see emt-image
+    --thumbnails --remove-mrc). """
+    rel = row_cells.get('micrographPath') or row_cells.get('rlnMicrographName')
+    path = _resolve_data_path(root, rel)
+    if path and (os.path.exists(path) or _micrograph_thumbnails(root).load(path)):
+        return path
+    raise Exception(f'Micrograph not found: {rel}')
+
+
+def _micrograph_html(root, mic, coords, values, psd_path=None):
+    """HTML with the micrograph thumbnail (cached in the project, see
+    emtools Thumbnail.MicrographCache) and the coordinates (x, y in micrograph
+    pixels) over it, with a switch to show them as dots, circles or not at
+    all, and on the side the PSD (optional) and a table with the given
+    (label, value) pairs. """
+    from emtools.image import Thumbnail
+    import base64
+
+    micJpeg, info = _micrograph_thumbnails(root).get(mic)
+    micData = base64.b64encode(micJpeg).decode('utf-8')
+    scale = info['scale']
+    xs, ys = info['shape']
+    w, h = round(xs / scale), round(ys / scale)
 
     # Coordinates scaled to the micrograph display, drawn as dots and as
     # circles (sizes in thumbnail pixels as in the dashboard), the switch
     # shows only one of them
-    scaled = [(x / micThumb.scale, y / micThumb.scale) for x, y in coords]
+    scaled = [(x / scale, y / scale) for x, y in coords]
     dots = ''.join(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2"/>' for x, y in scaled)
     circles = ''.join(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="10"/>' for x, y in scaled)
     style, switch = _coordinates_switch(len(coords))
 
     psd = ''
-    if psd_path and os.path.exists(psd_path):
-        psdData = Thumbnail.Psd(max_size=(256, 256)).from_array(_mrc_2d(psd_path))
-        psd = (f'<img src="data:image/png;base64,{psdData}" alt="PSD" '
+    # Cached CTF image thumbnail (256 px JPEG), also when the .mrc was removed
+    if psd_path and (psdThumb := Thumbnail.CtfCache(resolve_project_root(root))
+                     .get(psd_path, required=False)):
+        psdData = base64.b64encode(psdThumb[0]).decode('utf-8')
+        psd = (f'<img src="data:image/jpeg;base64,{psdData}" alt="PSD" '
                f'style="width:256px;max-width:100%;display:block;margin-bottom:8px"/>')
 
     values = list(values) + [('Size', f'{xs} x {ys} px')]
@@ -487,7 +499,7 @@ def _micrograph_html(mic, coords, values, psd_path=None, max_size=768):
         '<div style="display:flex;flex-wrap:wrap;gap:16px;'
         'align-items:flex-start;margin-top:8px">'
         f'<svg viewBox="0 0 {w} {h}" style="max-width:{w}px;width:100%;height:auto;flex:1 1 400px">'
-        f'<image href="data:image/png;base64,{micData}" width="{w}" height="{h}"/>'
+        f'<image href="data:image/jpeg;base64,{micData}" width="{w}" height="{h}"/>'
         f'<g class="emh-pts-dot" fill="{COORDINATES_COLOR}" stroke="none">{dots}</g>'
         f'<g class="emh-pts-circle" fill="none" stroke="{COORDINATES_COLOR}" '
         f'stroke-width="1.5">{circles}</g>'
@@ -501,7 +513,7 @@ def _micrograph_html(mic, coords, values, psd_path=None, max_size=768):
 def build_micrograph_pane_content(root, row_cells, output_path=None):
     """HTML with the micrograph (and picked coordinates), the PSD and the CTF
     values, similar to the micrograph card in the session dashboard. """
-    mic = _require_row_path(root, row_cells, 'micrograph', 'rlnMicrographName', 'Micrograph')
+    mic = _require_micrograph(root, row_cells)
     coords = _coordinates(root, row_cells)
     psd_path = _resolve_data_path(root, row_cells.get('rlnCtfImage', '').replace(':mrc', ''))
 
@@ -518,7 +530,7 @@ def build_micrograph_pane_content(root, row_cells, output_path=None):
         ('FOM', _value('rlnCtfFigureOfMerit', 1, 3)),
     ]
     return {'kind': 'html', 'title': os.path.basename(mic),
-            'html': _micrograph_html(mic, coords, values, psd_path)}
+            'html': _micrograph_html(root, mic, coords, values, psd_path)}
 
 
 def _ctf_profile_path(root, row_cells):
@@ -752,13 +764,13 @@ def _micrograph_particles(root, output_path, mic_path):
 
 def build_particles_coordinates_pane_content(root, row_cells, output_path):
     """HTML with the particles coordinates (x, y) over the micrograph. """
-    mic = _require_row_path(root, row_cells, 'micrograph', 'rlnMicrographName', 'Micrograph')
+    mic = _require_micrograph(root, row_cells)
     particles = _micrograph_particles(root, output_path, row_cells['micrographPath'])
     coords = [(float(p['rlnCoordinateX']), float(p['rlnCoordinateY']))
               for p in particles if 'rlnCoordinateX' in p]
     values = [('Stack', row_cells.get('stack') or '-')]
     return {'kind': 'html', 'title': f'Particles — {os.path.basename(mic)}',
-            'html': _micrograph_html(mic, coords, values)}
+            'html': _micrograph_html(root, mic, coords, values)}
 
 
 def build_particles_grid_pane_content(root, row_cells, output_path, grid=PARTICLES_GRID):

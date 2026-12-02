@@ -34,6 +34,7 @@ import re
 from collections import defaultdict
 
 import sqlalchemy
+from sqlalchemy.orm.attributes import set_committed_value
 from emtools.utils import Pretty
 
 from emhub.utils import datetime_from_isoformat, datetime_to_isoformat
@@ -243,8 +244,8 @@ class DataManager(DbManager):
         self._db_log.log(log_user_id, log_type, log_name,
                          *args, **kwargs)
 
-    def get_logs(self):
-        return self._db_log.get_logs()
+    def get_logs(self, limit=None):
+        return self._db_log.get_logs(limit=limit)
 
     # ------------------------- USERS ----------------------------------
     def get_user_extra_roles(self):
@@ -1161,6 +1162,91 @@ class DataManager(DbManager):
         """ This should return a single Resource or None. """
         return self.__item_by(self.Project, **kwargs)
 
+    def get_session_project_ids(self, sessions):
+        """ Return a dict {session_id: project_id} for the given sessions,
+        with the same rule as Session.project, but using only ids (two
+        light queries) instead of loading a Project/Booking per session:
+        project_id from session's extra if that project exists, otherwise
+        the project_id of the session's booking (or None).
+        """
+        project_ids = {pid for (pid,) in
+                       self._db_session.query(self.Project.id)}
+        booking_projects = dict(
+            self._db_session.query(self.Booking.id, self.Booking.project_id))
+
+        def _project_id(s):
+            try:
+                pid = int(s.project_id)  # stored as text in extra
+            except (TypeError, ValueError):
+                pid = None
+            if pid in project_ids:
+                return pid
+            # Bookings store project_id=0 when there is no project
+            return booking_projects.get(s.booking_id) or None
+
+        return {s.id: _project_id(s) for s in sessions}
+
+    def preload_bookings_sessions(self, bookings, sessions=None):
+        """ Fill booking.session (and session.booking) for the given bookings
+        with a single query, instead of one lazy-load query per booking
+        (e.g. when using Booking.total_size or total_images in a loop).
+
+        Args:
+            bookings: list of Booking objects to fill.
+            sessions: optional list with all sessions already loaded,
+                if None, the sessions of these bookings will be queried.
+        """
+        bookings = list(bookings)
+        if sessions is None:
+            ids = [b.id for b in bookings]
+            sessions = (self._db_session.query(self.Session)
+                        .filter(self.Session.booking_id.in_(ids)).all()
+                        if ids else [])
+
+        by_booking = defaultdict(list)
+        for s in sessions:
+            if s.booking_id is not None:
+                by_booking[s.booking_id].append(s)
+
+        for b in bookings:
+            b_sessions = by_booking.get(b.id, [])
+            set_committed_value(b, 'session', b_sessions)
+            for s in b_sessions:
+                set_committed_value(s, 'booking', b)
+
+        return bookings
+
+    def preload_projects_items(self, projects, bookings=True, entries=True):
+        """ Fill project.bookings and/or project.entries for the given projects
+        with one query each, instead of one lazy-load query per project
+        (e.g. when looping over all active projects in the dashboard).
+        Items are in the same (id) order as the lazy-loaded collections.
+        """
+        projects = list(projects)
+        ids = [p.id for p in projects]
+        if not ids:
+            return projects
+
+        def _fill(ModelClass, attr):
+            by_project = defaultdict(list)
+            query = (self._db_session.query(ModelClass)
+                     .filter(ModelClass.project_id.in_(ids))
+                     .order_by(ModelClass.id))
+            for item in query:
+                by_project[item.project_id].append(item)
+            for p in projects:
+                items = by_project.get(p.id, [])
+                set_committed_value(p, attr, items)
+                for item in items:
+                    set_committed_value(item, 'project', p)
+
+        if bookings:
+            _fill(self.Booking, 'bookings')
+        if entries:
+            _fill(self.Entry, 'entries')
+
+        return projects
+
     # ---------------------------- ENTRIES ---------------------------------
     def set_rconfig(self, configName, configData):
         """ Update configuration entry in Redis. """
@@ -1353,6 +1439,36 @@ class DataManager(DbManager):
         _add_from_dict(data)
         return files
 
+    def get_entry_lock(self, entry_type):
+        """ Return the 'lock' rule from the config of the entry form, e.g.
+        {"param": "status", "value": "Ready"}, or None if there is none.
+        """
+        form = self.get_form_by(name=f'entry_form:{entry_type}')
+        config = form.definition.get('config', {}) if form else {}
+        return config.get('lock', None)
+
+    def is_entry_locked(self, entry, lock=None):
+        """ An entry is locked when its form data matches the 'lock' rule
+        of the form config. Locked entries can only be modified or deleted
+        by managers.
+        """
+        lock = lock or self.get_entry_lock(entry.type)
+        if not lock:
+            return False
+        data = (entry.extra or {}).get('data', None) or {}
+        return data.get(lock['param'], None) == lock['value']
+
+    def check_entry_lock(self, entry_id, action='modified'):
+        """ Raise an exception if the entry is locked and the current
+        user is not a manager. """
+        entry = self.get_entry_by(id=entry_id)
+        user = self._user
+        if (entry is not None and user is not None and not user.is_manager
+                and self.is_entry_locked(entry)):
+            lock = self.get_entry_lock(entry.type)
+            raise Exception(f"This entry is '{lock['value']}' and can not be "
+                            f"{action} anymore, only managers can do it")
+
     def update_entry_extra(self, **attrs):
         """ Update only certain elements from the extra property. """
         entry = self.get_entry_by(id=attrs['id'])
@@ -1534,6 +1650,16 @@ class DataManager(DbManager):
         return [s.json() for s in result] if asJson else result
 
     def __item_by(self, ModelClass, **kwargs):
+        # Lookups only by id use the session identity map, so there is no
+        # SQL query if the object is already loaded (e.g. Session.project
+        # in loops over all sessions)
+        if len(kwargs) == 1 and 'id' in kwargs:
+            item_id = kwargs['id']
+            if isinstance(item_id, str) and item_id.strip().isdigit():
+                item_id = int(item_id)
+            if isinstance(item_id, int) and not isinstance(item_id, bool):
+                return self._db_session.get(ModelClass, item_id)
+
         query = self._db_session.query(ModelClass)
         return query.filter_by(**kwargs).one_or_none()
 

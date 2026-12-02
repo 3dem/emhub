@@ -170,6 +170,8 @@ const VOLUME_FRAGMENT = [
 ].join("\n");
 
 export class VolumeScene3D {
+  /** Outline of the volume box. */
+  private outline: THREE.LineSegments;
   readonly canvas: HTMLCanvasElement;
   private readonly o: SceneOptions;
   private readonly renderer: THREE.WebGLRenderer;
@@ -264,6 +266,7 @@ export class VolumeScene3D {
     );
     box.position.set(X / 2, -Y / 2, Z / 2);
     this.scene.add(box);
+    this.outline = box;
 
     const P = options.particles;
     if (P) {
@@ -299,6 +302,18 @@ export class VolumeScene3D {
   /** True when a picking template can be drawn. */
   get hasTemplate() {
     return this.tmpl !== null;
+  }
+
+  /** Show or hide the outline of the volume box. */
+  setShowBox(show: boolean) {
+    this.outline.visible = show;
+    this.render();
+  }
+
+  /** Clear color of the scene (the background). */
+  setBackground(color: number) {
+    this.renderer.setClearColor(color);
+    this.render();
   }
 
   setState(state: SceneState) {

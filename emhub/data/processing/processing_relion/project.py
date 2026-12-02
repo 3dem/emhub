@@ -253,9 +253,10 @@ class RelionSessionData(SessionData):
         for row in self.movDataTable:
             yield row.TimeStamp
 
-    def row_to_mic(self, row):
+    def row_to_mic(self, row, micId=None):
         movRow = self.movDataDict[row.rlnImageId]
         return {
+            'micId': micId,
             'micrograph': row.rlnMicrographName,
             'ctfImage': row.rlnCtfImage,
             'ctfDefocus': row.rlnDefocusU,
@@ -267,10 +268,23 @@ class RelionSessionData(SessionData):
         }
 
     def get_micrographs(self):
-        """ Return an iterator over the micrographs' CTF information. """
-        d = self.micDataDict
-        for k in sorted(d.keys()):
-            yield self.row_to_mic(d[k])
+        """ Return an iterator over the micrographs' CTF information, in
+        acquisition order (the movie file TimeStamp from the import).
+        The rlnImageId is not the acquisition order: the import assigns it in
+        the order the files are found, and files transferred late get higher
+        ids than newer ones. Each mic has 'micId', its 1-based position in
+        micDataTable, the index used by load_micrograph_data.
+        """
+        movDict = self.movDataDict
+
+        def _key(item):
+            row = item[1]
+            movRow = movDict.get(row.rlnImageId)
+            return getattr(movRow, 'TimeStamp', 0) or 0, row.rlnImageId
+
+        rows = enumerate(self.micDataTable or [], start=1)
+        for micId, row in sorted(rows, key=_key):
+            yield self.row_to_mic(row, micId=micId)
 
     def get_ctfs_runid(self):
         """ Return the run_id for the ctfs used for the general session overview. """
@@ -1057,9 +1071,9 @@ class RelionSessionData(SessionData):
 
     def load_micrograph_data(self, micId, micsStar):
         row = self.micDataTable[micId - 1]
-        micThumb = Thumbnail.Micrograph()
-        micFn = self.join(row.rlnMicrographName)
-        micThumbBase64 = micThumb.from_mrc(micFn)
+        # Thumbnail cached in <project>/.emhub/thumbnails (JPEG), it is also
+        # used when the micrograph .mrc was removed
+        thumbData, thumbInfo = Thumbnail.MicrographCache(self.path).get(row.rlnMicrographName)
         pixelSize = self.micOpticsTable[0].rlnMicrographPixelSize
 
         # FIXME The following assumes a 1-1 mov-mic and the same order
@@ -1068,16 +1082,18 @@ class RelionSessionData(SessionData):
         loc = {'gs': self.movDataDict[row.rlnImageId].GridSquare, 'fh': None}
 
         micData = {
-            'micThumbData': micThumbBase64,
+            'micThumbData': base64.b64encode(thumbData).decode('utf-8'),
             'coordinates': [],  # Check for picking
-            'micThumbPixelSize': pixelSize * micThumb.scale,
+            'micThumbPixelSize': pixelSize * thumbInfo['scale'],
             'pixelSize': pixelSize,
             'gridSquare': loc['gs'],
             'foilHole': loc['fh']
         }
 
         if hasattr(row, 'rlnCtfImage'):
-            psdThumb = Thumbnail.Psd()
+            # Thumbnail cached in <project>/.emhub/thumbnails (JPEG), it is also
+            # used when the CTF image .mrc was removed
+            psdThumb = Thumbnail.CtfCache(self.path).get(row.rlnCtfImage, required=False)
             psdFn = self.join(row.rlnCtfImage).replace(":mrc", "")
             ctfProfile = psdFn.replace('.ctf', '_avrot.txt')
 
@@ -1089,7 +1105,8 @@ class RelionSessionData(SessionData):
                 ctfPlot = []
 
             micData.update({
-                'psdData': psdThumb.from_mrc(psdFn),
+                'psdData': base64.b64encode(psdThumb[0]).decode('utf-8') if psdThumb else '',
+                'psdFormat': 'jpeg',
                 'ctfDefocusU': round(row.rlnDefocusU / 10000., 2),
                 'ctfDefocusV': round(row.rlnDefocusV / 10000., 2),
                 'ctfDefocusAngle': round(row.rlnDefocusAngle, 2),

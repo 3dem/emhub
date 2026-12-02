@@ -15,27 +15,148 @@
     <input type="hidden" value="{{ project.id }}", id="project-id">
     {{ macros.hidden_hour_id() }}
 
+    <style>
+        /* The timeline fits the window (resizeProjectTimeline below), so the
+           page min-height (style.css) must not add a scroll on this page */
+        .dashboard-wrapper:has(#project-timeline-scroll) { min-height: 0 !important; }
+
+        #project-timeline-scroll { overflow-y: auto; overflow-x: hidden; padding: 1.25rem 1.5rem; }
+        #project-timeline-scroll .cd-timeline { margin: 0; overflow: visible; }
+        #project-timeline-scroll .cd-timeline__container { width: 100%; max-width: none; padding: 0; }
+        #project-timeline-scroll .cd-timeline__block { margin: 1.25em 0; }
+        #project-timeline-scroll .cd-timeline__block:first-child { margin-top: 0; }
+        #project-timeline-scroll .cd-timeline__block:last-child { margin-bottom: 0; }
+
+        /* Compact cards */
+        #project-timeline-scroll .cd-timeline__content { padding: .9em 1.1em; }
+        #project-timeline-scroll .cd-timeline__content h3 { font-size: 1.1rem; margin-bottom: .25rem; }
+        #project-timeline-scroll .cd-timeline__content h4 { font-size: .95rem; margin-bottom: .35rem; }
+        #project-timeline-scroll .cd-timeline__content hr { margin: .25rem 0 .6rem 0; }
+        #project-timeline-scroll .tl-label { min-width: 6.5em; padding-right: .5rem; }
+
+        /* Wide panel: alternating left/right cards of style.css, in a
+           limited width aligned to the left of the panel (the left cards
+           start at its left border), the cards next to the center line */
+        #project-timeline-scroll:not(.tl-single) .cd-timeline__container { max-width: 980px; margin: 0; }
+        #project-timeline-scroll:not(.tl-single) .cd-timeline__content { width: calc(50% - 45px); }
+        #project-timeline-scroll:not(.tl-single) .cd-timeline__block:nth-child(odd) .cd-timeline__content {
+            float: left; margin: 0; }
+        #project-timeline-scroll:not(.tl-single) .cd-timeline__block:nth-child(even) .cd-timeline__content {
+            float: right; margin: 0; }
+        #project-timeline-scroll:not(.tl-single) .cd-timeline__date { width: auto; white-space: nowrap; top: 14px; font-size: 1rem; padding: 0; }
+        #project-timeline-scroll:not(.tl-single) .cd-timeline__block:nth-child(odd) .cd-timeline__date {
+            left: calc(100% + 90px); right: auto; }
+        #project-timeline-scroll:not(.tl-single) .cd-timeline__block:nth-child(even) .cd-timeline__date {
+            right: calc(100% + 90px); left: auto; }
+
+        /* Narrow panel (.tl-single, set by resizeProjectTimeline):
+           single column with the line on the left, instead of the
+           alternating left/right cards of style.css */
+        #project-timeline-scroll.tl-single .cd-timeline__container::before { left: 28px; margin-left: 0; }
+        #project-timeline-scroll.tl-single .cd-timeline__img { width: 60px; height: 60px; left: 0; margin-left: 0; }
+        #project-timeline-scroll.tl-single .cd-timeline__content,
+        #project-timeline-scroll.tl-single .cd-timeline__block:nth-child(even) .cd-timeline__content {
+            float: none; width: auto; max-width: 560px; margin-left: 80px; margin-right: 0; }
+        #project-timeline-scroll.tl-single .cd-timeline__content::before,
+        #project-timeline-scroll.tl-single .cd-timeline__block:nth-child(even) .cd-timeline__content::before {
+            top: 22px; left: auto; right: 100%; border-color: transparent; border-right-color: white; }
+        #project-timeline-scroll.tl-single .cd-timeline__date,
+        #project-timeline-scroll.tl-single .cd-timeline__block:nth-child(even) .cd-timeline__date {
+            position: static; width: auto; float: left; text-align: left; font-size: inherit; padding: .4em 0 0 0; }
+        .project-summary-table td, .project-summary-table th { padding: .4rem .5rem; white-space: nowrap; }
+    </style>
+
     <div class="row">
-        <div class="col-12">
+        <!-- Summary -->
+        <div class="col-xl-4 col-lg-5 col-md-12 col-sm-12 col-12">
+            <div class="row col-12">
+                <h3>Summary</h3>
+            </div>
+            <div class="card">
+                <div class="card-body">
+                    <div class="row mb-2">
+                        <div class="col-5 text-right" style="color: gray">Created:</div>
+                        <div class="col-7 pl-0">{{ project.creation_date|pretty_datetime }}</div>
+                        <div class="col-5 text-right" style="color: gray">Owner:</div>
+                        <div class="col-7 pl-0">{{ project.user.name }}</div>
+                        {% if summary.samples %}
+                            <div class="col-5 text-right" style="color: gray">Sample:</div>
+                            <div class="col-7 pl-0">
+                                {% for s in summary.samples %}
+                                    <div>
+                                        <a href="javascript:showEntryForm({{ s.id }}, {{ project.id }})">{{ s.name }}</a>
+                                        {% if s.status %}{{ macros.sample_status(s.id, project.id, s.status) }}{% endif %}
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        {% elif 'sample' in config['entries'] %}
+                            <div class="col-5 text-right" style="color: gray">Sample:</div>
+                            <div class="col-7 pl-0">
+                                {% if can_edit %}
+                                    <a href="javascript:showEntryForm(null, {{ project.id }}, 'sample')"
+                                       class="text-danger font-weight-bold" title="Add a Sample Description">None</a>
+                                {% else %}
+                                    <span class="text-danger font-weight-bold">None</span>
+                                {% endif %}
+                            </div>
+                        {% endif %}
+                    </div>
+
+                    <table class="table table-sm project-summary-table mb-0">
+                        <thead>
+                            <tr>
+                                <th>Instrument</th>
+                                <th class="text-right">Sessions</th>
+                                <th class="text-right">Images</th>
+                                <th class="text-right">Data</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in summary.instruments %}
+                                <tr>
+                                    <td>{% if row.resource %}{{ macros.resource(row.resource) }}{% else %}Unknown{% endif %}</td>
+                                    <td class="text-right">{{ row.sessions }}</td>
+                                    <td class="text-right">{{ "{:,}".format(row.images) }}</td>
+                                    <td class="text-right">{{ row.size|pretty_size }}</td>
+                                </tr>
+                            {% else %}
+                                <tr><td colspan="4" class="text-center" style="color: gray">No sessions yet</td></tr>
+                            {% endfor %}
+                        </tbody>
+                        {% if summary.instruments %}
+                            {% set t = summary.total %}
+                            <tfoot>
+                                <tr style="font-weight: bold">
+                                    <td>Total</td>
+                                    <td class="text-right">{{ t.sessions }}</td>
+                                    <td class="text-right">{{ "{:,}".format(t.images) }}</td>
+                                    <td class="text-right">{{ t.size|pretty_size }}</td>
+                                </tr>
+                            </tfoot>
+                        {% endif %}
+                    </table>
+                </div>
+            </div>
+
             {% if can_edit %}
-            <a class="btn btn-primary dropdown-toggle" href="#" role="button" id="addEntryBtn" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-                <i class="fas fa-plus-circle"></i> Add Entry </a>
-            <div class="dropdown-menu dropdown-menu-left" aria-labelledby="addEntryBtn">
-                {% for entry in config['entries_menu'] %}
-                    {% if not entry %}
-                        <div class="dropdown-divider"></div>
-                    {% else %}
-                        <a class="dropdown-item" href="javascript:showEntryForm(null, {{ project.id }}, '{{ entry[0] }}')">{{ entry[1] }}</a>
-                    {% endif %}
+            {# One button per entry type of the menu (dividers are skipped) #}
+            <div class="d-flex flex-column align-items-start">
+                {% for entry in config['entries_menu'] if entry %}
+                    {% set entry_config = config['entries'].get(entry[0], {}) %}
+                    <a class="btn btn-primary w-50 mb-2 text-left" href="javascript:showEntryForm(null, {{ project.id }}, '{{ entry[0] }}')">
+                        <i class="{{ entry_config.get('iconClass', 'fas fa-plus-circle') }} mr-2" style="width: 1.2em"></i>{{ entry[1] if entry[1].startswith('Request') else 'Add ' + entry[1] }}</a>
                 {% endfor %}
             </div>
             {% endif %}
         </div>
-    </div>
 
-    <div class="row">
-    <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
+        <!-- Timeline -->
+        <div class="col-xl-8 col-lg-7 col-md-12 col-sm-12 col-12">
+            <div class="row col-12">
+                <h3>Timeline</h3>
+            </div>
 
+    <div id="project-timeline-scroll">
     <section class="cd-timeline js-cd-timeline">
 
 <div class="cd-timeline__container">
@@ -62,7 +183,6 @@
                     </div>
 
                     <hr class="mt-0"/>
-                    <br/>
 
                     {% set booking = entry %}
                     {% set r = booking.resource %}
@@ -70,9 +190,10 @@
                     <div class="row col-12  justify-content-start">
 
                             <div class="row col-12">
-                                <h4 class="col-3 text-right" style="color: gray">Instrument:</h4><div class="col-9 text-left pl-0"> {{ macros.resource(r) }}</div>
-                                <h4 class="col-3 text-right" style="color: gray">Sessions: </h4>
-                                <div class="col-9 text-left pl-0">
+                                <h4 class="col-auto text-right tl-label" style="color: gray">Instrument:</h4><div class="col text-left pl-0"> {{ macros.resource(r) }}</div>
+                                <div class="w-100"></div>
+                                <h4 class="col-auto text-right tl-label" style="color: gray">Sessions: </h4>
+                                <div class="col text-left pl-0">
                                     {{ macros.project_session_list(project, booking.session) }}
                                 </div>
                             </div>
@@ -82,7 +203,6 @@
                             <h4 style="color: gray">Title: {{ booking.title }}</h4>
                         </div>
                     {% endif %}
-                    <br/>
 
                     <div class="row col-12  justify-content-start pr-0">
                         Owner: <span style="color: black; margin-left: 5px; margin-right: 5px">{{ booking.owner.name }}</span>
@@ -101,13 +221,19 @@
                 {# All other entries #}
                 {% else %}
                     <div class="row col-12 justify-content-start pr-0 mb-0 pb-0" style="background-color: transparent">
-                        <div class="col-8 align-items-center justify-content-start"> <h3>{{ entry_config['label'] }} (id={{ entry.id}}) </h3></div>
+                        {% set entry_locked = entry.id in locked_entries %}
+                        <div class="col-8 align-items-center justify-content-start"> <h3>{{ entry_config['label'] }} (id={{ entry.id}})
+                            {% if entry_locked %}<i class="fas fa-lock ml-2" style="font-size: 0.8em; color: gray" title="Final: only managers can modify or delete it"></i>{% endif %}</h3></div>
                         {# Only manager can edit any entry....and only the last entry (reversed) can be edited by users #}
-                        {% set can_edit_entry = is_manager or user_can_edit_entry or (current_user == entry.creation_user and loop.index == 1) %}
+                        {# Locked entries can only be edited by managers #}
+                        {% set can_edit_entry = is_manager or (not entry_locked and (user_can_edit_entry or (current_user == entry.creation_user and loop.index == 1))) %}
                         {% if can_edit %}
                             {% if can_edit_entry %}
                                 <div class="col-1"><a href="javascript:showEntryForm({{ entry.id }}, {{ project.id }})"><i class="fas fa-edit"></i>   </a></div>
                                 <div class="col-1"><a href="javascript:deleteEntry({{ entry.id }}, '{{ entry.title }}')"><i class="fas fa-trash-alt"></i></a></div>
+                            {% elif entry_locked %}
+                                <div class="col-1"></div>
+                                <div class="col-1"><a href="javascript:showEntryForm({{ entry.id }}, {{ project.id }})"><i class="fas fa-eye"></i>   </a></div>
                             {% endif %}
                             <div class="col-1"><a href="javascript:showEntryForm({{ entry.id }}, {{ project.id }}, null, true)"><i class="fas fa-copy"></i>   </a></div>
                         {% else %}
@@ -120,12 +246,10 @@
                     </div>
 
                     <hr class="mt-0"/>
-                    <br/>
 
                     <div class="row col-12  justify-content-start">
                         <h4 style="color: gray">{{ entry.title }}</h4>
                     </div>
-                    <br/>
 
                     <div class="row col-12  justify-content-start pr-0">
                         Last update: <span style="color: black; margin-left: 5px; margin-right: 5px">{{ entry.last_update_user.name }}</span>, {{ entry.last_update_date|pretty_datetime }}
@@ -166,7 +290,6 @@
                 <h4 style="color: gray">{{ project.title }}</h4>
             </div>
 
-            <br/>
             <div class="row col-12  justify-content-start pr-0">
                 Last update: <span style="color: black; margin-left: 5px; margin-right: 5px">{{ project.last_update_user.name }}</span>, {{ project.last_update_date|pretty_datetime }}
             </div>
@@ -182,10 +305,38 @@
 </div>
 
     </section>
-
     </div>
+
+        </div>
     </div>
 
 </div>
+
+<script>
+    // Minimum panel width for the alternating left/right cards; the
+    // alternating CSS of style.css only applies from 1170px of window width
+    var TIMELINE_TWO_SIDES_WIDTH = 960;
+
+    // The timeline fills the page height, scrolling inside if needed
+    function resizeProjectTimeline() {
+        var el = document.getElementById('project-timeline-scroll');
+        if (!el) {
+            window.removeEventListener('resize', resizeProjectTimeline);
+            return;
+        }
+        el.classList.toggle('tl-single',
+            window.innerWidth < 1170 || el.clientWidth < TIMELINE_TWO_SIDES_WIDTH);
+
+        // Leave room for what is below it (page padding, footer)
+        var rect = el.getBoundingClientRect();
+        var footer = document.querySelector('.dashboard-wrapper > .footer');
+        var below = footer ? footer.getBoundingClientRect().bottom - rect.bottom : 0;
+        var height = window.innerHeight - (rect.top + window.scrollY) - below;
+        el.style.height = Math.max(300, Math.floor(height)) + 'px';
+    }
+    window.removeEventListener('resize', resizeProjectTimeline);
+    window.addEventListener('resize', resizeProjectTimeline);
+    resizeProjectTimeline();
+</script>
 
 

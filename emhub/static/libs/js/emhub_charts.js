@@ -60,12 +60,22 @@ function create_hc_polar(charDivId, data, label, config){
 }
 
 function create_hc_series(container, data, config) {
+    // Points are sorted by x (acquisition time)
     function get_micIndex(x) {
-        for (var i = 0; i < data.length; ++i) {
+        let n = data.length;
+        if (n > 0 && x === data[n - 1][0])
+            return n - 1;
+        for (var i = 0; i < n - 1; ++i) {
             if (x >= data[i][0] && x <= data[i+1][0])
                return x - data[i][0] < data[i+1][0] - x ? i : i + 1;
         }
         return -1;
+    }
+
+    // Id to load the micrograph of a point (if the plot order is not the
+    // micrographs table order, config.micIds maps it)
+    function get_micId(micIndex) {
+        return config.micIds ? config.micIds[micIndex] : micIndex + 1;
     }
 
     var mylabel = config.label;
@@ -85,10 +95,10 @@ function create_hc_series(container, data, config) {
                 formatter: function() {
                     var micIndex = get_micIndex(this.x);
                     var tooltip = '';
-                    if (micIndex > 0) {
+                    if (micIndex >= 0) {
                         let gs = nonEmpty(session_data) ? session_data.gridsquares[micIndex] : '';
                         tooltip = '<span>' + gs + '</span><br/><br/>' +
-                            '<b>Micrograph ' + (micIndex+1) + '</b><br/>' +
+                            '<b>Micrograph ' + get_micId(micIndex) + '</b><br/>' +
                             mylabel + ": " + data[micIndex][1].toFixed(2) + " " + mysuffix + '<br/>';
                     }
                     return tooltip;
@@ -147,8 +157,8 @@ function create_hc_series(container, data, config) {
                 events: {
                     click: function () {
                         var micIndex = get_micIndex(this.x);
-                        if (micIndex > 0)
-                            mic_card.loadMicData(micIndex + 1);
+                        if (micIndex >= 0)
+                            mic_card.loadMicData(get_micId(micIndex));
                     }
                 }
             }
@@ -165,7 +175,8 @@ function create_hc_defocus_series(containerId, data) {
         suffix: 'µm',
         minY: data.min * 0.9,
         maxY: data.max * 1.1, //Math.max(...data),
-        gsLines: data.lines
+        gsLines: data.lines,
+        micIds: data.micIds
     }
     return create_hc_series(containerId, data.points, config);
 }
@@ -178,7 +189,8 @@ function create_hc_resolution_series(containerId, data) {
         suffix: 'Å',
         minY: data.min * 0.9,
         maxY: data.max * 1.1,
-        gsLines: data.lines
+        gsLines: data.lines,
+        micIds: data.micIds
     }
     return create_hc_series(containerId, data.points, config);
 }
@@ -681,7 +693,9 @@ function drawMicrograph(containerId, micrograph, drawValue) {
         draw();
     };
 
-    image.src = 'data:image/png;base64,' + micrograph.thumbnail;
+    // JPEG (cached thumbnails, base64 starts with /9j/) or PNG
+    const imgType = micrograph.thumbnail.startsWith('/9j/') ? 'jpeg' : 'png';
+    image.src = 'data:image/' + imgType + ';base64,' + micrograph.thumbnail;
 
     let ruler = getObjectValue(micrograph, 'ruler', null);
 
@@ -1323,7 +1337,8 @@ class MicrographCard extends Card {
             }
 
             if (data.psdData) {
-                $(self.jid('img_psd')).attr('src', 'data:image/png;base64,' + data.psdData);
+                var psdFormat = data.psdFormat || 'png';
+                $(self.jid('img_psd')).attr('src', 'data:image/' + psdFormat + ';base64,' + data.psdData);
             }
             else
                 $(self.jid('img_psd')).hide();
@@ -1399,8 +1414,12 @@ class GridSquareCard extends Card {
                 $(self.jid('micrographs')).text(data.defocus.length);
                 $(self.jid('particles')).text(data.particles);
                 $(self.jid('image')).attr('src', 'data:image/png;base64,' + data.gridSquare.thumbnail);
-                create_hc_defocus_histogram(self.id('defocus_hist'), data.defocus, 80);
-                create_hc_resolution_histogram(self.id('resolution_hist'), data.resolution, 80);
+                // Histograms are side by side or stacked (when the card is narrow),
+                // keep them short when they take the whole card width
+                let histW = $(self.jid('defocus_hist')).width();
+                let percent = histW > 220 ? 50 : 80;
+                create_hc_defocus_histogram(self.id('defocus_hist'), data.defocus, percent);
+                create_hc_resolution_histogram(self.id('resolution_hist'), data.resolution, percent);
             }
             self.overlay.hide();
         });
@@ -1630,11 +1649,12 @@ function session_getData(attrs) {
                 else if ('defocus' in jsonResponse) {
                     var count = session_data == null ? 0 : session_data.resolution.length;
                     session_data = jsonResponse;
-                    // TODO: Update Defocus plot with new values since last time
                     var new_count = session_data.resolution.length;
                     if (new_count > count) {
                         session_updatePlots();
-                        mic_card.loadMicData(new_count);
+                        // Show the last acquired micrograph
+                        let micIds = session_data.micIds;
+                        mic_card.loadMicData(nonEmpty(micIds) ? micIds[new_count - 1] : new_count);
                     }
 
                     if (session_data.session.status != "finished") {
@@ -1656,18 +1676,15 @@ function session_reload() {
 
 
 function session_resize(){
-
-    ctfPlots = document.getElementById('ctf_plots');
-    imgPlots = document.getElementById('image_plots');
-
-    if (ctfPlots != null && imgPlots != null) {
-        const width  = window.innerWidth || document.documentElement.clientWidth ||
-        document.body.clientWidth;
-        const height = window.innerHeight || document.documentElement.clientHeight ||
-        document.body.clientHeight;
-        ctfPlots.className = width < 2000 ? 'col-8' : 'col-5';
-        imgPlots.className = width < 2000 ? 'col-12' : 'col-5';
-    }
+    /* Columns with data-col-wide/data-col-narrow switch their Bootstrap column
+     * class with the window width. On narrow screens the CTF and polar plots
+     * fill the first row and the GridSquare/Micrograph cards go below. */
+    const width = window.innerWidth || document.documentElement.clientWidth ||
+                  document.body.clientWidth;
+    const attr = width < 2000 ? 'data-col-narrow' : 'data-col-wide';
+    document.querySelectorAll('[data-col-wide]').forEach(function(el) {
+        el.className = el.getAttribute(attr);
+    });
 
     //var canvas = document.getElementById("canvas_micrograph");
     var w = $("#canvas_micrograph").width();
@@ -1703,12 +1720,20 @@ function session_updateCounters(){
 
     // Picked particle coordinates
     session_setCounter('counter_picked', stats.coordinates.count);
-    session_setCounter('diff_picked', Math.round(stats.coordinates.count/nCtfs) + " / mic");
+    // Rate as "N / unit", or empty when it can not be computed (e.g. 0 hours)
+    function rate(n, d, unit, icon) {
+        let r = n / d;
+        if (!isFinite(r))
+            return "";
+        let prefix = icon ? '<i class="fas fa-tachometer-alt"></i> ' : '';
+        return prefix + Math.round(r) + " / " + unit;
+    }
+    session_setCounter('diff_picked', rate(stats.coordinates.count, nCtfs, 'mic'));
 
-    session_setCounter('ctf_diff', nCtfs - nMovies);
-    session_setCounter('ctf_speed', " " + Math.round(nCtfs/stats.ctfs.hours) + " / h");
-    //setCounter('diff_ctf', stats['numOfCtfs'] - stats['numOfMics']);
-    session_setCounter('imported_tag', " " + Math.round(nMovies/stats.movies.hours) + " / h");
+    let ctfDiff = nCtfs - nMovies;
+    session_setCounter('ctf_diff', ctfDiff ? ctfDiff : '');
+    session_setCounter('ctf_speed', rate(nCtfs, stats.ctfs.hours, 'h', true));
+    session_setCounter('imported_tag', rate(nMovies, stats.movies.hours, 'h', true));
 
     let extra = session_data.session.extra;
     let otf = extra.otf;
@@ -1721,82 +1746,84 @@ function session_updatePlots() {
 
     session_updateCounters();
 
-    if (session_plots == null)  // Create new plots
-    {
-        var config = {
-            color: '#852999',
-            label: 'Defocus',
-            suffix: 'µm',
-            maxY: 0.0,
-            startX: session_timespan.first,
-            stepX: session_timespan.step
-        }
-
-        var data = [];
-        session_plots = {};
-        var data_defocus = [];
-        var data_resolution = [];
-        var tsInc = config.startX;
-        var date, gs;
-
-        gsLines = [];
-
-        var lastGs = null;
-
-        for (var i = 0; i < session_data.defocusAngle.length; ++i) {
-
-            var angle = session_data.defocusAngle[i];
-            if (angle < 0)
-                angle = 360 + angle;
-            const a = session_data.astigmatism[i];
-            if (a > config.maxY)
-                config.maxY = a;
-            data.push([angle, a])
-            var ts = i < session_data.timestamps.length ? session_data.timestamps[i] : tsInc;
-
-            date = new Date(ts)
-            gs = session_data.gridsquares[i];
-            if (gs !== lastGs) {
-                lastGs = gs;
-                gsLines.push({color: 'gray', value: date, width: 1});
-            }
-
-            data_defocus.push([ts, session_data.defocus[i]]);
-            data_resolution.push([ts, session_data.resolution[i]])
-            tsInc += config.stepX;
-        }
-        config.maxY = config.maxY + (config.maxY * 0.1)
-        session_plots.defocus = create_hc_defocus_series('defocus_plot', {
-            points: data_defocus,
-            lines: gsLines,
-            min: Math.min(...session_data.defocus),
-            max: Math.max(...session_data.defocus)
-        }, );
-        session_plots.defocusHist = create_hc_defocus_histogram('defocus_hist1', session_data.defocus, 70);
-
-        //session_plots.resolution = create_hc_series('resolution_plot', data_resolution, config);
-        session_plots.resolution = create_hc_resolution_series('resolution_plot', {
-            points: data_resolution,
-            lines: gsLines,
-            min: Math.min(...session_data.resolution),
-            max: Math.max(...session_data.resolution)
+    // Draw the plots again with all the data (new micrographs might be
+    // anywhere in the acquisition order, not only at the end)
+    if (session_plots != null) {
+        Object.values(session_plots).forEach(function(chart) {
+            if (chart && chart.destroy)
+                chart.destroy();
         });
-
-        session_plots.resolutionHist = create_hc_resolution_histogram('resolution_hist1', session_data.resolution, 70);
-
-        config.color = '#55D8C1';
-        config.maxY = 0.2;
-        session_plots.polarAll = create_hc_polar('polar1', data, 'Azimuth (all)', config);
-        session_plots.polar10 = create_hc_polar('polar4', data.slice(Math.round(data.length * 0.9)),
-                        'Azimuth (last 10%)', config);
+        session_plots = null;
     }
-    else {  // update existing plots
-        // session_plots.defocus.series[0].setData(session_data.defocus);
-        // session_plots.defocusHist = create_hc_defocus_histogram('defocus_hist1', session_data.defocus, 70);
-        // session_plots.resolution.series[0].setData(session_data.resolution);
-        // session_plots.resolutionHist = create_hc_resolution_histogram('resolution_hist1', session_data.resolution, 70);
-        //
+
+    var config = {
+        color: '#852999',
+        label: 'Defocus',
+        suffix: 'µm',
+        maxY: 0.0,
+        startX: session_timespan.first,
+        stepX: session_timespan.step
     }
+
+    var data = [];
+    session_plots = {};
+    var data_defocus = [];
+    var data_resolution = [];
+    var tsInc = config.startX;
+    var date, gs;
+
+    gsLines = [];
+
+    var lastGs = null;
+
+    for (var i = 0; i < session_data.defocusAngle.length; ++i) {
+
+        var angle = session_data.defocusAngle[i];
+        if (angle < 0)
+            angle = 360 + angle;
+        const a = session_data.astigmatism[i];
+        if (a > config.maxY)
+            config.maxY = a;
+        data.push([angle, a])
+        var ts = i < session_data.timestamps.length ? session_data.timestamps[i] : tsInc;
+
+        date = new Date(ts)
+        gs = session_data.gridsquares[i];
+        if (gs !== lastGs) {
+            lastGs = gs;
+            gsLines.push({color: 'gray', value: date, width: 1});
+        }
+
+        data_defocus.push([ts, session_data.defocus[i]]);
+        data_resolution.push([ts, session_data.resolution[i]])
+        tsInc += config.stepX;
+    }
+    config.maxY = config.maxY + (config.maxY * 0.1)
+    session_plots.defocus = create_hc_defocus_series('defocus_plot', {
+        points: data_defocus,
+        lines: gsLines,
+        micIds: session_data.micIds,
+        min: Math.min(...session_data.defocus),
+        max: Math.max(...session_data.defocus)
+    }, );
+    session_plots.defocusHist = create_hc_defocus_histogram('defocus_hist1', session_data.defocus, 70);
+
+    //session_plots.resolution = create_hc_series('resolution_plot', data_resolution, config);
+    session_plots.resolution = create_hc_resolution_series('resolution_plot', {
+        points: data_resolution,
+        lines: gsLines,
+        micIds: session_data.micIds,
+        min: Math.min(...session_data.resolution),
+        max: Math.max(...session_data.resolution)
+    });
+
+    session_plots.resolutionHist = create_hc_resolution_histogram('resolution_hist1', session_data.resolution, 70);
+
+    config.color = '#55D8C1';
+    config.maxY = 0.2;
+    session_plots.polarAll = create_hc_polar('polar1', data, 'Azimuth (all)', config);
+    session_plots.polar10 = create_hc_polar('polar4', data.slice(Math.round(data.length * 0.9)),
+                    'Azimuth (last 10%)', config);
 }
 
 
