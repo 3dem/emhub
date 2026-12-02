@@ -550,11 +550,9 @@ def apply_mask_job_input(root, output_path):
 def _particle_keys(root, star_path, tomo_name):
     """ The particles of a tomogram of a set as hashable rows (all their
     values), in the order of the viewer coordinates. """
-    from emhub.data import coords3d
-    paths = coords3d.resolve_coords_set(root, star_path)
-    table = coords3d._load_particles_table(paths['particles_star'])
-    return [tuple(str(v) for v in row) for row in
-            coords3d._iter_particles_for_tomo(table, tomo_name)]
+    from emhub.data.coords3d import tomogram_particles
+    return [tuple(str(v) for v in row)
+            for row in tomogram_particles(root, star_path, tomo_name)]
 
 
 def apply_mask_coordinates(root, output_path, tomo_name):
@@ -1601,22 +1599,20 @@ MASK_SETS = [
 def coordinates_mask_sets(root, coordinates, mask, threshold=0.5):
     """ The coordinates (VolumeViewer, in tomogram voxels) with their set:
     in the mask (on the tomogram grid, >= threshold) or outside of it. The
-    coordinates outside of the mask box are in the mask (emw-apply-mask
-    keeps them). Without coordinates outside of the mask (e.g. picked only
-    in it), no sets: the In / Outside buttons would mean nothing. """
-    import mrcfile
+    coordinates outside of the mask box are in the mask (the jobs keep
+    them). Without coordinates outside of the mask (e.g. picked only in
+    it), no sets: the In / Outside buttons would mean nothing.
+
+    The voxel of a coordinate and what is inside are those of the jobs
+    (emwrap's apply_mask: coordinate_mask_values and selection, as
+    emw-subset-particles), so the viewer shows what a job would keep. """
     import numpy as np
+    from emwrap.base.apply_mask import read_mask, coordinate_mask_values, selection
     if not coordinates or not coordinates.get('x'):
         return coordinates
-    with mrcfile.mmap(project_file_path(root, mask), mode='r', permissive=True) as mrc:
-        data = mrc.data
-        vox = np.rint(np.stack([np.asarray(coordinates[k], dtype=float)
-                                for k in 'xyz'], axis=1)).astype(np.int64)
-        dims = np.array(data.shape[::-1])
-        inside = np.ones(len(vox), bool)
-        covered = ((vox >= 0) & (vox < dims)).all(axis=1)
-        v = vox[covered]
-        inside[covered] = np.asarray(data[v[:, 2], v[:, 1], v[:, 0]]) >= threshold
+    data, _ = read_mask(project_file_path(root, mask))
+    coords = np.stack([np.asarray(coordinates[k], dtype=float) for k in 'xyz'], axis=1)
+    inside = selection(coordinate_mask_values(data, coords), threshold, False)
     if inside.all():
         return coordinates
     return dict(coordinates, set=np.where(inside, 0, 1).tolist(), sets=MASK_SETS)

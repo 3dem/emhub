@@ -165,6 +165,17 @@ class TestApplyMaskView(unittest.TestCase):
         self.assertEqual(result['set'], [0, 1, 0])
         self.assertEqual(result['sets'], MASK_SETS)
         self.assertEqual(result['x'], coords['x'])
+        # Half-voxel boundaries, as the jobs (floor(c + 0.5): 9.5 is voxel
+        # 10, outside of the left half; 8.5 is voxel 9, in it; -0.5 is voxel 0)
+        coords = {'x': [9.5, 8.5, -0.5, 9.49], 'y': [10.0] * 4, 'z': [5.0] * 4}
+        result = coordinates_mask_sets(self.root, coords, 'Job/masks/TS_01.mrc')
+        self.assertEqual(result['set'], [1, 0, 0, 0])
+        from emwrap.base.apply_mask import read_mask, mask_values, selection
+        data, angpix = read_mask(self._p('Job/masks/TS_01.mrc'))
+        dims = np.array(data.shape[::-1])
+        pos = (np.array([coords[k] for k in 'xyz']).T - dims / 2) * angpix
+        job = selection(mask_values(data, pos, angpix), 0.5, False)
+        self.assertEqual([0 if k else 1 for k in job], result['set'])
         # All in the mask (e.g. picked only in it): no sets
         coords = {'x': [5.0, 30.0], 'y': [10.0, 10.0], 'z': [5.0, 5.0]}
         result = coordinates_mask_sets(self.root, coords, 'Job/masks/TS_01.mrc')
@@ -203,6 +214,17 @@ class TestApplyMaskView(unittest.TestCase):
         self.assertEqual(coords['set'], [0, 1])
         self.assertEqual(coords['sets'], APPLY_MASK_SETS)
         self.assertIsNone(apply_mask_coordinates(self.root, 'Job/optimisation_set.star', 'TS_01'))
+        # The particles of a tomogram: read once per version of the file
+        from emhub.data import coords3d
+        coords3d._particles_by_tomogram.cache_clear()
+        for tomo in ('TS_01', 'TS_02', 'TS_01'):
+            coords3d.tomogram_particles(self.root, 'Job/optimisation_set.star', tomo)
+        info = coords3d._particles_by_tomogram.cache_info()
+        self.assertEqual((info.misses, info.hits), (1, 2))
+        self.assertEqual(len(coords3d.tomogram_particles(
+            self.root, 'Job/optimisation_set.star', 'TS_01')), 2)
+        self.assertEqual(coords3d.tomogram_particles(
+            self.root, 'Job/optimisation_set.star', 'TS_09'), [])
 
     def test_create_apply_mask(self):
         pm = mock.Mock()

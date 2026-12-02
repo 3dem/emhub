@@ -1,5 +1,6 @@
 """Load Relion 5 tomography coordinates and convert them for display."""
 
+import math
 import os
 import re
 from functools import lru_cache
@@ -178,6 +179,28 @@ def _iter_particles_for_tomo(particles_table, tomo_name):
             yield row
 
 
+@lru_cache(maxsize=4)
+def _particles_by_tomogram(particles_star, version):
+    """ {tomoName: [rows]} of a particles STAR file, in the order of the
+    file. Cached by the version of the file (its mtime and size): the pane
+    of each tomogram of a set would otherwise read the whole table again. """
+    by_tomo = {}
+    for row in _load_particles_table(particles_star):
+        by_tomo.setdefault(_normalize_tomo_name(row.rlnTomoName), []).append(row)
+    return by_tomo
+
+
+def tomogram_particles(root, output_path, tomo_name):
+    """ The particles (rows of its particles.star) of one tomogram of a
+    coordinates set, in the order of the viewer coordinates
+    (load_tomogram_coordinates). The table is read once per version of the
+    file, for all its tomograms. """
+    particles_star = resolve_coords_set(root, output_path)['particles_star']
+    st = os.stat(particles_star)
+    by_tomo = _particles_by_tomogram(particles_star, (st.st_mtime_ns, st.st_size))
+    return by_tomo.get(_normalize_tomo_name(tomo_name), [])
+
+
 def _count_particles_for_tomo(particles_table, tomo_name):
     return sum(1 for _ in _iter_particles_for_tomo(particles_table, tomo_name))
 
@@ -249,9 +272,11 @@ def load_coords3d_for_tomogram(root, output_path, tomo_id):
 
         point = {
             'id': getattr(row, 'rlnTomoParticleId', idx + 1),
-            'x': round(x),
-            'y': round(y),
-            'z': round(z),
+            # The voxel of the coordinate, as the jobs take it (emwrap's
+            # apply_mask.coordinates_to_voxels): half voxels go up
+            'x': math.floor(x + 0.5),
+            'y': math.floor(y + 0.5),
+            'z': math.floor(z + 0.5),
             'tomoId': tomo_name,
         }
         if score := _particle_score(row):
