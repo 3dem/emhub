@@ -1337,7 +1337,8 @@ class MicrographCard extends Card {
             }
 
             if (data.psdData) {
-                $(self.jid('img_psd')).attr('src', 'data:image/png;base64,' + data.psdData);
+                var psdFormat = data.psdFormat || 'png';
+                $(self.jid('img_psd')).attr('src', 'data:image/' + psdFormat + ';base64,' + data.psdData);
             }
             else
                 $(self.jid('img_psd')).hide();

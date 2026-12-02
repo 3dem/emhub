@@ -385,14 +385,6 @@ def build_row_metadata_pane_content(root, row_cells, output_path, label):
     return {'kind': 'text', 'title': f'Metadata — {label}', 'text': '\n'.join(lines)}
 
 
-def _mrc_2d(path):
-    """2D data of an MRC image (first slice of stacks, e.g. ctffind outputs)."""
-    import mrcfile
-    with mrcfile.open(path, permissive=True) as mrc:
-        data = mrc.data
-        return data[0] if data.ndim == 3 else data
-
-
 def _coordinates(root, row_cells):
     """Picked coordinates (x, y) of the micrograph, from its coordinates STAR."""
     path = _resolve_data_path(root, row_cells.get('rlnMicrographCoordinates'))
@@ -489,9 +481,11 @@ def _micrograph_html(root, mic, coords, values, psd_path=None):
     style, switch = _coordinates_switch(len(coords))
 
     psd = ''
-    if psd_path and os.path.exists(psd_path):
-        psdData = Thumbnail.Psd(max_size=(256, 256)).from_array(_mrc_2d(psd_path))
-        psd = (f'<img src="data:image/png;base64,{psdData}" alt="PSD" '
+    # Cached CTF image thumbnail (256 px JPEG), also when the .mrc was removed
+    if psd_path and (psdThumb := Thumbnail.CtfCache(resolve_project_root(root))
+                     .get(psd_path, required=False)):
+        psdData = base64.b64encode(psdThumb[0]).decode('utf-8')
+        psd = (f'<img src="data:image/jpeg;base64,{psdData}" alt="PSD" '
                f'style="width:256px;max-width:100%;display:block;margin-bottom:8px"/>')
 
     values = list(values) + [('Size', f'{xs} x {ys} px')]

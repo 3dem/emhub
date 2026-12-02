@@ -1091,7 +1091,9 @@ class RelionSessionData(SessionData):
         }
 
         if hasattr(row, 'rlnCtfImage'):
-            psdThumb = Thumbnail.Psd()
+            # Thumbnail cached in <project>/.emhub/thumbnails (JPEG), it is also
+            # used when the CTF image .mrc was removed
+            psdThumb = Thumbnail.CtfCache(self.path).get(row.rlnCtfImage, required=False)
             psdFn = self.join(row.rlnCtfImage).replace(":mrc", "")
             ctfProfile = psdFn.replace('.ctf', '_avrot.txt')
 
@@ -1103,7 +1105,8 @@ class RelionSessionData(SessionData):
                 ctfPlot = []
 
             micData.update({
-                'psdData': psdThumb.from_mrc(psdFn),
+                'psdData': base64.b64encode(psdThumb[0]).decode('utf-8') if psdThumb else '',
+                'psdFormat': 'jpeg',
                 'ctfDefocusU': round(row.rlnDefocusU / 10000., 2),
                 'ctfDefocusV': round(row.rlnDefocusV / 10000., 2),
                 'ctfDefocusAngle': round(row.rlnDefocusAngle, 2),
