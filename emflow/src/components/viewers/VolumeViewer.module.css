@@ -888,6 +888,28 @@
 }
 
 /* A note under the options of a panel (resolution, denoise) */
+/* A choice of the panel on the same line as others (radio buttons) */
+.panelInline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 0 6px;
+  font-weight: normal;
+}
+
+/* A section of a panel below the previous ones (DisplayPanel children) */
+.panelSection {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--vv-border);
+}
+
+.panelSection:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .panelNote {
   margin-top: 4px;
   color: var(--vv-muted);

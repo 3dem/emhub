@@ -371,6 +371,8 @@ function rgb(hex: string): THREE.Vector3 {
 }
 
 export class IsoSurfaceScene {
+  /** Outline of the volume box. */
+  private outline: THREE.LineSegments;
   readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -431,6 +433,7 @@ export class IsoSurfaceScene {
     // Drawn first: the surface depth then hides only the lines behind it
     box.renderOrder = 0;
     this.scene.add(box);
+    this.outline = box;
     this.reset();
   }
 
@@ -601,6 +604,18 @@ export class IsoSurfaceScene {
   setMaskStyle(style: MaskStyle) {
     this.maskStyle = style;
     this.syncMask();
+  }
+
+  /** Show or hide the outline of the volume box. */
+  setShowBox(show: boolean) {
+    this.outline.visible = show;
+    this.render();
+  }
+
+  /** Clear color of the scene (the background). */
+  setBackground(color: number) {
+    this.renderer.setClearColor(color);
+    this.render();
   }
 
   setState(state: IsoState) {

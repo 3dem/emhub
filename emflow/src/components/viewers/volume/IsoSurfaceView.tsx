@@ -103,6 +103,10 @@ type Props = {
   inverted?: boolean;
   /** Called by the Dark density checkbox when `inverted` is given. */
   onInvert?: (inverted: boolean) => void;
+  /** Clear color of the scene (the viewer's background; dark when not given). */
+  background?: number;
+  /** Draw the outline of the volume box (true). */
+  showBox?: boolean;
   defaults?: IsoDefaults;
   /** Timing of the loading and filters, as it happens. */
   onDebug?: (info: DensityDebug) => void;
@@ -401,6 +405,14 @@ const IsoSurfaceView = forwardRef<IsoSurfaceHandle, Props>(function IsoSurfaceVi
   useEffect(() => {
     sceneRef.current?.resize(width, height);
   }, [width, height]);
+  const background = props.background;
+  useEffect(() => {
+    if (background !== undefined) sceneRef.current?.setBackground(background);
+  }, [background, error, dim]);
+  const showBox = props.showBox ?? true;
+  useEffect(() => {
+    sceneRef.current?.setShowBox(showBox);
+  }, [showBox, error, dim]);
 
   /* ---------- mask ---------- */
   const mask = props.mask ?? null;
