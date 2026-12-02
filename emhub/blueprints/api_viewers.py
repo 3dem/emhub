@@ -61,6 +61,12 @@ _TILT_SERIES_GLOBAL_CELL_FIELDS = {
 _TS_PIXEL_SIZE_FIELD = {'tsPixelSize': 'rlnTomoTiltSeriesPixelSize'}
 _ALIGNED_STACK_FIELD = {'alignedStack': 'rlnTiltSeriesAligned'}
 _TOMOGRAM_FIELD = {'tomogram': 'rlnTomoReconstructedTomogram'}
+# The selection mask of the tomogram (emwrap's emw-apply-mask), not a column:
+# the tomogram viewer shows it (Mask button)
+TOMO_MASK_COLUMN = 'emwTomoMask'
+_TOMO_MASK_FIELD = {'tomoMask': TOMO_MASK_COLUMN}
+# Longest side of its grid (finer than the tomogram density, for its edges)
+TOMO_MASK_MAX_SIZE = 256
 
 _ACTION_METADATA = {'id': 'metadata', 'label': 'metadata', 'column': 'starFile'}
 _ACTION_TILT_ANGLES = {'id': 'tilt-angles', 'label': 'tilt angles'}
@@ -148,6 +154,7 @@ def _tilt_series_table_spec(
     if with_tomogram:
         columns.append(_TOMOGRAM_COL)
         cell_fields.update(_TOMOGRAM_FIELD)
+        cell_fields.update(_TOMO_MASK_FIELD)
         actions.append(_ACTION_VOLUME_SLICES)
 
     if with_aligned_stack:
@@ -484,11 +491,122 @@ def build_tomocoordinates_table(optimisation_set_path, root=None):
             rows.append(_table_view_row(spec, type_key, tomo_name or idx,
                                         row_cells, root))
 
-        return {
+        table = {
             'title': f"{spec['title']} ({len(rows)} items)",
             'columns': columns,
             'rows': rows,
         }
+        if any(row_tomo_mask(root, r['cells']) for r in rows):
+            # Subsets of the particles by the masks of their tomograms (the
+            # host launches emw-subset-particles, see create_apply_mask)
+            table['editActions'] = [dict(a) for a in APPLY_MASK_ACTIONS]
+        return table
+
+
+# Edit actions of a TomoCoordinates table whose tomograms have masks: one
+# button with a menu (the host launches emw-subset-particles, 'Remove by
+# tomogram mask', with each option id)
+APPLY_MASK_ACTIONS = [{
+    'id': 'apply-mask-menu',
+    'label': 'Apply masks',
+    'title': 'A new set with the particles in the masks of their tomograms, '
+             'or outside of them (an emw-subset-particles job)',
+    'options': [
+        {'id': 'apply-mask', 'label': 'Keep particles in masks'},
+        {'id': 'apply-mask-invert', 'label': 'Keep particles outside masks'},
+    ],
+}]
+
+# The particles of the input of an emw-subset-particles job, by what the job
+# did (by the masks, as duplicates / near the edges, or not picked at random)
+APPLY_MASK_SETS = [
+    {'id': 'kept', 'label': 'Kept', 'color': '#4cd964'},
+    {'id': 'removed', 'label': 'Removed', 'color': '#ff3b30'},
+]
+# The jobs that select particles of their input set (emw-apply-mask: the jobs
+# run with coordinates before emw-subset-particles took that over)
+PARTICLE_SUBSET_JOBS = ('emw-subset-particles', 'emw-apply-mask')
+
+
+def apply_mask_job_input(root, output_path):
+    """ The input set (optimisation_set.star) of the emw-subset-particles
+    job (PARTICLE_SUBSET_JOBS) that wrote output_path, None if it is not the
+    output of one. """
+    job_dir = os.path.dirname(output_path or '')
+    job_star = project_file_path(root, os.path.join(job_dir, 'job.star'))
+    if not job_dir or not os.path.exists(job_star):
+        return None
+    try:
+        job = StarFile.getTableFromFile('job', job_star, guessType=False)
+        if not job or job[0].rlnJobTypeLabel not in PARTICLE_SUBSET_JOBS:
+            return None
+        input_set = RelionStar.read_jobstar(job_star).get('input_set') or ''
+    except Exception:
+        return None
+    full = project_file_path(root, input_set)
+    return input_set if input_set and RelionStar.isTomoOptimisationSet(full) else None
+
+
+def _particle_keys(root, star_path, tomo_name):
+    """ The particles of a tomogram of a set as hashable rows (all their
+    values), in the order of the viewer coordinates. """
+    from emhub.data.coords3d import tomogram_particles
+    return [tuple(str(v) for v in row)
+            for row in tomogram_particles(root, star_path, tomo_name)]
+
+
+def apply_mask_coordinates(root, output_path, tomo_name):
+    """ For the output of an emw-subset-particles job: the coordinates of
+    the tomogram in the job's input, in two sets: kept (in the output) and
+    removed (no sets if none was removed). None if output_path
+    is not of such a job. """
+    from collections import Counter
+    from emhub.data.coords3d import load_tomogram_card_coordinates
+    input_set = apply_mask_job_input(root, output_path)
+    if not input_set:
+        return None
+    coords = load_tomogram_card_coordinates(root, input_set, tomo_name)
+    if not coords.get('x'):
+        return coords
+    kept = Counter(_particle_keys(root, output_path, tomo_name))
+    keys = _particle_keys(root, input_set, tomo_name)
+    if len(keys) != len(coords['x']):
+        return None
+    sets = []
+    for k in keys:
+        if kept[k] > 0:
+            kept[k] -= 1
+            sets.append(0)
+        else:
+            sets.append(1)
+    if not any(sets):
+        return coords
+    return dict(coords, set=sets, sets=APPLY_MASK_SETS)
+
+
+
+def create_apply_mask(root, star_path, invert=False):
+    """ Launch an emw-subset-particles job ('Remove by tomogram mask') with
+    the TomoCoordinates (or TomoParticles) set star_path and the masks of
+    its tomograms: the particles in the masks, or outside of them
+    (invert). """
+    if not RelionStar.isTomoOptimisationSet(project_file_path(root, star_path)):
+        raise Exception(f'{star_path} is not a set of coordinates (optimisation_set.star)')
+    from emwrap.base.subset_particles import MODE_MASK, KEEP_INSIDE, KEEP_OUTSIDE
+    params = {
+        'input_set': star_path,
+        'mode': str(MODE_MASK),
+        'mask_keep': str(KEEP_OUTSIDE if invert else KEEP_INSIDE),
+    }
+    pm = processing_project_manager(root)
+    job = pm.runJob('emw-subset-particles', params)
+    where = 'outside of' if invert else 'in'
+    return {
+        'success': True,
+        'jobId': job.id,
+        'sourceFile': star_path,
+        'message': f'Launched {job.id} job to keep the particles {where} the masks',
+    }
 
 
 def _collect_series_points_by_tilt(full_path, value_columns):
@@ -1405,14 +1523,99 @@ def build_tomogram_volume_slider_pane_content(
     title=None,
     *,
     coordinates=None,
+    mask=None,
 ):
     """ VolumeViewer pane of a reconstructed tomogram: its slices and 3D
     planes, without the 3D volume tab. The density request (block means,
     loaded when the volume is shown in the 3D planes) is sent: the slice
-    images are too few and too noisy to draw the volume from. """
+    images are too few and too noisy to draw the volume from.
+
+    mask: a mask on the tomogram grid (e.g. its selection mask of
+    emw-apply-mask, row_tomo_mask), drawn over the slices; the Mask button
+    of the toolbar hides it, or changes its color and opacity. """
+    config = TOMOGRAM_VIEWER_CONFIG
+    if mask:
+        # The same grid as the density of the tomogram (same box and size)
+        config = dict(config, mask={
+            'type': 'map', 'label': os.path.basename(mask), 'show': True,
+            'threshold': 0.5,
+            'density': volume_density_source(root, mask, TOMO_MASK_MAX_SIZE)})
     return build_volume_viewer_pane_content(
         root, tomo_rel, title=title, density='lazy',
-        viewer_config=TOMOGRAM_VIEWER_CONFIG, coordinates=coordinates)
+        viewer_config=config, coordinates=coordinates)
+
+
+def tomogram_pane_source(root, tomo_rel, mask=None, title=None, coordinates=None,
+                         tomo_name=None):
+    """ Request of the VolumeViewer pane of a tomogram
+    (build_tomogram_volume_slider_pane_content, with its mask), that emflow
+    loads when it shows it: e.g. the tomograms of a wizard, built one at a
+    time. coordinates: a TomoCoordinates / TomoParticles set (its
+    optimisation_set.star), whose particles of the tomogram (tomo_name) are
+    shown over it (pane_coordinates). """
+    try:
+        url = flask.url_for('api.fetch_tomogram_pane')
+    except RuntimeError:  # outside a request
+        url = '/api/fetch_tomogram_pane'
+    payload = {'root': root, 'path': tomo_rel, 'mask': mask or '',
+               'title': title or tomo_rel,
+               'version': _file_version(root, tomo_rel)}
+    if mask:
+        payload['maskVersion'] = _file_version(root, mask)
+    if coordinates and tomo_name:
+        payload.update(coordinates=coordinates, tomoName=tomo_name,
+                       coordinatesVersion=_file_version(root, coordinates))
+    return {'path': url, 'payload': payload}
+
+
+def pane_coordinates(root, coordinates_set, tomo_name, mask=None):
+    """ The particles of a tomogram in a coordinates set, in tomogram voxels,
+    for its pane (tomogram_pane_source), with the sets of its mask (in /
+    outside, coordinates_mask_sets) when it has one: e.g. MaskDrawWizard
+    colors them by the mask being drawn. None without particles. """
+    from emhub.data.coords3d import load_tomogram_card_coordinates
+    coords = load_tomogram_card_coordinates(root, coordinates_set, tomo_name)
+    if not coords or not coords.get('x'):
+        return None
+    return coordinates_mask_sets(root, coords, mask) if mask else coords
+
+
+def row_tomo_mask(root, row_cells):
+    """ The selection mask of a table row's tomogram (TOMO_MASK_COLUMN,
+    project relative) if it exists, else None. """
+    mask = (row_cells or {}).get('tomoMask') or ''
+    if not mask or mask == 'None':
+        return None
+    return mask if os.path.exists(project_file_path(root, mask)) else None
+
+
+# The sets of the coordinates of a tomogram with a selection mask
+MASK_SETS = [
+    {'id': 'inside', 'label': 'In mask', 'color': '#4cd964'},
+    {'id': 'outside', 'label': 'Outside mask', 'color': '#ff3b30'},
+]
+
+
+def coordinates_mask_sets(root, coordinates, mask, threshold=0.5):
+    """ The coordinates (VolumeViewer, in tomogram voxels) with their set:
+    in the mask (on the tomogram grid, >= threshold) or outside of it. The
+    coordinates outside of the mask box are in the mask (the jobs keep
+    them). Without coordinates outside of the mask (e.g. picked only in
+    it), no sets: the In / Outside buttons would mean nothing.
+
+    The voxel of a coordinate and what is inside are those of the jobs
+    (emwrap's apply_mask: coordinate_mask_values and selection, as
+    emw-subset-particles), so the viewer shows what a job would keep. """
+    import numpy as np
+    from emwrap.base.apply_mask import read_mask, coordinate_mask_values, selection
+    if not coordinates or not coordinates.get('x'):
+        return coordinates
+    data, _ = read_mask(project_file_path(root, mask))
+    coords = np.stack([np.asarray(coordinates[k], dtype=float) for k in 'xyz'], axis=1)
+    inside = selection(coordinate_mask_values(data, coords), threshold, False)
+    if inside.all():
+        return coordinates
+    return dict(coordinates, set=np.where(inside, 0, 1).tolist(), sets=MASK_SETS)
 
 
 # Longest side of the density grids of the overlays of a map (other maps
@@ -1745,7 +1948,10 @@ def processing_project_manager(root_abs):
 class ApiViewerHelper:
     @staticmethod
     def create_tomo_subset(root, pointer_class, star_path, subset_items, attrs=None):
-        """Create and launch an emw-subset-ts job for the selected tomograms.
+        """Create and launch a subset job for the selected tomograms: an
+        emw-subset-ts job, or for a set of coordinates / particles (an
+        optimisation_set.star) an emw-subset-particles job with the particles
+        of those tomograms ('Explicit tomogram names list').
 
         attrs['excludeTilts'], optional, is {tomoName: [movie indices]}: tilts
         to leave out of those tomograms' tilt-series STAR files.
@@ -1772,13 +1978,19 @@ class ApiViewerHelper:
             'mode': '0',    # explicit tomogram names list
             'subset_tomo_names': ' '.join(items),
         }
-        exclude = (attrs or {}).get('excludeTilts') or {}
-        rows = [{'tomoName': name,
-                 'excludedTilts': ' '.join(str(int(i)) for i in sorted(ids))}
-                for name, ids in exclude.items() if ids and name in items]
-        if rows:
-            params['exclude_tilts'] = rows
-        job = pm.runJob('emw-subset-ts', params)
+        rows = []
+        if RelionStar.isTomoOptimisationSet(input_star):
+            from emwrap.base.subset_particles import MODE_NAMES
+            params['mode'] = str(MODE_NAMES)
+            job = pm.runJob('emw-subset-particles', params)
+        else:
+            exclude = (attrs or {}).get('excludeTilts') or {}
+            rows = [{'tomoName': name,
+                     'excludedTilts': ' '.join(str(int(i)) for i in sorted(ids))}
+                    for name, ids in exclude.items() if ids and name in items]
+            if rows:
+                params['exclude_tilts'] = rows
+            job = pm.runJob('emw-subset-ts', params)
         count = len(items)
         n_tilts = sum(len(r['excludedTilts'].split()) for r in rows)
 
