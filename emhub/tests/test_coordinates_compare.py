@@ -183,9 +183,9 @@ class TestCoordinatesCompare(unittest.TestCase):
                         return_value=pm):
             result = remove_duplicates(self.root, job, '25')
         # The edge distance is the duplicates one (none given)
-        pm.runJob.assert_called_once_with('emw-subset-ts', {
-            'input_set': 'A/optimisation_set.star', 'mode': '5',
-            'subset_duplicates_distance': 25.0, 'subset_edge_distance': 25.0})
+        pm.runJob.assert_called_once_with('emw-subset-particles', {
+            'input_set': 'A/optimisation_set.star', 'mode': '1',
+            'duplicates_distance': 25.0, 'edge_distance': 25.0})
         self.assertEqual((result['jobId'], result['count']), ('External/job005', 1))
         # Not of a set compared to itself
         cross = self._job('External/job006', B, 30)
@@ -245,7 +245,7 @@ class TestCoordinatesCompare(unittest.TestCase):
         with mock.patch('emhub.blueprints.api_viewers.processing_project_manager',
                         return_value=pm):
             result = remove_duplicates(self.root, job, '30', '50')
-        self.assertEqual(pm.runJob.call_args[0][1]['subset_edge_distance'], 50.0)
+        self.assertEqual(pm.runJob.call_args[0][1]['edge_distance'], 50.0)
         self.assertEqual(result['count'], 2)
 
         # Without tomogram sizes: no edges, no column, an edge is an error

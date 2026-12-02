@@ -53,7 +53,7 @@ Argument names: `projectId` is the `projectName` passed to `mountProjectPage`
 | Files | `resolveBrowserPaths(projectId, protocolId)` -> `{rootAbs, startPath, protocolRoot}`; `listRemoteDirectory(projectId, protocolId, path)` -> `[{name, path, isDir, size, mime}]`; `previewRemoteEntry(projectId, protocolId, path)` -> `{kind: text\|table\|image\|none, ...}` | - | RemoteFileDialog, ProtocolForm, ProjectPage |
 | Logs | `fetchProtocolLogChannels(projectId, protocolId)` -> `{channels: [{id, label, order}]}`; `fetchProtocolLogsChunk(projectId, protocolId, offsets)` -> `{chunks: [{channel, content, offset, resetOffset?, truncated?}]}` | empty | useProtocolLogs |
 | Tags | `listProjectTags`, `createProjectTag`, `updateProjectTag`, `deleteProjectTag`, `listProtocolTagIds`, `setProtocolTagIds` | `[]` / throws for writes | TagManager, ProtocolNodeCard, ProjectPage |
-| Wizards | `openWizard(projectId, protocolId, protocolClassName, wizardId, params)` -> `WizardOpenResult` `{errors?} \| {id, label, ui, inputs, data, warnings}`; `applyWizard(..., wizardId, params, outputs)` -> `{errors?} \| {params, warnings}`. `previewWizard(..., wizardId, params, outputs)` -> `WizardPreviewResult` `{errors?} \| {data, warnings}` (optional; data for the values being chosen, e.g. a tentative mask; EMhub `/api/wizard_preview`). `protocolId` is null for a new protocol, `params` the unsaved form values. Optional: without them the wizard buttons are hidden. EMhub: `/api/wizard_open`, `/api/wizard_apply` (`emwrap.base.wizards.Wizards`), errors returned (not shown by the svc) | wand hidden | ProtocolForm |
+| Wizards | `openWizard(projectId, protocolId, protocolClassName, wizardId, params)` -> `WizardOpenResult` `{errors?} \| {id, label, ui, inputs, data, warnings}`; `applyWizard(..., wizardId, params, outputs)` -> `{errors?} \| {params, warnings}`. `previewWizard(..., wizardId, params, outputs)` -> `WizardPreviewResult` `{errors?} \| {data, warnings}` (optional; data for the values being chosen, e.g. a tentative mask; EMhub `/api/wizard_preview`). `protocolId` is null for a new protocol, `params` the unsaved form values. Optional: without them the wizard buttons are hidden. EMhub: `/api/wizard_open`, `/api/wizard_apply` (`emwrap.base.wizards.Wizards`), errors returned (not shown by the svc). On open, EMhub adds to the `data` items with `kind: "volume"` their `density` request, and to the items of `data` lists with `kind: "tomogram"` (MaskDrawWizard) their `pane` request (`/api/fetch_tomogram_pane` with `{root, path, mask, title, version, maskVersion}` and, when the item has `coordinates` (a coordinates set), `{coordinates, tomoName, coordinatesVersion}`, answering `{paneContent}`: the tomogram pane with its mask, and the tomogram's particles in `coordinates` with the in / outside sets of its mask) | wand hidden | ProtocolForm |
 | Outputs | `resolveAnalyzeViewer(ctx)` (see below) | `{handled:false}` | ProtocolNodeCard, ProtocolOutputsPanel |
 | | `fetchOutputPreview` | - | ProtocolOutputsPanel |
 | Table viewer | `resolveTableViewerAction`, `executeTableViewerEditAction`, `resolveTableViewerChildren`, `loadTableViewerVariant`, `resolveViewerLink` (see below) | empty pane / failure / no children / null | table-viewer-pane |
@@ -180,7 +180,7 @@ the input sets and their tomogram sizes) (set compared to itself: Coordinates, D
 `<tomo>.score`, else Relion's rule, a later coordinate within the distance),
 Kept, and the edit action `remove-duplicates` that the host
 (`executeTableViewerEditAction`) sends to `/api/create_remove_duplicates`
-`{root, entry_id, job, distance, edge}`, launching an `emw-subset-ts` job in
+`{root, entry_id, job, distance, edge}`, launching an `emw-subset-particles` job in
 its 'Remove duplicate / near-edge particles' mode (it computes the distances
 again); A vs B
 has a checkbox (`edit.checked`, drawn next to the count) in each A - B,
@@ -220,7 +220,7 @@ table: TableViewerData = {
           cellContexts?: {colId: {edit?: {type: "boolean", field, checked?, selectAll?}, actions?, children?}},
           children?, gallery?, pinned?, color?}],   // gallery: false, no card (only in the table); pinned: first, out of the sort;
                                                    // color: of the row's item, the swatch and bottom strip of its gallery card
-  actions?, editActions?: [{id, label, requiresChanges?}], page?,
+  actions?, editActions?: [{id, label, requiresChanges?, title?, options?: [{id, label, title?}]}], page?,
   initialAction?: {rowId, actionId?, columnId?},
   variants?: {label, value, options: [{id, label}]},   // other versions, e.g. iterations
   gallery?: {actionId, title, footer?, default?},       // a card per row (TableViewerGallery)
@@ -228,6 +228,13 @@ table: TableViewerData = {
   links?: [{id, label, title?, icon?, target}] }        // other viewers shown in the place of this one (toolbar buttons)
 ```
 
+- `editActions`: buttons of the table toolbar; `executeTableViewerEditAction`
+  gets `{actionId, edits}`. An action with `options` is one button with a menu
+  (chevron): each option runs as its own action id (EMhub: "Apply masks" of a
+  TomoCoordinates table whose tomograms have selection masks, options
+  `apply-mask` / `apply-mask-invert`, an `emw-subset-particles` job in its
+  'Remove by tomogram mask' mode, see `createApplyMask` in
+  `project_widget_svc.html`; the table's own actions come before "Create subset").
 - Links between viewers (`links` of a table, `link` of an action:
   `{id, label, icon?, disabled?, link?: target}`, and the `links` of a
   volume pane): the linked table is shown in the place of the current
@@ -461,9 +468,10 @@ EMhub's adapter (`adaptTableViewData` in `project_widget_svc.html`):
 - for tilt-series / tomogram / TomoCoordinates / TomoParticles tables adds a
   **Selected** boolean column (id `include`, merged into the row's
   `cellContexts`) and a **Create subset** edit action, executed with
-  `create_tomo_subset` (rows left checked; an `emw-subset-ts` job, which for
-  an `optimisation_set.star` writes the tomograms and their particles, both
-  registered as outputs); keeps the row ids per output path.
+  `create_tomo_subset` (rows left checked; an `emw-subset-ts` job, or for
+  an `optimisation_set.star` an `emw-subset-particles` job, 'Explicit
+  tomogram names list' mode, which writes the tomograms and their particles,
+  both registered as outputs); keeps the row ids per output path.
 - for `Classes3D` (a Relion `run_itNNN_optimiser.star`; rows from the
   iteration's `_model.star` and particles counted from its `_data.star`) the
   server sends Class (id from the volume filename), **Volume** (column and

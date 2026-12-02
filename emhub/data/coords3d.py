@@ -1,5 +1,6 @@
 """Load Relion 5 tomography coordinates and convert them for display."""
 
+import math
 import os
 import re
 from functools import lru_cache
@@ -146,21 +147,41 @@ def _particle_score(row):
     return None
 
 
+def _particle_shift_pixels(row, tomo_row):
+    """ The refinement shifts of a particle (rlnOriginX/Y/ZAngst, 0 without
+    them) in tomogram pixels. """
+    ps = RelionStar.getTomoPixelSize(tomo_row)
+    shifts = []
+    for axis in 'XYZ':
+        try:
+            shifts.append(float(getattr(row, f'rlnOrigin{axis}Angst', 0) or 0) / ps)
+        except (TypeError, ValueError):
+            shifts.append(0.0)
+    return shifts
+
+
 def _particle_pixel_coords(row, tomo_row):
+    """ The position of a particle in pixels of its reconstructed tomogram,
+    with its refinement shifts, as the jobs take it (emwrap's
+    coordinates_compare.tomo_positions):
+
+        position (A) = rlnCenteredCoordinate(X/Y/Z)Angst - rlnOrigin(X/Y/Z)Angst
+
+    so the viewers show a refined particle where the jobs place it (e.g.
+    in or outside of a mask, or its distance to another one). """
     if hasattr(row, 'rlnCenteredCoordinateXAngst'):
-        return (
+        coords = [
             RelionStar.centeredAngstToPixel(
                 float(row.rlnCenteredCoordinateXAngst), tomo_row, 'rlnTomoSizeX'),
             RelionStar.centeredAngstToPixel(
                 float(row.rlnCenteredCoordinateYAngst), tomo_row, 'rlnTomoSizeY'),
             RelionStar.centeredAngstToPixel(
                 float(row.rlnCenteredCoordinateZAngst), tomo_row, 'rlnTomoSizeZ'),
-        )
-    return (
-        float(row.rlnCoordinateX),
-        float(row.rlnCoordinateY),
-        float(row.rlnCoordinateZ),
-    )
+        ]
+    else:
+        coords = [float(row.rlnCoordinateX), float(row.rlnCoordinateY),
+                  float(row.rlnCoordinateZ)]
+    return tuple(c - s for c, s in zip(coords, _particle_shift_pixels(row, tomo_row)))
 
 
 def _load_particles_table(particles_star):
@@ -176,6 +197,28 @@ def _iter_particles_for_tomo(particles_table, tomo_name):
     for row in particles_table:
         if _normalize_tomo_name(row.rlnTomoName) == target:
             yield row
+
+
+@lru_cache(maxsize=4)
+def _particles_by_tomogram(particles_star, version):
+    """ {tomoName: [rows]} of a particles STAR file, in the order of the
+    file. Cached by the version of the file (its mtime and size): the pane
+    of each tomogram of a set would otherwise read the whole table again. """
+    by_tomo = {}
+    for row in _load_particles_table(particles_star):
+        by_tomo.setdefault(_normalize_tomo_name(row.rlnTomoName), []).append(row)
+    return by_tomo
+
+
+def tomogram_particles(root, output_path, tomo_name):
+    """ The particles (rows of its particles.star) of one tomogram of a
+    coordinates set, in the order of the viewer coordinates
+    (load_tomogram_coordinates). The table is read once per version of the
+    file, for all its tomograms. """
+    particles_star = resolve_coords_set(root, output_path)['particles_star']
+    st = os.stat(particles_star)
+    by_tomo = _particles_by_tomogram(particles_star, (st.st_mtime_ns, st.st_size))
+    return by_tomo.get(_normalize_tomo_name(tomo_name), [])
 
 
 def _count_particles_for_tomo(particles_table, tomo_name):
@@ -249,9 +292,11 @@ def load_coords3d_for_tomogram(root, output_path, tomo_id):
 
         point = {
             'id': getattr(row, 'rlnTomoParticleId', idx + 1),
-            'x': round(x),
-            'y': round(y),
-            'z': round(z),
+            # The voxel of the coordinate, as the jobs take it (emwrap's
+            # apply_mask.coordinates_to_voxels): half voxels go up
+            'x': math.floor(x + 0.5),
+            'y': math.floor(y + 0.5),
+            'z': math.floor(z + 0.5),
             'tomoId': tomo_name,
         }
         if score := _particle_score(row):

@@ -917,7 +917,8 @@ def _check_can_edit_project(attrs):
 @api_bp.route('/create_tomo_subset', methods=['POST'])
 @flask_login.login_required
 def create_tomo_subset():
-    """ Launch an emw-subset-ts job with the given tomograms (subsetItems)
+    """ Launch an emw-subset-ts job (emw-subset-particles for a set of
+    coordinates / particles) with the given tomograms (subsetItems)
     of a STAR file (starPath), optionally without some of their tilts
     (excludeTilts, {tomoName: [movie indices]}), if the current user may
     change the project (see _check_can_edit_processing). """
@@ -1075,7 +1076,15 @@ def _table_view_tomo_coordinates(attrs, root, type_key, row_cells, row_label):
     if not output_path:
         raise Exception('Missing optimisation_set.star output path')
     tomo_name = row_cells.get('tomoName') or row_label
-    return load_tomogram_card_coordinates(root, output_path, tomo_name)
+    # The output of an emw-subset-particles job: all the particles of its
+    # input, kept and removed
+    if (coordinates := apply_mask_coordinates(root, output_path, tomo_name)) is not None:
+        return coordinates
+    coordinates = load_tomogram_card_coordinates(root, output_path, tomo_name)
+    if mask := row_tomo_mask(root, row_cells):
+        # In / outside of the tomogram's selection mask (emw-apply-mask)
+        coordinates = coordinates_mask_sets(root, coordinates, mask)
+    return coordinates
 
 
 @api_bp.route('/resolve_table_view_pane', methods=['POST'])
@@ -1135,7 +1144,8 @@ def resolve_table_view_pane():
                 return build_tomogram_volume_slider_pane_content(
                     root, tomo_rel, title=f'Tomogram — {row_label}',
                     coordinates=_table_view_tomo_coordinates(
-                        attrs, root, type_key, row_cells, row_label))
+                        attrs, root, type_key, row_cells, row_label),
+                    mask=row_tomo_mask(root, row_cells))
             return build_tilt_series_grid_pane_content(
                 root, row_cells, resolve_row_star_path(attrs, row_cells), row_label)
 
@@ -1170,6 +1180,7 @@ def resolve_table_view_pane():
                 title=tomo_rel,
                 coordinates=_table_view_tomo_coordinates(
                     attrs, root, type_key, row_cells, row_label),
+                mask=row_tomo_mask(root, row_cells),
             )
 
         star_rel = resolve_row_star_path(attrs, row_cells, column_id)
@@ -1275,6 +1286,29 @@ def fetch_volume_density():
     return _handle_item(_handle, 'density')
 
 
+@api_bp.route('/fetch_tomogram_pane', methods=['POST'])
+@flask_login.login_required
+def fetch_tomogram_pane():
+    """ The VolumeViewer pane of a tomogram of a project, with its mask
+    (optional) over the slices: the request of tomogram_pane_source, e.g.
+    for the tomograms of a wizard. attrs: root, path, mask, title, and
+    (optional) coordinates (a coordinates set) and tomoName: the particles
+    of the tomogram, with the sets of its mask (pane_coordinates). """
+    def _handle(**attrs):
+        root = resolve_project_root(attrs['root'])
+        mask = attrs.get('mask') or None
+        if mask and not os.path.exists(project_file_path(root, mask)):
+            mask = None
+        coordinates = None
+        if attrs.get('coordinates') and attrs.get('tomoName'):
+            coordinates = pane_coordinates(root, attrs['coordinates'], attrs['tomoName'], mask)
+        return build_tomogram_volume_slider_pane_content(
+            root, attrs['path'], title=attrs.get('title') or attrs['path'], mask=mask,
+            coordinates=coordinates)
+
+    return _handle_item(_handle, 'paneContent')
+
+
 @api_bp.route('/fetch_coordinates_compare_sets', methods=['POST'])
 @flask_login.login_required
 def fetch_coordinates_compare_sets():
@@ -1302,8 +1336,8 @@ def fetch_coordinates_compare_sets():
 @api_bp.route('/create_remove_duplicates', methods=['POST'])
 @flask_login.login_required
 def create_remove_duplicates():
-    """ Launch an emw-subset-ts job without the duplicates (its 'Remove
-    duplicate particles' mode) of the set of an emw-coordinates-compare job (a set compared to itself) at a distance, if
+    """ Launch an emw-subset-particles job without the duplicates (its
+    'Remove duplicate / near-edge particles' mode) of the set of an emw-coordinates-compare job (a set compared to itself) at a distance, if
     the current user may change the project (see _check_can_edit_processing).
     attrs: root, job (job id), distance (Å; the job's maximum if empty) and
     edge (Å, the particles near the tomogram edges are also removed). """
@@ -1316,6 +1350,29 @@ def create_remove_duplicates():
             raise Exception(f"Job folder not found: {attrs['job']}")
         return remove_duplicates(root, attrs['job'], attrs.get('distance'),
                                  attrs.get('edge'))
+
+    return _handle_item(_handle, 'subsetResult')
+
+
+@api_bp.route('/create_apply_mask', methods=['POST'])
+@flask_login.login_required
+def create_apply_mask():
+    """ Launch an emw-subset-particles job ('Remove by tomogram mask')
+    keeping the particles of a
+    TomoCoordinates / TomoParticles set in the masks of their tomograms (or
+    outside of them), if the current user may change the project (see
+    _check_can_edit_processing). attrs: root, starPath (the
+    optimisation_set.star) and invert. """
+    def _handle(**attrs):
+        from emhub.blueprints.api_viewers import create_apply_mask as _create
+
+        root = resolve_project_root(attrs['root'])
+        _check_can_edit_processing(root, attrs.get('entry_id'), attrs.get('session_id'))
+        star_path = attrs.get('starPath') or attrs.get('outputPath') or ''
+        if not os.path.exists(project_file_path(root, star_path)):
+            raise Exception(f'Set not found: {star_path}')
+        return _create(root, star_path, invert=str(attrs.get('invert', '')).lower()
+                       in ('1', 'true', 'yes'))
 
     return _handle_item(_handle, 'subsetResult')
 
@@ -1981,10 +2038,17 @@ def wizard_open():
         pp, pm = get_project_manager(**attrs)
         result = Wizards.open(pm, _wizard_job_type(pp, attrs),
                               attrs['wizard_id'], attrs.get('params') or {})
-        # Volumes shown by the wizard: the viewer loads their density
+        # Volumes shown by the wizard: the viewer loads their density; and
+        # tomograms (in lists, e.g. MaskDrawWizard): their viewer pane
         for item in result['data'].values():
             if isinstance(item, dict) and item.get('kind') == 'volume':
                 item['density'] = volume_density_source(pm.path, item['path'])
+            elif isinstance(item, list):
+                for t in item:
+                    if isinstance(t, dict) and t.get('kind') == 'tomogram':
+                        t['pane'] = tomogram_pane_source(pm.path, t['path'], t.get('mask'),
+                                                         t.get('name'), t.get('coordinates'),
+                                                         t.get('name'))
         return result
 
     return _handle_item(_wizard_open, 'wizard')

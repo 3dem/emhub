@@ -29,6 +29,8 @@ from .relion_iterations import (load_relion_iterations, build_iterations_table,
                                 build_iteration_pane)
 from .align_volumes import (ALIGNMENT_STAR, load_align_volumes,
                             build_align_volumes_table, build_align_volumes_pane)
+from .maskseg import (has_maskseg_training, load_maskseg, build_maskseg_table,
+                      build_maskseg_pane)
 
 
 JOB_VIEW_CLASS = 'JobView'
@@ -460,9 +462,32 @@ class AlignVolumesView(JobView):
                                         action_id, row_cells)
 
 
+class MaskSegView(JobView):
+    """ How the training of an emw-maskseg job went (the losses and the
+    Dice of each fold per epoch, the validation Dice per tomogram, the
+    training set) and the confidence of its predictions: a row per fold, see
+    maskseg. Also while running (or after a failure), to follow the
+    training. """
+    id = 'maskseg'
+    label = 'Analyze Results'
+    jobtypes = ('emw-maskseg',)
+    statuses = ('Succeeded', 'Running', 'Failed', 'Aborted')
+
+    def available(self, job_dir):
+        return has_maskseg_training(job_dir)
+
+    def table(self, root, job_dir):
+        job_id = os.path.relpath(job_dir, root)
+        return build_maskseg_table(load_maskseg(job_dir), f'{self.label} — {job_id}')
+
+    def pane(self, root, job_dir, action_id, row_cells):
+        return build_maskseg_pane(load_maskseg(job_dir), action_id, row_cells)
+
+
 register_job_view(CtfPlotsView())
 register_job_view(MotionPlotsView())
 register_job_view(RelionIterationsView())
 register_job_view(WarpTsAlignProgressView())
 register_job_view(CoordinatesCompareView())
 register_job_view(AlignVolumesView())
+register_job_view(MaskSegView())

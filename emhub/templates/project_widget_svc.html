@@ -334,11 +334,17 @@ var TABLE_CLASSES_SUBSET_CLASSES = ['Classes3D'];
 var TABLE_INCLUDE_COL = 'include';
 var TABLE_SUBSET_ACTION = 'create-subset';
 // Edit action of the 'Coordinates Distances' job view of a set compared to
-// itself (job_views.CoordinatesCompareView): an emw-subset-ts job (Remove
+// itself (job_views.CoordinatesCompareView): an emw-subset-particles job (Remove
 // duplicate particles mode)
 var TABLE_REMOVE_DUPLICATES_ACTION = 'remove-duplicates';
 // and of two sets: an emw-merge-sets job without their overlaps
 var TABLE_MERGE_SETS_ACTION = 'merge-sets';
+// Edit actions of a TomoCoordinates table whose tomograms have selection masks
+// (emw-apply-mask, api_viewers.APPLY_MASK_ACTIONS, the options of its 'Apply
+// masks' menu): an emw-apply-mask job with the particles in the masks, or
+// outside of them
+var TABLE_APPLY_MASK_ACTION = 'apply-mask';
+var TABLE_APPLY_MASK_INVERT_ACTION = 'apply-mask-invert';
 
 // emflow handles the 'metadata' action id itself (Scipion metadata viewer),
 // the server one (STAR file metadata) is renamed for the viewer
@@ -380,9 +386,10 @@ function adaptTableViewData(tableViewData, outputPath, pointerClass) {
   if (withSubset) {
     table.columns = [{ id: TABLE_INCLUDE_COL, label: 'Selected', align: 'center', width: 70 }]
         .concat(columns);
-    table.editActions = [{
+    // After the actions of the table itself (e.g. the Apply mask ones)
+    table.editActions = (tableViewData.editActions || []).concat([{
       id: TABLE_SUBSET_ACTION, label: 'Create subset', requiresChanges: true
-    }];
+    }]);
     var items = rows.filter(function (row) { return !row.selectAll; });
     tableViewRowIds[outputPath] = items.map(function (row) { return String(row.id); });
     tableViewRowParticles[outputPath] = {};
@@ -438,7 +445,7 @@ async function buildTableViewerAnalyzeDecision(ctx, pointerClass) {
 
 // Launch a job from a 'Coordinates Distances' table (outputPath
 // '<job>#coordinates-compare[:<distance>[:<edge>]]'): without the duplicates of its
-// set (emw-subset-ts, request.actionId remove-duplicates), or merging its two
+// set (emw-subset-particles, request.actionId remove-duplicates), or merging its two
 // sets without their overlaps (emw-merge-sets, merge-sets), without the sets
 // unchecked in the table (request.edits: rowId the tomogram, columnId the set)
 async function createFromCoordinatesCompare(context, request) {
@@ -472,6 +479,30 @@ async function createFromCoordinatesCompare(context, request) {
   return { ...subsetResult,
            clearEdits: Boolean(subsetResult.success),
            refreshProject: Boolean(subsetResult.success) };
+}
+
+// Launch an emw-apply-mask job with the particles of a TomoCoordinates /
+// TomoParticles set (context.outputPath) in the masks of their tomograms, or
+// outside of them (TABLE_APPLY_MASK_INVERT_ACTION)
+async function createApplyMask(context, request) {
+  var subsetResult = null;
+  await handleRequestData(
+    Api.urls.create_apply_mask,
+    {
+      root: project_details.path,
+      entry_id: project_details.id,   // whose project the user must be able to edit
+      starPath: context.outputPath || context.starPath || '',
+      invert: request.actionId === TABLE_APPLY_MASK_INVERT_ACTION,
+    },
+    function (data) {
+      subsetResult = data.subsetResult;
+    },
+  );
+  if (!subsetResult)
+    return { success: false, message: 'Could not apply the masks.' };
+  if (subsetResult.success)
+    cache.invalidate();
+  return { ...subsetResult, refreshProject: Boolean(subsetResult.success) };
 }
 
 // Launch an emw-subset-classes job with the particles of the selected classes
@@ -1147,6 +1178,9 @@ var svc = {
     if (request.actionId === TABLE_REMOVE_DUPLICATES_ACTION
         || request.actionId === TABLE_MERGE_SETS_ACTION)
       return await createFromCoordinatesCompare(context, request);
+    if (request.actionId === TABLE_APPLY_MASK_ACTION
+        || request.actionId === TABLE_APPLY_MASK_INVERT_ACTION)
+      return await createApplyMask(context, request);
     if (request.actionId !== TABLE_SUBSET_ACTION)
       return { success: false, message: 'Unknown action: ' + request.actionId };
 

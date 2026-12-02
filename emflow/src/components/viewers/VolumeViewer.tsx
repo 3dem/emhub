@@ -2,7 +2,10 @@
 //
 // Config-driven volume viewer (tomograms, maps) with up to three tabs:
 //   - Slices: linked X/Y/Z sections (volume/VolumeSlices.tsx) with select,
-//     ruler, zoom and pan tools, contrast, crosshair and particles; zoomed,
+//     ruler, zoom and pan tools, contrast, crosshair and particles (and, with
+//     a host `onDrawing`, the mask drawing tools: contours on Z sections,
+//     lamella borders as lines on Y / X sections and moving the whole
+//     drawing, e.g. MaskDrawWizard); zoomed,
 //     the host's full-resolution crop of the view (`crop`) is drawn over the
 //     slice image.
 //   - 3D planes: three orthogonal planes in a rotatable scene, at most two
@@ -68,6 +71,7 @@ import VolumeSlices, {
   type HistoryEntry,
   type Mode,
   type SliceColorBy,
+  type SliceDrawing,
   type SliceMask,
   type VolumeSlicesHandle,
 } from "./volume/VolumeSlices";
@@ -80,6 +84,8 @@ import DisplayPanel, { BACKGROUND_COLORS, type SceneBackground } from "./volume/
 import { DETAILS } from "./volume/DensityPanel";
 import IterationsBar from "./volume/IterationsBar";
 import MaskPanel, { type MaskOptions } from "./volume/MaskPanel";
+import DrawPanel from "./volume/DrawPanel";
+import { contourSlices } from "./volume/maskDrawing";
 import OverlaysPanel, { SliceMapPanel, TILE_MAX } from "./volume/OverlaysPanel";
 import type { MapItem, OverlayOptions } from "./volume/MapsList";
 import type { IsoLayout } from "./volume/IsoSurfaceScene";
@@ -106,6 +112,7 @@ import {
   rulerLength,
   scaleText,
   sectionSize,
+  nearest,
   sliceKeys,
   volumeDataFromPane,
   type Axis,
@@ -124,6 +131,9 @@ import {
 } from "./volume/volumeMath";
 
 export type { VolumeData, VolumeDensity } from "./volume/volumeMath";
+export type { SliceBorder, SliceContour, SliceDrawing } from "./volume/VolumeSlices";
+export type { CoordinateSet } from "./volume/volumeMath";
+export { drawingTester } from "./volume/maskDrawing";
 
 export type VolumeViewerTab = "slices" | "view3d" | "volume3d";
 
@@ -300,6 +310,16 @@ export type VolumeViewerProps = VolumeViewerConfig & {
   onSelect?: (p: Vec3) => void;
   /** Called with the mask options when they change (and once at first). */
   onMaskChange?: (mask: VolumeMaskState) => void;
+  /** Contours and lamella borders drawn in the Slices tab (see
+   * SliceDrawing). With onDrawing, the contour and border tools are in its
+   * toolbar and the new drawing is sent on every change (the host keeps it
+   * and gives it back). */
+  drawing?: SliceDrawing | null;
+  onDrawing?: (d: SliceDrawing) => void;
+  /** The sets of the particles from the host, replacing those of the
+   * coordinates (same particles, `set` the index in `sets` of each one):
+   * e.g. MaskDrawWizard, in / outside of the mask being drawn. */
+  coordinateSets?: { set: number[]; sets: CoordinateSet[] } | null;
 };
 
 /** The mask options chosen by the user. */
@@ -315,7 +335,7 @@ export type VolumeViewerHandle = {
   setTool: (tool: Mode) => void;
 };
 
-const MODES: Exclude<Mode, null>[] = ["select", "ruler", "zoom", "pan"];
+const MODES: Exclude<Mode, null>[] = ["select", "ruler", "zoom", "pan", "contour", "border", "move"];
 // Volume of the 3D planes: opacity and share of the voxels start in the
 // middle of their sliders (5-100%, 1-40%)
 const VOL_OPACITY = 0.52;
@@ -552,6 +572,10 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       select: true, ruler: true, zoom: true, pan: true, particles: "auto" as boolean | "auto",
       volume: true, invert: true, lines: true, crosshair: true, denoise: true, box: true, background: true,
       ...props.tools,
+      // Only for a host that keeps the drawing
+      contour: Boolean(props.onDrawing),
+      border: Boolean(props.onDrawing),
+      move: Boolean(props.onDrawing),
     };
     if (!toolsCfg.crosshair) toolsCfg.lines = false;
     const defaults = props.defaults ?? {};
@@ -559,7 +583,10 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     const viewSize = props.viewSize ?? 520;
     const fillHeight = props.height === "fill";
 
-    const P = volume.coordinates ?? null;
+    const P0 = volume.coordinates ?? null;
+    const hostSets = props.coordinateSets;
+    const P = useMemo(() => (P0 && hostSets && hostSets.set.length === P0.x.length
+      ? { ...P0, set: hostSets.set, sets: hostSets.sets, recompute: undefined } : P0), [P0, hostSets]);
     const nPart = P ? Math.min(P.x.length, P.y.length, P.z.length) : 0;
     const hasParticles = nPart > 0 && toolsCfg.particles !== false;
     const particles = hasParticles ? P : null;
@@ -1117,7 +1144,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       history.current.push({ type: "lines" });
       setHideLines((v) => !v);
     };
-    /* Every zoom, ruler and contrast change is one step; each click goes back
+    /* Every zoom, ruler, contrast and drawing change is one step; each click goes back
        one step. With nothing left to undo it only deactivates the tool. */
     const clean = () => {
       const h = history.current.pop();
@@ -1133,8 +1160,60 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         toggleInvert(true);
       } else if (h.type === "lines") {
         setHideLines((v) => !v);
+      } else if (h.type === "drawing") {
+        slicesRef.current?.clearPending();
+        props.onDrawing?.(h.prev ?? { contours: [], borders: [] });
       }
     };
+    // Each change of the drawing is an undo step
+    // The slice of the contour edited last (where the Contours tool goes
+    // back), and the section slice of the border line edited last
+    const lastContourZ = useRef<number | null>(null);
+    const lastBorder = useRef<{ axis: "x" | "y"; index: number } | null>(null);
+    const onDrawing = props.onDrawing ? (d: SliceDrawing) => {
+      history.current.push({ type: "drawing", prev: props.drawing ?? null });
+      const before = new Map((props.drawing?.contours ?? []).map((c) => [c.z, c.points]));
+      const edited = d.contours.find((c) => before.get(c.z) !== c.points);
+      if (edited) lastContourZ.current = edited.z;
+      const lines = new Set((props.drawing?.borders ?? []).map((b) => b.points));
+      const line = d.borders.find((b) => !lines.has(b.points));
+      if (line) lastBorder.current = { axis: line.axis, index: line.index };
+      props.onDrawing!(d);
+    } : undefined;
+    // The contours are edited on their own Z slices: the tools go there
+    const contourZs = useMemo(() => contourSlices(props.drawing), [props.drawing]);
+    const zKey = keys.z.length ? keys.z[nearest(keys.z, pos.z)] : Math.round(pos.z);
+    const goToZ = useCallback((z: number) => setPos({ z }, true), [setPos]);
+    const yKey = keys.y.length ? keys.y[nearest(keys.y, pos.y)] : Math.round(pos.y);
+    const xKey = keys.x.length ? keys.x[nearest(keys.x, pos.x)] : Math.round(pos.x);
+    const borders = props.drawing?.borders;
+    /** A tool of the drawing box. What is drawn is edited on its own slice,
+     * where its points are: the Contours tool, on a Z slice without a
+     * contour, goes to the one edited last (else the nearest); the Lamella
+     * borders tool, when neither the Y nor the X slice has a border line,
+     * goes to the slice of the line edited last (else the nearest). Also
+     * when clicked again while it is the tool; on such a slice, clicking it
+     * again leaves the tool. */
+    const drawTool = useCallback((t: Mode) => {
+      if (t === "contour" && contourZs.length && !contourZs.includes(zKey)) {
+        const last = lastContourZ.current;
+        goToZ(last != null && contourZs.includes(last) ? last
+          : contourZs.reduce((b, z) => (Math.abs(z - zKey) < Math.abs(b - zKey) ? z : b)));
+        if (mode !== "contour") setTool(t);
+        return;
+      }
+      const here = (b: { axis: "x" | "y"; index: number }) => b.index === (b.axis === "y" ? yKey : xKey);
+      if (t === "border" && borders?.length && !borders.some(here)) {
+        const last = lastBorder.current;
+        const away = (b: { axis: "x" | "y"; index: number }) => Math.abs(b.index - (b.axis === "y" ? yKey : xKey));
+        const to = last && borders.some((b) => b.axis === last.axis && b.index === last.index) ? last
+          : borders.reduce((n, b) => (away(b) < away(n) ? b : n));
+        setPos({ [to.axis]: to.index }, true);
+        if (mode !== "border") setTool(t);
+        return;
+      }
+      setTool(t);
+    }, [mode, contourZs, zKey, yKey, xKey, borders, goToZ, setPos, setTool]);
 
     /* ---------- size ---------- */
     // room: the height the viewer may take (its content box): the container
@@ -1360,16 +1439,30 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     /* ---------- readout ---------- */
     // One thing at a time, depending on the active tool
     let readout: ReactNode;
-    if (mode === "ruler") {
+    // The shown mask's name (e.g. the mask file), after the position
+    const maskNote = maskCfg?.label && maskOpts.show
+      ? <> &nbsp;·&nbsp; <b>Mask</b> {maskCfg.label}</> : null;
+    // The mask drawing tools: what is drawn, and the hints (smaller, on one line)
+    const hint = (text: string) => <span className={styles.outHint}>{text}</span>;
+    if (mode === "contour" && props.onDrawing) {
+      readout = <><b>Contours</b> {props.drawing?.contours.length ?? 0} · {hint(
+        "Z: click points, click the first to close · drag a point · right-click removes it")}</>;
+    } else if (mode === "border" && props.onDrawing) {
+      const n = (side: string) => props.drawing?.borders.filter((b) => b.side === side).length ?? 0;
+      readout = <><b>Borders</b> lower {n("low")}, upper {n("high")} · {hint(
+        "Y / X: click the start and the end · drag an end · right-click removes a line")}</>;
+    } else if (mode === "move" && props.onDrawing) {
+      readout = <><b>Move</b> · {hint("drag on any slice to move all the contours and borders")}</>;
+    } else if (mode === "ruler") {
       const meas = AXES.filter((a) => rulers[a]).map((a) => rulerLength(vs, a, rulers[a]!));
       readout = meas.length ? <><b>Length</b> {meas[meas.length - 1]}</> : "Ruler: click two points to measure";
     } else if (sel >= 0 && P) {
       const setLabel = sets ? sets.sets[sets.set[sel]]?.label : null;
       readout = <><b>Particle {sel + 1}/{nPart}</b> ({P.x[sel]}, {P.y[sel]}, {P.z[sel]}){setLabel ? <> · {setLabel}</> : null}</>;
     } else if (mode === "select") {
-      readout = <><b>X</b> {pos.x} <b>Y</b> {pos.y} <b>Z</b> {pos.z} &nbsp;·&nbsp; {scaleText(vs)}</>;
+      readout = <><b>X</b> {pos.x} <b>Y</b> {pos.y} <b>Z</b> {pos.z} &nbsp;·&nbsp; {scaleText(vs)}{maskNote}</>;
     } else {
-      readout = scaleText(vs);
+      readout = <>{scaleText(vs)}{maskNote}</>;
     }
 
     /* ---------- toolbars ---------- */
@@ -1586,6 +1679,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         })}
         {modeButton("pan", "Move the volume: drag it in any direction (or right-drag / shift+drag)", <Move size={16} />)}
         {particlesButton(true)}
+        {maskButton("view3d")}
         <ToolButton title="Reset the 3D view" onClick={() => sceneRef.current?.reset()}>
           <RefreshCw size={16} />
         </ToolButton>
@@ -1602,6 +1696,10 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       pos, partsOn, drawAs, sphereRadius, volOn, inverted, active, volOpacity, volShare, volDark, volNear, volTolerance,
       filterSigma: shownSigma, mode, nearOnly: near3d, tolerance, templateLevel, particleColor,
       particleSet, setColors: colorSets, setShown: shownSets, margin: boxMargin,
+      // The same mask (and Mask button options) as over the Slices
+      mask: sliceMask,
+      // and the region of the mask drawing tools
+      drawing: props.drawing ?? null,
     };
     const sceneStateRef = useRef(sceneState);
     sceneStateRef.current = sceneState;
@@ -1648,7 +1746,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [pos, partsOn, drawAs, sphereRadius, volOn, inverted, active, volOpacity, volShare, volDark, volNear, volTolerance, shownSigma,
         mode, near3d, tolerance, templateLevel, particleColor, particleSet, colorSets?.join(), shownSets?.join(),
-        boxMargin]);
+        boxMargin, sliceMask]);
     useEffect(() => {
       sceneRef.current?.setDensity(volGrid.density);
     }, [volGrid.density, built3d, sceneError]);
@@ -1750,7 +1848,11 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
               mask={sliceMask}
               margin={boxMargin}
               colorBy={sliceColorBy}
-              corner={sliceKey}
+              drawing={props.drawing ?? null}
+              onDrawing={onDrawing}
+              corner={props.onDrawing
+                ? <><DrawPanel mode={mode} drawing={props.drawing ?? null} onTool={drawTool} />{sliceKey}</>
+                : sliceKey}
               voxelSize={vs}
               getImage={getImage}
               loadImage={loadImage}
@@ -1918,7 +2020,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
               {resStatus}
             </span>
           ) : tab === "volume3d"
-            ? <>Drag to rotate, right-drag or shift+drag to move, wheel to zoom &nbsp;·&nbsp; {scaleText(vs)}</>
+            ? <>Drag to rotate, right-drag or shift+drag to move, wheel to zoom &nbsp;·&nbsp; {scaleText(vs)}{maskNote}</>
             : readout}
         </div>
       </div>
