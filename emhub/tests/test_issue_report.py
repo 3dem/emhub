@@ -272,10 +272,24 @@ class TestIssueReport(unittest.TestCase):
         self.assertIn('chronological', r.get('error', ''))
 
     def test_report_page(self):
+        """ The Instrument Help page opens the dialog with the url arguments. """
+        html = self.content(self.other, content_id='issue_report', booking_id='12')
+        self.assertIn('Instrument Help', html)
+        self.assertIn('showIssueReport({"booking_id": "12"})', html)
+
+    def test_report_dialog(self):
         self.report(title='Visible open issue')
-        html = self.content(self.other, content_id='issue_report',
+        html = self.content(self.other, content_id='issue_report_dialog',
                             resource_id=str(self.krios.id))
         self.assertIn('Report an instrument problem', html)
+        self.assertIn('modal-dialog', html)
+        for button in ['Send to staff', 'Clear form', 'Cancel']:
+            self.assertIn(button, html)
+        self.assertNotIn('Issues in Logbooks', html)
+        # No booking: no booking card, the instrument is picked in step 1
+        self.assertIn('var REPORT_FOR = null;', html)
+        self.assertNotIn('id="ir-for"', html)
+        self.assertIn('Which instrument?', html)
         self.assertIn('Krios01', html)
         self.assertIn('Visible open issue', html)
         self.assertNotIn('Arctica01', html)  # no logbook
@@ -294,10 +308,10 @@ class TestIssueReport(unittest.TestCase):
 
     def test_no_logbook_notice(self):
         """ Staff see which instruments have no logbook (no reports there). """
-        html = self.content(self.manager, content_id='issue_report')
+        html = self.content(self.manager, content_id='issue_report_dialog')
         self.assertIn('Create Instrument Logbook', html)
         self.assertRegex(html, r'Without one: [^<]*Arctica01')
-        html = self.content(self.other, content_id='issue_report')
+        html = self.content(self.other, content_id='issue_report_dialog')
         self.assertNotIn('Create Instrument Logbook', html)
 
     def test_logbook_form_defaults(self):
@@ -371,16 +385,24 @@ class TestIssueReport(unittest.TestCase):
 
     def test_report_from_booking(self):
         bid = self.booking(self.krios, -2, -0.01, title='Yesterday booking')
-        def _selected(user):
-            import re
-            html = self.content(user, content_id='issue_report', booking_id=str(bid))
-            sessions = json.loads(re.search(r'var SESSIONS = (.*?);\n', html).group(1))
-            index = json.loads(re.search(r'selectedSession = (.*?);\n', html).group(1))
-            return None if index is None else sessions[index]
+        def _dialog(user):
+            html = self.content(user, content_id='issue_report_dialog', booking_id=str(bid))
+            report_for = json.loads(re.search(r'var REPORT_FOR = (.*?);\n', html).group(1))
+            selected = json.loads(re.search(r'var selected = (.*?);\n', html).group(1))
+            return html, report_for, selected
 
-        self.assertEqual(_selected(self.reporter)['booking_id'], bid)
-        # Not the owner or PI: the booking is not selected
-        self.assertIsNone(_selected(self.other))
+        html, report_for, selected = _dialog(self.reporter)
+        self.assertEqual(report_for['booking_id'], bid)
+        self.assertIn(f'#{bid} Yesterday booking', html)
+        # The instrument of the booking is fixed, in the booking card
+        self.assertEqual(selected, self.krios.id)
+        self.assertIn('id="ir-for"', html)
+        self.assertNotIn('Which instrument?', html)
+        # Not the owner or PI: reported for no booking, any instrument
+        html, report_for, selected = _dialog(self.other)
+        self.assertIsNone(report_for)
+        self.assertNotIn('id="ir-for"', html)
+        self.assertIn('Which instrument?', html)
 
         r = self.report(booking_id=str(bid), title='From a booking')
         self.assertEqual(self.entry(r['entry']['id']).extra['data']['booking_id'], bid)

@@ -2,6 +2,6 @@
    if the user can report from the booking of 'report_session' (see
    dc_issues.can_report_issue). Same icon and color as in the dashboard. #}
 {% if report_session and report_session.booking|can_report_issue %}
-    <a class="btn btn-light border btn-sm mt-2" href="{{ url_for_content('issue_report', session_id=report_session.id) }}">
+    <a class="btn btn-light border btn-sm mt-2" href="javascript:showIssueReport({session_id: {{ report_session.id }}})">
         <i class="fas fa-exclamation-triangle text-warning mr-1"></i> Report an instrument problem</a>
 {% endif %}

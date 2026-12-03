@@ -168,6 +168,16 @@ function showEntryReport(entry_id) {
         get_ajax_content("entry_report", {entry_id: entry_id}));
 }  // function showEntryReport
 
+/**
+ * Show the dialog to report an instrument problem (Instrument Help).
+ * @param args: optional {booking_id} or {session_id} (its instrument is
+ *     fixed), or {resource_id} to preselect an instrument.
+ */
+function showIssueReport(args) {
+    show_modal_from_ajax('issue-report-modal',
+        get_ajax_content("issue_report_dialog", args || {}));
+}  // function showIssueReport
+
 function showEntryHistory(item_id, inventory_id) {
     window.inventoryHistoryContext = {item_id: item_id, inventory_id: inventory_id};
     load_main_content('inventory_item_history', {item_id: item_id});

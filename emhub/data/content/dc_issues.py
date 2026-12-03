@@ -231,43 +231,19 @@ def register_content(dc):
                 'severity': sev, 'status': issue_status(data),
                 'pending': issue_pending(data)}
 
-    def _my_sessions(user, instrument_ids):
-        """ The user's bookings around now and running sessions on the
-        instruments that accept reports, newest first (from #190). """
-        dm = _dm()
-        now = dm.now()
-        since = (now - dt.timedelta(days=2)).strftime('%Y-%m-%d')
-        uid = int(user.id)
-        items, seen = [], set()
-
-        def _add(booking, session):
-            rid = (session or booking).resource_id
-            if rid not in instrument_ids:
-                return
-            if session is not None:
-                seen.add(session.id)
-            items.append(_session_item(booking, session))
-
-        bookings = dm.get_bookings(condition=f"(owner_id={uid} OR operator_id={uid} "
-                                             f"OR creator_id={uid}) AND type='booking' "
-                                             f"AND end>='{since}'")
-        for b in bookings:
-            if b.start - dt.timedelta(hours=1) <= now <= b.end + dt.timedelta(hours=2):
-                sessions = sorted(b.session or [], key=lambda s: s.id)
-                _add(b, sessions[-1] if sessions else None)
-        # Sessions stay 'active' after they end: one without a booking counts
-        # only if it started recently
-        for s in dm.get_sessions(condition=f"operator_id={uid} AND start>='{since}'"):
-            if (s.id not in seen and s.booking_id is None and s.status == 'active'
-                    and s.start and s.start >= now - dt.timedelta(hours=12)
-                    and (s.end is None or s.end >= now - dt.timedelta(hours=2))):
-                _add(None, s)
-        items.sort(key=lambda x: x['start'], reverse=True)
-        return items
-
-    # ------------------------- Report page -----------------------------------
+    # ------------------------- Report dialog ---------------------------------
     @dc.content
     def issue_report(**kwargs):
+        """ Instrument Help page: opens the report dialog (old links and the
+        emails point here), with the booking/session it was opened for. """
+        dc.check_user_access('issue_report')
+        return {'report_args': {k: str(kwargs[k]) for k in ('session_id', 'booking_id', 'resource_id')
+                                if kwargs.get(k)}}
+
+    @dc.content
+    def issue_report_dialog(**kwargs):
+        """ Report dialog (see showIssueReport in emhub_forms.js). Opened for a
+        booking or session (booking_id/session_id), its instrument is fixed. """
         dm = _dm()
         user = dc.app.user
         dc.check_user_access('issue_report')
@@ -278,33 +254,31 @@ def register_content(dc):
 
         instruments, no_logbook = _instruments(config)
         by_id = {i['id']: i for i in instruments}
-        sessions = _my_sessions(user, set(by_id))
 
-        # Reporting from a booking (dashboard) or a session (session page):
-        # select its instrument and the booking/session, also for past ones
-        selected_session = None
+        # The booking/session it was opened for, also past ones (if allowed)
         booking = session = None
         if sid := int(kwargs.get('session_id', 0) or 0):
             session = dm.get_session_by(id=sid)
             booking = session.booking if session else None
         elif bid := int(kwargs.get('booking_id', 0) or 0):
             booking = dm.get_booking_by(id=bid)
+        report_for = None
         if booking is not None and can_report_issue(booking) and booking.resource_id in by_id:
             if session is None and booking.session:
                 session = sorted(booking.session, key=lambda s: s.id)[-1]
-            item = _session_item(booking, session)
-            selected_session = next(
-                (i for i, s in enumerate(sessions) if s['booking_id'] == item['booking_id']
-                 and s['session_id'] == item['session_id']), None)
-            if selected_session is None:
-                sessions.insert(0, item)
-                selected_session = 0
+            report_for = _session_item(booking, session)
+            report_for.update({
+                'booking_title': booking.title,
+                'start': dm.dt_as_local(booking.start).strftime('%Y/%m/%d %H:%M'),
+                'end': dm.dt_as_local(booking.end).strftime('%Y/%m/%d %H:%M'),
+                'owner': booking.owner.name if booking.owner else '',
+                'session_name': session.name if session else '',
+                'instrument': by_id[booking.resource_id]['name'],
+            })
 
-        selected = int(kwargs.get('resource_id', 0) or 0)
-        if selected_session is not None:
-            selected = sessions[selected_session]['resource_id']
-        elif selected not in by_id:
-            selected = sessions[0]['resource_id'] if sessions else None
+        selected = report_for['resource_id'] if report_for else int(kwargs.get('resource_id', 0) or 0)
+        if selected not in by_id:
+            selected = None
 
         # Open issues per instrument, and the user's own recent reports
         open_issues, my_reports = {}, []
@@ -316,25 +290,18 @@ def register_content(dc):
             if e.creation_user_id == user.id and len(my_reports) < 5:
                 my_reports.append(_issue_summary(e, config))
 
-        submitted = int(kwargs.get('submitted', 0) or 0)
-        submitted = next((r for r in my_reports if r['id'] == submitted), None)
-        pi = user.get_pi()
-
         return {
             'instruments': instruments,
             'selected_instrument_id': selected,
-            'selected_session': selected_session,
-            'sessions': [dict(s, start=s['start'].isoformat()) for s in sessions],
-            'reporter': {'name': user.name, 'email': user.email or '',
-                         'pi': pi.name if pi and pi != user else ''},
+            'report_for': report_for,
+            'report_args': {k: str(kwargs[k]) for k in ('session_id', 'booking_id', 'resource_id')
+                            if kwargs.get(k)},
+            'reporter': {'name': user.name},
             'open_issues': {rid: [dict(i, date=i['date'].isoformat()) for i in issues]
                             for rid, issues in open_issues.items()},
             'my_reports': my_reports,
-            'submitted': submitted,
-            'is_manager': user.is_manager,
             # Only staff can fix it: create the logbooks in the Logbooks page
             'no_logbook': no_logbook if user.is_manager else [],
-            'facility_name': config.get('facility_name', ''),
             'staff_phone': config.get('staff_phone', ''),
             'issues_config': {
                 'severities': config.get('severities', []),
