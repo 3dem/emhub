@@ -1,0 +1,13 @@
+{# Shared pills for the Microscope Issues pages #}
+{% set MI_STATUS_CLASS = {'new': 'st-new', 'acknowledged': 'st-open', 'investigating': 'st-open',
+                          'waiting_vendor': 'st-wait', 'reopened': 'st-new', 'resolved': 'st-done',
+                          'closed': 'st-done', 'duplicate': 'st-muted'} %}
+
+{% macro severity_badge(severity, severities) -%}
+    {% set label = severities[severity].label if severity in severities else severity %}
+    <span class="pill {{ severity }}">{{ label }}</span>
+{%- endmacro %}
+
+{% macro status_badge(status) -%}
+    <span class="pill {{ MI_STATUS_CLASS.get(status, 'st-muted') }}">{{ status|replace('_', ' ')|capitalize }}</span>
+{%- endmacro %}

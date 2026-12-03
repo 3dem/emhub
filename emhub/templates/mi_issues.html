@@ -1,0 +1,231 @@
+{% import "mi_macros.html" as mi %}
+{% include "mi_common.html" %}
+
+{% include "mi_style.html" %}
+
+<div class="mi">
+<div class="wrap">
+    <header class="top">
+        <div class="tophead">
+            <div>
+                <p class="fac">{{ facility_name }}</p>
+                <h1>Issue log</h1>
+                <p class="sub">Every reported problem and its history. Only EMhub managers can see this page.</p>
+            </div>
+            <div class="actions" style="margin: 0">
+                <button type="button" class="btn-mi" data-toggle="modal" data-target="#mi-notice-modal">
+                    <i class="fas fa-bullhorn"></i> Post a notice</button>
+                <a class="btn-mi primary" href="{{ url_for_content('mi_report') }}"><i class="fas fa-plus"></i> Report an issue</a>
+            </div>
+        </div>
+        {% set active = 'mi_issues' %}
+        {% include 'mi_tabs.html' %}
+    </header>
+
+    <div id="mi-notices">
+    {% for n in notices %}
+        <div class="notice l-{{ n.level }}">
+            <i class="fas fa-bullhorn"></i>
+            <div class="nbody">
+                <div><b>{{ n.instrument_name or 'All instruments' }}</b>
+                    {% if n.expires_at %}<span class="meta"> · until {{ n.expires_at|pretty_datetime }}</span>{% endif %}
+                    <p class="mb-0">{{ n.message }}</p></div>
+                <button type="button" class="btn-mi small ghost mi-remove-notice" data-id="{{ n.id }}">Remove</button>
+            </div>
+        </div>
+    {% endfor %}
+    </div>
+
+    <dl class="stats">
+        <div class="stat"><span class="ic"><i class="fas fa-inbox"></i></span>
+            <div><dt>Open issues</dt><dd>{{ stats.open }}</dd></div></div>
+        <div class="stat {{ 'red' if stats.urgent }}"><span class="ic"><i class="fas fa-exclamation-triangle"></i></span>
+            <div><dt>Stop now or blocked</dt><dd>{{ stats.urgent }}</dd></div></div>
+        <div class="stat {{ 'amber' if stats.new }}"><span class="ic"><i class="fas fa-hourglass-half"></i></span>
+            <div><dt>Waiting for a first response</dt><dd>{{ stats.new }}</dd></div></div>
+        <div class="stat"><span class="ic"><i class="fas fa-user"></i></span>
+            <div><dt>Assigned to me</dt><dd>{{ stats.mine }}</dd></div></div>
+    </dl>
+
+    <div class="insts" aria-label="Open issues per instrument">
+        {% for inst in instruments %}
+            {% set n = open_counts.get(inst.id, 0) %}
+            {% set on = filters.instrument_id == inst.id %}
+            <a class="inst {{ 'urgent' if urgent_counts.get(inst.id) else ('busy' if n) }} {{ 'on' if on }}"
+               href="{{ url_for_content('mi_issues', status=filters.status) if on else url_for_content('mi_issues', instrument_id=inst.id, status=filters.status) }}"
+               title="{{ n }} open issue(s)">{{ inst.name }} <b>{{ n }}</b></a>
+        {% endfor %}
+    </div>
+
+    <div class="tablecard">
+        <form class="toolbar" id="mi-filters" method="get" action="{{ url_for('main') }}">
+            <input type="hidden" name="content_id" value="mi_issues">
+            <input type="hidden" name="status" value="{{ filters.status }}">
+            <div class="seg" role="group" aria-label="Status">
+                {% for value, label in [('open', 'Open'), ('closed', 'Closed'), ('all', 'All')] %}
+                    <a href="#" data-status="{{ value }}" class="{{ 'on' if filters.status == value }}">{{ label }}</a>
+                {% endfor %}
+            </div>
+            <select name="instrument_id" aria-label="Instrument">
+                <option value="">All instruments</option>
+                {% for inst in instruments %}
+                    <option value="{{ inst.id }}" {{ 'selected' if filters.instrument_id == inst.id }}>{{ inst.name }}</option>
+                {% endfor %}
+            </select>
+            <select name="assigned" aria-label="Assigned">
+                {% for value, label in [('', 'Assigned to anyone'), ('me', 'Assigned to me'), ('none', 'Not assigned')] %}
+                    <option value="{{ value }}" {{ 'selected' if (filters.assigned or '') == value }}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <label class="check"><input type="checkbox" name="mine" value="1" {{ 'checked' if filters.mine }}> Reported by me</label>
+            <label class="check"><input type="checkbox" name="staff" value="1" {{ 'checked' if filters.staff }}> Found by staff</label>
+            <div class="search"><i class="fas fa-search"></i>
+                <input type="text" id="mi-search" placeholder="Search tickets, problems, people" aria-label="Search"></div>
+        </form>
+
+        <table class="mi-table" id="mi-issues-table">
+            <thead>
+                <tr>
+                    <th>Ticket</th>
+                    <th>Problem</th>
+                    <th>Instrument</th>
+                    <th>Urgency</th>
+                    <th>Status</th>
+                    <th>Reported</th>
+                    <th>Assigned</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for issue in issues %}
+                <tr data-href="{{ url_for_content('mi_issue', issue_id=issue.id) }}">
+                    <td class="tk"><a href="{{ url_for_content('mi_issue', issue_id=issue.id) }}">{{ issue.ticket }}</a></td>
+                    <td><div class="t-title">{{ issue.title }}</div>
+                        <div class="t-sub">{{ areas.get(issue.problem_area, issue.problem_area) }}</div></td>
+                    <td>{{ issue.instrument_name }}</td>
+                    <td data-order="{{ severities[issue.severity].rank if issue.severity in severities else 0 }}">
+                        {{ mi.severity_badge(issue.severity, severities) }}</td>
+                    <td>{{ mi.status_badge(issue.status) }}</td>
+                    <td class="when" data-order="{{ issue.reported_at }}">
+                        <div class="t-title mi-ago" data-at="{{ issue.reported_at }}" title="{{ issue.reported_at|pretty_datetime }}">{{ issue.reported_at|pretty_datetime }}</div>
+                        <div class="t-sub">{{ issue.reporter_name }}{% if issue.staff_report %} <span class="pill st-muted small-pill">Staff</span>{% endif %}</div></td>
+                    <td>{% if issue.assignee_name %}<span class="avatar">{{ issue.assignee_name.split()|map('first')|join('')|upper|truncate(2, True, '') }}</span>{{ issue.assignee_name }}
+                        {% else %}<span class="nobody">Nobody</span>{% endif %}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="mi-notice-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Post a service notice</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="mi-notice-instrument">Instrument</label>
+                    <select class="form-control" id="mi-notice-instrument">
+                        <option value="">All instruments</option>
+                        {% for inst in instruments %}<option value="{{ inst.id }}">{{ inst.name }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="mi-notice-message">Message</label>
+                    <textarea class="form-control" id="mi-notice-message" rows="3" maxlength="1000"
+                              placeholder="e.g. Krios01 is down for a cryo-cycle until Friday 10:00"></textarea>
+                </div>
+                <div class="form-row">
+                    <div class="form-group col-6">
+                        <label for="mi-notice-level">Level</label>
+                        <select class="form-control" id="mi-notice-level">
+                            <option value="info">Information</option>
+                            <option value="warning" selected>Warning</option>
+                            <option value="danger">Instrument down</option>
+                        </select>
+                    </div>
+                    <div class="form-group col-6">
+                        <label for="mi-notice-for">Show it</label>
+                        <select class="form-control" id="mi-notice-for">
+                            <option value="">Until I remove it</option>
+                            <option value="today">Until the end of today</option>
+                            <option value="24">For 24 hours</option>
+                            <option value="72">For 3 days</option>
+                            <option value="168">For 1 week</option>
+                            <option value="date">Until a date and time...</option>
+                        </select>
+                        <input type="datetime-local" class="form-control mt-2" id="mi-notice-expires"
+                               style="display: none" aria-label="Show until">
+                    </div>
+                </div>
+                <div class="alert alert-danger mb-0" id="mi-notice-error" style="display: none"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="mi-notice-ok">Post</button>
+            </div>
+        </div>
+    </div>
+</div>
+</div>
+
+<script>
+    function miReload() {
+        $('.modal').modal('hide'); $('.modal-backdrop').remove();
+        load_main_content('mi_issues', {{ filters|tojson }});
+    }
+    function localIso(d) {
+        d = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+        return d.toISOString().slice(0, 16);
+    }
+    function noticeUntil() {
+        var v = $('#mi-notice-for').val(), d = new Date();
+        if (!v) return null;
+        if (v === 'date') return $('#mi-notice-expires').val() || null;
+        if (v === 'today') { d.setHours(23, 59, 0, 0); return localIso(d); }
+        return localIso(new Date(d.getTime() + parseInt(v, 10) * 3600000));
+    }
+    $('#mi-notice-for').on('change', function () {
+        var pick = $(this).val() === 'date';
+        $('#mi-notice-expires').toggle(pick).attr('min', localIso(new Date()));
+        if (pick) $('#mi-notice-expires').trigger('focus');
+    });
+    $('#mi-notice-ok').on('click', function () {
+        MI.post('/notices', {
+            instrument_id: $('#mi-notice-instrument').val() || null,
+            message: $('#mi-notice-message').val(),
+            level: $('#mi-notice-level').val(),
+            expires_at: noticeUntil()
+        }, miReload, '#mi-notice-error');
+    });
+    $('.mi-remove-notice').on('click', function () {
+        MI.post('/notices/' + $(this).data('id') + '/remove', {}, miReload);
+    });
+    // "5 min ago", "3 h ago", "2 days ago"; the exact time is in the tooltip
+    $('.mi-ago').each(function () {
+        var t = Date.parse($(this).data('at'));
+        if (isNaN(t)) return;
+        var m = Math.max(0, Math.round((Date.now() - t) / 60000));
+        $(this).text(m < 1 ? 'Just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago'
+                     : Math.round(m / 1440) + ' days ago');
+    });
+    var table = $('#mi-issues-table').DataTable({
+        pageLength: 25,
+        autoWidth: false,
+        dom: 'rt<"tablefoot"ip>',
+        order: [[5, "desc"]],
+        language: {emptyTable: "No issues match these filters.", info: "_TOTAL_ issues",
+                   infoEmpty: "", infoFiltered: "(of _MAX_)"}
+    });
+    $('#mi-search').on('input', function () { table.search(this.value).draw(); });
+    $('#mi-issues-table tbody').on('click', 'tr[data-href]', function (e) {
+        if (!$(e.target).closest('a').length) window.location.href = $(this).data('href');
+    });
+    $('#mi-filters select, #mi-filters input[type=checkbox]').on('change', function () { $('#mi-filters').submit(); });
+    $('#mi-filters .seg a').on('click', function (e) {
+        e.preventDefault();
+        $('#mi-filters [name=status]').val($(this).data('status'));
+        $('#mi-filters').submit();
+    });
+</script>
