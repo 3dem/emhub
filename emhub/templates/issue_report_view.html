@@ -28,6 +28,11 @@
         {% if data.contact %}
             <dt class="col-sm-3">Where to find them</dt><dd class="col-sm-9">{{ data.contact }}</dd>
         {% endif %}
+        {% if booking %}
+            <dt class="col-sm-3">Booking</dt>
+            <dd class="col-sm-9">{{ booking.title }} <small class="text-muted">({{ booking|booking_span }},
+                {{ booking.owner.name if booking.owner else '' }})</small></dd>
+        {% endif %}
         {% if session %}
             <dt class="col-sm-3">EMhub session</dt>
             <dd class="col-sm-9"><a href="{{ url_for_content('session_details', session_id=session.id) }}" target="_blank">{{ session.name }}</a></dd>

@@ -90,6 +90,10 @@
             </span>
             <small class="text-muted mr-4">last movie {{ state.sinceStr }} ago</small>
             <small class="text-muted">updated {{ updated }}</small>
+            {% if otf_session is defined and otf_session and otf_session.booking|can_report_issue %}
+                <a class="ml-3" href="{{ url_for_content('issue_report', session_id=otf_session.id) }}" title="Report an instrument problem">
+                    <i class="fas fa-exclamation-triangle text-warning"></i></a>
+            {% endif %}
             <button type="button" class="btn btn-sm otf-theme-toggle ml-3"
                     onclick="otfToggleTheme()" title="Switch between light and dark mode">
                 <span class="otf-theme-to-dark"><i class="fas fa-moon"></i> Dark</span>

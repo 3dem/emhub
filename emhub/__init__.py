@@ -499,6 +499,8 @@ def create_app(test_config=None):
 
     app.jinja_env.filters['booking_active_today'] = app.dc.booking_active_today
     app.jinja_env.filters['booking_to_event'] = app.dc.booking_to_event
+    # Report an instrument problem from a booking (dashboard, session pages)
+    app.jinja_env.filters['can_report_issue'] = app.dc.can_report_issue
 
     app.is_devel = (os.environ.get('FLASK_ENV', None) == 'development')
     app.version = __version__

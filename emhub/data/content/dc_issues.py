@@ -64,6 +64,15 @@ def issue_pending(data):
     return issue_status(data) != SOLVED and len(data.get('actions') or []) <= 1
 
 
+def in_report_window(dm, booking):
+    """ Problems can be reported from a booking from its first day until one
+    day after its last day (local dates). """
+    today = dm.now().date()
+    start = dm.dt_as_local(booking.start).date()
+    end = dm.dt_as_local(booking.end).date() + dt.timedelta(days=1)
+    return start <= today <= end
+
+
 def register_content(dc):
 
     def _dm():
@@ -123,6 +132,58 @@ def register_content(dc):
             })
         return instruments, no_logbook
 
+    def _report_resource_ids():
+        """ Ids of the resources that accept reports, computed once per
+        request (the dashboard checks many bookings). """
+        try:
+            cache = flask.g
+        except RuntimeError:  # Outside of a request
+            cache = None
+        if cache is not None and 'issue_report_rids' in cache:
+            return cache.issue_report_rids
+        config = _config()
+        rids = set()
+        if config.get('problem_areas'):
+            exclude = set(config.get('exclude_resources') or [])
+            logbooks = _logbooks()
+            rids = {r.id for r in _dm().get_resources()
+                    if r.id in logbooks and r.is_active and r.name not in exclude}
+        if cache is not None:
+            cache.issue_report_rids = rids
+        return rids
+
+    def can_report_issue(booking):
+        """ True if the current user can report a problem from this booking,
+        on instruments that accept reports: managers at any time (also to
+        record past problems), the owner of the booking or its PI from the
+        first day of the booking until one day after it. Used by the
+        dashboard and the session pages. """
+        user = dc.app.user
+        if (booking is None or booking.type != 'booking'
+                or not getattr(user, 'is_authenticated', False)):
+            return False
+        if not user.is_manager:
+            owner = booking.owner
+            pi = owner.get_pi() if owner else None
+            if user.id not in {owner.id if owner else None, pi.id if pi else None}:
+                return False
+            if not _dm().check_user_access('issue_report'):
+                return False
+            if not in_report_window(_dm(), booking):
+                return False
+        return booking.resource_id in _report_resource_ids()
+
+    # Template filter (see emhub/__init__.py): {% if booking|can_report_issue %}
+    dc.can_report_issue = can_report_issue
+
+    def _session_item(booking, session):
+        """ Booking or session to choose in the report page. """
+        return {'booking_id': booking.id if booking else None,
+                'session_id': session.id if session else None,
+                'name': session.name if session else booking.title,
+                'resource_id': (session or booking).resource_id,
+                'start': (booking or session).start}
+
     def _issues(condition=None):
         """ All issue entries, newest first. """
         cond = f"type='{ISSUE_TYPE}'" + (f" AND {condition}" if condition else '')
@@ -159,12 +220,7 @@ def register_content(dc):
                 return
             if session is not None:
                 seen.add(session.id)
-            items.append({
-                'booking_id': booking.id if booking else None,
-                'session_id': session.id if session else None,
-                'name': session.name if session else booking.title,
-                'resource_id': rid,
-                'start': (booking or session).start})
+            items.append(_session_item(booking, session))
 
         bookings = dm.get_bookings(condition=f"(owner_id={uid} OR operator_id={uid} "
                                              f"OR creator_id={uid}) AND type='booking' "
@@ -198,8 +254,30 @@ def register_content(dc):
         by_id = {i['id']: i for i in instruments}
         sessions = _my_sessions(user, set(by_id))
 
+        # Reporting from a booking (dashboard) or a session (session page):
+        # select its instrument and the booking/session, also for past ones
+        selected_session = None
+        booking = session = None
+        if sid := int(kwargs.get('session_id', 0) or 0):
+            session = dm.get_session_by(id=sid)
+            booking = session.booking if session else None
+        elif bid := int(kwargs.get('booking_id', 0) or 0):
+            booking = dm.get_booking_by(id=bid)
+        if booking is not None and can_report_issue(booking) and booking.resource_id in by_id:
+            if session is None and booking.session:
+                session = sorted(booking.session, key=lambda s: s.id)[-1]
+            item = _session_item(booking, session)
+            selected_session = next(
+                (i for i, s in enumerate(sessions) if s['booking_id'] == item['booking_id']
+                 and s['session_id'] == item['session_id']), None)
+            if selected_session is None:
+                sessions.insert(0, item)
+                selected_session = 0
+
         selected = int(kwargs.get('resource_id', 0) or 0)
-        if selected not in by_id:
+        if selected_session is not None:
+            selected = sessions[selected_session]['resource_id']
+        elif selected not in by_id:
             selected = sessions[0]['resource_id'] if sessions else None
 
         # Open issues per instrument, and the user's own recent reports
@@ -219,6 +297,7 @@ def register_content(dc):
         return {
             'instruments': instruments,
             'selected_instrument_id': selected,
+            'selected_session': selected_session,
             'sessions': [dict(s, start=s['start'].isoformat()) for s in sessions],
             'reporter': {'name': user.name, 'email': user.email or '',
                          'pi': pi.name if pi and pi != user else ''},
@@ -269,6 +348,12 @@ def register_content(dc):
         if entry.extra is None:
             entry.extra = {}
         data = entry.extra.setdefault('data', {})
+
+        if bid := str(data.get('booking_id') or '').strip():
+            booking = dm.get_booking_by(id=int(bid)) if bid.isdigit() else None
+            if booking is None or booking.resource_id != resource.id:
+                raise Exception(f"Invalid booking {bid} for {resource.name}.")
+            data['booking_id'] = booking.id
 
         itype = _resource_type(config, resource)
         area = next((a for a in _areas(config, itype)
@@ -370,8 +455,13 @@ def register_content(dc):
         if sid := str(data.get('session_id') or '').strip():
             if sid.isdigit():
                 session = dm.get_session_by(id=int(sid))
+        booking = None
+        if bid := str(data.get('booking_id') or '').strip():
+            if bid.isdigit():
+                booking = dm.get_booking_by(id=int(bid))
 
         return {
+            'booking': booking,
             'entry': entry,
             'issue': _issue_summary(entry, config),
             'data': data,

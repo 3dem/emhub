@@ -118,6 +118,9 @@
                         {% if current_user.is_admin %}
                             {% set otf_links = [('href-workflow', 'fa-sitemap', 'Show Workflow', url_for_content('session_workflow', session_id=session.id))] + otf_links %}
                         {% endif %}
+                        {% if s.booking|can_report_issue %}
+                            {% set otf_links = [('href-report-issue', 'fa-exclamation-triangle text-warning', 'Report an instrument problem', url_for_content('issue_report', session_id=s.id))] + otf_links %}
+                        {% endif %}
                         {% call dash_card('OTF', otf_links) %}
                             <h3 class="font-weight-bold text-nowrap mb-2" style="color: #3d405c">{{ s.otf_status }}</h3>
                             {% if s.otf_status == 'failed' and otf_extra.get('error') %}

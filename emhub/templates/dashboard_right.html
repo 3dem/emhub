@@ -46,6 +46,7 @@
                             {% elif b.type == 'request' %}
                                 <a href="javascript:createBookingFromEntry({{ b.id }})"><i class="far fa-calendar" style="color: red"></i></a>
                             {% endif %}
+                            {% if b|can_report_issue %}<a href="{{ url_for_content('issue_report', booking_id=b.id) }}" title="Report an instrument problem"><i class="fas fa-exclamation-triangle text-warning ml-1"></i></a>{% endif %}
                         </td>
                     </tr>
                     {% if not compact %}

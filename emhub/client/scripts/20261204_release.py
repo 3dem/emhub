@@ -464,6 +464,7 @@ ISSUE_REPORT_FORM = {
         {"id": "problem_area", "label": "Problem area (id)"},
         {"id": "symptoms", "label": "Symptoms (ids, comma separated)"},
         {"id": "session_id", "label": "EMhub session id"},
+        {"id": "booking_id", "label": "EMhub booking id"},
         {"id": "contact", "label": "Where to find the reporter"},
         {"id": "tried", "label": "Checks done by the reporter", "type": "text"},
         {"id": "photo1_file", "label": "Photo 1", "type": "file_image"},

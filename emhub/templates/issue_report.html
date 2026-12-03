@@ -414,6 +414,7 @@
                 problem_area: state.area.id,
                 symptoms: state.symptoms.join(','),
                 session_id: session && session.session_id ? String(session.session_id) : '',
+                booking_id: session && session.booking_id ? String(session.booking_id) : '',
                 contact: $('#ir-contact').val().trim(),
                 tried: tried.join('\n')
             }}
@@ -471,9 +472,11 @@
     $('.ir-send').on('click', function () { if (!$(this).prop('disabled')) send(); });
 
     renderSeverities();
-    var selected = {{ selected_instrument_id|tojson }};
+    var selected = {{ selected_instrument_id|tojson }}, selectedSession = {{ selected_session|tojson }};
     if (selected) {
-        var si = SESSIONS.findIndex(function (s) { return s.resource_id === selected; });
+        // The booking/session it was opened from, else the user's current one there
+        var si = selectedSession !== null ? selectedSession :
+            SESSIONS.findIndex(function (s) { return s.resource_id === selected; });
         if (si >= 0) $('#ir-session').val(String(si));
         selectInstrument(selected);
     } else {

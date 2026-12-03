@@ -98,6 +98,7 @@ class TestIssueReport(unittest.TestCase):
                           'id', 'email', 'name')
         cls.krios = _ns(dm.get_resource_by(name='Krios01'), 'id', 'name')
         cls.vitrobot = _ns(dm.get_resource_by(name='Vitrobot01'), 'id', 'name')
+        cls.arctica_id = dm.get_resource_by(name='Arctica01').id
 
         # Set up the forms as the script does, with the real problem areas
         script = load_script()
@@ -316,6 +317,78 @@ class TestIssueReport(unittest.TestCase):
         r = client.post('/get_content', data={'content_id': 'logbooks'})
         self.assertEqual(r.status_code, 200)
         self.assertIn('Empty menu', r.get_data(as_text=True))
+
+    # ------------------------- reporting from a booking ----------------------
+    def booking(self, resource, start_days, end_days, owner=None, title='B'):
+        """ Booking from now + start_days to now + end_days (can be < 0). """
+        import datetime as dt
+        with self.app.app_context():
+            dm = self.app.dm
+            now = dm.now()
+            owner_id = (owner or self.reporter).id
+            # All user ids given: create_basic_booking does not use dm._user
+            b = dm.create_basic_booking({
+                'resource_id': resource.id, 'title': title, 'type': 'booking',
+                'start': now + dt.timedelta(days=start_days),
+                'end': now + dt.timedelta(days=end_days),
+                'owner_id': owner_id, 'operator_id': self.manager.id,
+                'creator_id': self.manager.id})
+            dm._db_session.add(b)
+            dm._db_session.commit()
+            return b.id
+
+    def can_report(self, user_id, booking_id):
+        import flask_login
+        with self.app.test_request_context():
+            dm = self.app.dm
+            flask_login.login_user(dm.get_user_by(id=user_id))
+            return self.app.dc.can_report_issue(dm.get_booking_by(id=booking_id))
+
+    def test_can_report_issue(self):
+        now = self.booking(self.krios, -0.1, 0.1)
+        ended_today = self.booking(self.krios, -2, -0.01)
+        old = self.booking(self.krios, -5, -3)
+        future = self.booking(self.krios, 1.5, 2)
+        no_logbook = self.booking(SimpleNamespace(id=self.arctica_id), -0.1, 0.1)
+        with self.app.app_context():
+            pi = self.app.dm.get_user_by(id=self.reporter.id).get_pi()
+            pi_id = pi.id if pi else None
+
+        self.assertTrue(self.can_report(self.reporter.id, now))  # owner
+        self.assertTrue(self.can_report(self.reporter.id, ended_today))
+        self.assertFalse(self.can_report(self.reporter.id, old))
+        self.assertFalse(self.can_report(self.reporter.id, future))
+        self.assertFalse(self.can_report(self.reporter.id, no_logbook))
+        self.assertFalse(self.can_report(self.other.id, now))  # not owner or PI
+        # Managers at any time, also to record past problems
+        self.assertTrue(self.can_report(self.manager.id, now))
+        self.assertTrue(self.can_report(self.manager.id, old))
+        self.assertTrue(self.can_report(self.manager.id, future))
+        self.assertFalse(self.can_report(self.manager.id, no_logbook))
+        if pi_id and pi_id != self.reporter.id:
+            self.assertTrue(self.can_report(pi_id, now))
+
+    def test_report_from_booking(self):
+        bid = self.booking(self.krios, -2, -0.01, title='Yesterday booking')
+        def _selected(user):
+            import re
+            html = self.content(user, content_id='issue_report', booking_id=str(bid))
+            sessions = json.loads(re.search(r'var SESSIONS = (.*?);\n', html).group(1))
+            index = json.loads(re.search(r'selectedSession = (.*?);\n', html).group(1))
+            return None if index is None else sessions[index]
+
+        self.assertEqual(_selected(self.reporter)['booking_id'], bid)
+        # Not the owner or PI: the booking is not selected
+        self.assertIsNone(_selected(self.other))
+
+        r = self.report(booking_id=str(bid), title='From a booking')
+        self.assertEqual(self.entry(r['entry']['id']).extra['data']['booking_id'], bid)
+        html = self.content(self.manager, content_id='entry_report', entry_id=str(r['entry']['id']))
+        self.assertIn('Yesterday booking', html)
+        # A booking of another instrument is refused
+        other = self.booking(self.vitrobot, -0.1, 0.1)
+        r = self.report(booking_id=str(other))
+        self.assertIn('Invalid booking', r['error'])
 
     def test_release_script(self):
         """ update_issues of the release script: keeps the facility settings,
