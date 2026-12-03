@@ -381,7 +381,10 @@ class DataContent:
         def _local(dt):
             return dm.dt_as_local(dt).date()
 
-        return _local(b.start) <= now <= _local(b.end) or dm.now() - dm.dt_as_local(b.end) < grace
+        # Started (today or before) and not ended, or ended within the grace
+        # time; future bookings are not active
+        started = _local(b.start) <= now
+        return started and (now <= _local(b.end) or dm.now() - dm.dt_as_local(b.end) < grace)
 
     def user_profile_image(self, user):
         if getattr(user, 'profile_image', None):
