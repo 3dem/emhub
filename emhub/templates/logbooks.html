@@ -3,34 +3,18 @@
 <!-- ============================================================== -->
 
 {% set is_manager = current_user.is_manager %}
+{% from 'logbooks_macros.html' import style as lb_style, thumb, add_entry, counts %}
+{{ lb_style() }}
 {% set urgencies = ['critical', 'high', 'medium', 'low'] %}
 
 <style>
-.lb-page { color: #3d405c; }
-.lb-section { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin: 0 0 .6rem; }
 .lb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-bottom: 1.4rem; }
 .lb-stack { display: flex; flex-direction: column; gap: 12px; margin-bottom: 1.4rem; }
 .lb-card { background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 .lb-card:hover { border-color: #b9bdd0; }
 .lb-head { display: flex; align-items: center; gap: 12px; }
-.lb-name { font-weight: 600; font-size: 15px; color: #3d405c; }
-.lb-name:hover { color: #5969ff; }
-.lb-sub { font-size: 12px; color: #71748d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lb-thumb { width: 44px; height: 44px; flex: 0 0 44px; object-fit: contain; }
-.lb-icon { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 8px; background: #f0f1f6; color: #71748d;
-    display: flex; align-items: center; justify-content: center; font-size: 18px; }
-.lb-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
-.lb-actions > a, .lb-actions .dropdown > a { color: #71748d; padding: 4px 6px; border-radius: 6px; display: inline-block; }
-.lb-actions > a:hover, .lb-actions .dropdown > a:hover { color: #3d405c; background: #f0f1f6; }
 .lb-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px;
     border-top: 1px solid #f0f1f6; padding-top: 9px; }
-.lb-muted { color: #71748d; }
-.lb-new { background: #eef0ff; color: #3f4fe0; font-weight: 600; border-radius: 999px; padding: 1px 9px; }
-.lb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 5px; }
-.lb-critical { background: #d6202f; }
-.lb-high { background: #3d405c; }
-.lb-medium { background: #8a8ea3; }
-.lb-low { background: #c9ccd8; }
 .lb-bar { display: inline-flex; width: 110px; height: 8px; border-radius: 4px; overflow: hidden; background: #f0f1f6;
     vertical-align: middle; margin-right: 10px; }
 .lb-table { background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; overflow-x: auto; }
@@ -42,28 +26,15 @@
     color: #71748d; padding-top: 14px; }
 .lb-table .lb-thumb, .lb-table .lb-icon { width: 32px; height: 32px; flex: 0 0 32px; font-size: 14px; }
 .lb-view .btn.active { background: #e4e6ef; }
+.lb-group-link { color: #8a8ea3; font-size: 12px; }
+.lb-group-link:hover { color: #5969ff; }
 </style>
 
-{# Add-entry button: a menu when the logbook has several entry types #}
-{% macro add_entry(logbook_id, entries_menu) -%}
-    {% set n = entries_menu|length %}
-    {% if n > 1 %}
-        <div class="dropdown">
-            <a href="#" role="button" id="lb-add-{{ logbook_id }}" data-toggle="dropdown" aria-haspopup="true"
-               aria-expanded="false" title="Add entry"><i class="fas fa-plus"></i></a>
-            <div class="dropdown-menu dropdown-menu-right" aria-labelledby="lb-add-{{ logbook_id }}">
-                {% for entry in entries_menu %}
-                    {% if not entry %}
-                        <div class="dropdown-divider"></div>
-                    {% else %}
-                        <a class="dropdown-item" href="javascript:showEntryForm(null, {{ logbook_id }}, '{{ entry[0] }}')">{{ entry[1] }}</a>
-                    {% endif %}
-                {% endfor %}
-            </div>
-        </div>
-    {% elif n == 1 and entries_menu[0] %}
-        <a href="javascript:showEntryForm(null, {{ logbook_id }}, '{{ entries_menu[0][0] }}')" title="Add {{ entries_menu[0][1] }}"><i class="fas fa-plus"></i></a>
-    {% endif %}
+{# Book icon of a group: the entries of all its logbooks #}
+{% macro group_link(g) -%}
+    {% set ids = g['items']|map(attribute='id')|select|map('string')|join(',') %}
+    {% if ids %}<a class="lb-group-link ml-1" href="{{ url_for_content('logbook_content', logbook=ids) }}"
+                   title="Entries of {{ g.label }}"><i class="fas fa-book"></i></a>{% endif %}
 {%- endmacro %}
 
 {% macro actions(lb) -%}
@@ -82,14 +53,6 @@
     {% endif %}
 {%- endmacro %}
 
-{% macro thumb(lb) -%}
-    {% if lb.image %}
-        <img class="lb-thumb" src="{{ lb.image }}" alt="">
-    {% else %}
-        <span class="lb-icon"><i class="fas {{ 'fa-cube' if lb.type else 'fa-book' }}"></i></span>
-    {% endif %}
-{%- endmacro %}
-
 {% macro logbook_card(lb) -%}
     {% set c = lb.count %}
     <div class="lb-card">
@@ -102,15 +65,7 @@
             {{ actions(lb) }}
         </div>
         <div class="lb-counts">
-            {% if c.total %}
-                <span class="lb-muted">{{ c.total }} entries</span>
-                {% if c.new %}<span class="lb-new">{{ c.new }} new</span>{% endif %}
-                {% for u in urgencies if c[u] %}
-                    <span><span class="lb-dot lb-{{ u }}"></span>{{ c[u] }} {{ u }}</span>
-                {% endfor %}
-            {% else %}
-                <span class="lb-muted">No entries yet</span>
-            {% endif %}
+            {{ counts(c) }}
         </div>
     </div>
 {%- endmacro %}
@@ -172,7 +127,7 @@
         </div>
         <div class="col-xl-9 col-lg-8">
             {% for g in instrument_groups %}
-                <h5 class="lb-section">{{ g.label }}</h5>
+                <h5 class="lb-section">{{ g.label }} {{ group_link(g) }}</h5>
                 <div class="lb-grid">
                     {% for lb in g['items'] %}{{ logbook_card(lb) }}{% endfor %}
                 </div>
@@ -198,7 +153,7 @@
             </thead>
             <tbody>
                 {% for g in instrument_groups + [{'label': 'General', 'items': general_logbooks}] %}
-                    <tr><td class="lb-group pl-3" colspan="6">{{ g.label }}</td></tr>
+                    <tr><td class="lb-group pl-3" colspan="6">{{ g.label }} {{ group_link(g) }}</td></tr>
                     {% for lb in g['items'] %}{{ logbook_row(lb) }}{% endfor %}
                 {% endfor %}
             </tbody>

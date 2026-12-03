@@ -36,6 +36,8 @@ import datetime as dt
 from emtools.utils import Path
 from emtools.image import Thumbnail
 
+from emhub.utils import shortname
+
 from .dc_issues import issue_pending, resource_type, group_instruments
 
 
@@ -423,12 +425,17 @@ def register_content(dc):
     def logbooks(**kwargs):
         if not dc.app.user.is_manager:
             raise Exception("You are not authorized to access this page")
+        return _logbooks_overview()
 
+    def _logbooks_overview():
+        """ All logbooks as items to display (name, image, type, entry
+        counts): 'general_logbooks' and the 'instrument_groups' of the
+        instrument logbooks, as in the Instrument Help page. """
         dm = dc.app.dm
         logbooks = []
         rlogbooks = []
 
-        data = logbook_content(**kwargs)
+        data = _logbook_entries(logbook='0')
 
         for logbook in data['logbooks']:
             if r := logbook.extra.get('resource_id', 0):
@@ -526,11 +533,24 @@ def register_content(dc):
                 raise Exception(f"All actions must be in chronological order.")
 
         
-    @dc.content
-    def logbook_content(**kwargs):
+    def _parse_day(value):
+        """ Local date from 'YYYY/MM/DD' (or YYYY-MM-DD), None if empty. """
+        value = (value or '').strip().replace('-', '/')
+        return dt.datetime.strptime(value, '%Y/%m/%d').date() if value else None
+
+    def _logbook_entries(**kwargs):
+        """ Entries of the logbooks in 'logbook' (comma separated ids, '0'
+        for all), within the 'start' - 'end' days (YYYY/MM/DD, optional). """
         dm = dc.app.dm
         logbooks = []
         logentries = []
+        start, end = _parse_day(kwargs.get('start')), _parse_day(kwargs.get('end'))
+
+        def _in_range(date):
+            if not (start or end) or date is None:
+                return True
+            day = dm.dt_as_local(date).date()
+            return (not start or day >= start) and (not end or day <= end)
 
         logbook_ids = kwargs.get('logbook', '0')
         all_logbooks = {lb.id: lb for lb in dm.get_projects(condition='status="special:logbook"')}
@@ -580,12 +600,14 @@ def register_content(dc):
                 'desc': e.description,
                 'user': e.creation_user,
                 'last_update_date': e.last_update_date
-                } for e in logbook.entries
+                } for e in logbook.entries if _in_range(e.date)
             ])
 
             resource = logbook.resource
             if show_bookings and resource:
                 for b in dm.get_bookings(condition=f"resource_id={resource.id}", orderBy='start'):
+                    if not _in_range(b.start):
+                        continue
                     e = {
                         'logbook_id': logbook.id,
                         'logbook_title': logbook.title,
@@ -618,11 +640,39 @@ def register_content(dc):
             'entries_menu': entries_menu,
             'resources_dict': {r['id']: r for r in _resources()},
             'show': show,
+            'start': start.strftime('%Y/%m/%d') if start else '',
+            'end': end.strftime('%Y/%m/%d') if end else '',
         }
+
+    def _entries_panel(kwargs):
+        """ Data of the entries panel: the entries and, with one logbook
+        selected, its item (image, type, counts) for the header card. """
+        if not dc.app.user.is_manager:
+            raise Exception("You are not authorized to access this page")
+        data = _logbook_entries(**kwargs)
+        overview = _logbooks_overview()
+        items = {i['id']: i for i in overview['general_logbooks']}
+        for g in overview['instrument_groups']:
+            items.update({i['id']: i for i in g['items']})
+        ids = [lb.id for lb in data['logbooks']]
+        all_ids = [i for i in items if i]
+        data.update({
+            'logbook_items': items,
+            'logbook_param': ','.join(str(i) for i in ids) if len(ids) < len(all_ids) else '0',
+            'one_logbook': items.get(ids[0]) if len(ids) == 1 else None,
+            'overview': overview,
+        })
+        return data
+
+    @dc.content
+    def logbook_content(**kwargs):
+        """ Logbook entries page: logbooks and date range on the left, the
+        entries panel (logbooks_entries_content) on the right. """
+        return _entries_panel(kwargs)
 
     @dc.content
     def logbooks_entries_content(**kwargs):
-        return logbook_content(**kwargs)
+        return _entries_panel(kwargs)
 
     @dc.content
     def logbook_entryform_report(**kwargs):
@@ -644,7 +694,7 @@ def register_content(dc):
                 continue
             uid = int(action.get('user', 0))
             user = dm.get_user_by(id=uid)
-            user_label = app.shortname(user)
+            user_label = shortname(user) if user else ''
             thumb_uri = None
             for key in ('image', 'image_file', 'photo', 'screenshot', 'attachment'):
                 fn = (action.get(key) or '').strip()

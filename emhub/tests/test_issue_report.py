@@ -17,6 +17,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -446,6 +447,49 @@ class TestIssueReport(unittest.TestCase):
         self.assertIn(self.config['instrument_types']['tem'], html)
         self.assertRegex(html, r'class="lb-new">\d+ new<')
         self.assertIn('All entries', html)
+
+    def test_logbook_entries_page(self):
+        """ Entries page: one logbook (with its card), several logbooks
+        (with a Logbook column) and the date range. """
+        self.report(title='Entry in range')
+        krios, vitro = self.logbooks[self.krios.id], self.logbooks[self.vitrobot.id]
+        html = self.content(self.manager, content_id='logbook_content', logbook=str(krios))
+        self.assertNotIn('Traceback', html)
+        self.assertIn('Entry in range', html)
+        self.assertIn('id="logbooks-entries-content"', html)  # left panel + right panel
+        self.assertRegex(html, r'value="%d" checked' % krios)
+        self.assertNotRegex(html, r'value="%d" checked' % vitro)
+        self.assertNotIn('<th style="width: 120px">Logbook</th>', html)
+        self.assertIn(self.config['instrument_types']['tem'], html)  # logbook card
+
+        html = self.content(self.manager, content_id='logbooks_entries_content',
+                            logbook=f'{krios},{vitro}')
+        self.assertIn('<th style="width: 120px">Logbook</th>', html)
+        self.assertIn('Entry in range', html)
+        self.assertNotIn('id="lb-daterange"', html)  # only the right panel
+
+        html = self.content(self.manager, content_id='logbooks_entries_content',
+                            logbook=str(krios), start='2001/01/01', end='2001/12/31')
+        self.assertNotIn('Entry in range', html)
+        self.assertIn('2001/01/01', html)
+
+    def test_logbook_entry_report(self):
+        """ The report of logbook entries lists their actions with the user
+        (it failed with "name 'app' is not defined"). """
+        r = self.report(title='Report with actions')
+        html = self.content(self.manager, content_id='logbook_entryform_report',
+                            entry_id=str(r['entry']['id']))
+        self.assertNotIn("is not defined", html)
+        self.assertNotIn('Traceback', html)
+
+    def test_logbooks_group_links(self):
+        """ Each instrument group links to the entries of its logbooks. """
+        html = self.content(self.manager, content_id='logbooks')
+        krios = self.logbooks[self.krios.id]
+        links = re.findall(r'content_id=logbook_content&amp;logbook=([\d%C,]+)"\s+title="Entries of', html)
+        self.assertTrue(links, html[:300])
+        ids = [l.replace('%2C', ',') for l in links]
+        self.assertTrue(any(str(krios) in i.split(',') for i in ids), ids)
 
     def test_group_instruments(self):
         from emhub.data.content.dc_issues import group_instruments
