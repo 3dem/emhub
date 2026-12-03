@@ -1,0 +1,139 @@
+{# Report of an 'issue_report' entry (form config 'report'), shown inside
+   entry_report.html. Staff can add rows to its history from here. #}
+{% import "entry_macros.html" as macros %}
+{% set sev = issue.severity %}
+
+<div class="container-fluid px-0">
+    <div class="d-flex flex-wrap justify-content-between align-items-start border-bottom pb-2 mb-3">
+        <div>
+            <h4 class="mb-1">#{{ entry.id }} {{ entry.title }}</h4>
+            {% if resource %}{{ macros.resource(resource) }}{% endif %}
+            <small class="text-muted ml-1">{{ type_label }}</small>
+        </div>
+        <div class="text-right">
+            {% if sev %}<span class="badge badge-{{ sev.color or 'secondary' }} p-2">{{ sev.label }}</span>{% endif %}
+            {{ macros.logbook_entry_status(issue.status) }}
+            {% if issue.pending %}<span class="badge-pill badge-primary">new</span>{% endif %}
+        </div>
+    </div>
+
+    <dl class="row mb-3">
+        <dt class="col-sm-3">Reported by</dt>
+        <dd class="col-sm-9">{{ reporter.name if reporter else '—' }}
+            {% if reporter and reporter.email %}<small class="text-muted">({{ reporter.email }})</small>{% endif %}
+            {% set pi = reporter.get_pi() if reporter else None %}
+            {% if pi and pi != reporter %}<small class="text-muted">· PI {{ pi.name }}</small>{% endif %}</dd>
+        <dt class="col-sm-3">Reported at</dt>
+        <dd class="col-sm-9">{{ entry.date|pretty_datetime }}</dd>
+        {% if data.contact %}
+            <dt class="col-sm-3">Where to find them</dt><dd class="col-sm-9">{{ data.contact }}</dd>
+        {% endif %}
+        {% if session %}
+            <dt class="col-sm-3">EMhub session</dt>
+            <dd class="col-sm-9"><a href="{{ url_for_content('session_details', session_id=session.id) }}" target="_blank">{{ session.name }}</a></dd>
+        {% endif %}
+        <dt class="col-sm-3">Problem area</dt>
+        <dd class="col-sm-9">{{ area.label or data.problem_area }}
+            {% if area.staff_only %}<span class="badge badge-warning">staff action only</span>{% endif %}</dd>
+        {% if symptoms %}
+            <dt class="col-sm-3">Symptoms</dt>
+            <dd class="col-sm-9">{% for s in symptoms %}<span class="badge badge-light border mr-1">{{ s }}</span>{% endfor %}</dd>
+        {% endif %}
+        {% if entry.description %}
+            <dt class="col-sm-3">Notes</dt><dd class="col-sm-9" style="white-space: pre-wrap">{{ entry.description }}</dd>
+        {% endif %}
+        {% if tried %}
+            <dt class="col-sm-3">Checks already done</dt>
+            <dd class="col-sm-9"><ul class="pl-3 mb-0">{% for t in tried %}<li>{{ t }}</li>{% endfor %}</ul></dd>
+        {% endif %}
+    </dl>
+
+    {% if photos %}
+        <h5>Photos</h5>
+        <div class="d-flex flex-wrap mb-3">
+            {% for p in photos %}
+                <a href="{{ url_for('images.entry', entry=entry.id, file=p.name) }}" target="_blank" class="mr-2 mb-2">
+                    <img src="{{ p.thumb }}" alt="{{ p.name }}" class="img-thumbnail" style="max-width: 200px; max-height: 200px;"></a>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <h5>History</h5>
+    <ul class="list-group mb-3">
+        {% for a in actions %}
+            <li class="list-group-item d-flex align-items-start">
+                <div class="mr-3 text-nowrap"><small class="text-muted">{{ a.date }}</small><br>
+                    {{ macros.logbook_entry_status(a.status) }}</div>
+                <div class="flex-grow-1"><b>{{ a.user_name }}</b>
+                    <div style="white-space: pre-wrap">{{ a.action }}</div></div>
+                {% if a.image %}
+                    <img src="{{ a.image.thumb }}" alt="" class="img-thumbnail ml-2" style="max-width: 128px; max-height: 128px;">
+                {% endif %}
+            </li>
+        {% endfor %}
+    </ul>
+
+    {% if is_manager %}
+        <div class="card bg-light mb-0" id="ir-staff-{{ entry.id }}">
+            <div class="card-body">
+                <h5>Follow up</h5>
+                <div class="form-row">
+                    <div class="col-md-3 mb-2">
+                        <select class="form-control ir-status">
+                            {% for s in statuses %}
+                                <option value="{{ s }}" {{ 'selected' if s == issue.status }}>{{ s }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-9 mb-2">
+                        <textarea class="form-control ir-note" rows="2"
+                                  placeholder="What was done, or a message for the reporter (they get it by email)"></textarea>
+                    </div>
+                </div>
+                {% if issue.pending %}
+                    <button type="button" class="btn btn-primary btn-sm ir-act" data-kind="ack">
+                        <i class="fas fa-check"></i> Acknowledge</button>
+                {% endif %}
+                <button type="button" class="btn btn-outline-primary btn-sm ir-act" data-kind="update">
+                    <i class="fas fa-plus"></i> Add update</button>
+                {% if issue.status != 'solved' %}
+                    <button type="button" class="btn btn-outline-success btn-sm ir-act" data-kind="resolve">
+                        <i class="fas fa-check-double"></i> Resolve</button>
+                {% endif %}
+                <button type="button" class="btn btn-outline-secondary btn-sm float-right"
+                        onclick="showEntryForm({{ entry.id }}, {{ entry.project_id }})"><i class="fas fa-edit"></i> Edit</button>
+            </div>
+        </div>
+
+        <script>
+        (function ($) {
+            var box = $('#ir-staff-{{ entry.id }}');
+            var data = {{ data|tojson }};
+            var entry = {id: {{ entry.id }}, type: {{ entry.type|tojson }}, project_id: {{ entry.project_id }},
+                         title: {{ entry.title|tojson }}, description: {{ (entry.description or '')|tojson }}};
+            var labels = {ack: 'Acknowledged', update: '', resolve: 'Resolved'};
+
+            box.find('.ir-act').on('click', function () {
+                var kind = $(this).data('kind'), note = box.find('.ir-note').val().trim();
+                var status = kind === 'resolve' ? 'solved' : box.find('.ir-status').val();
+                if (kind === 'update' && !note) { showError('Please write what was done.'); return; }
+                var action = labels[kind] + (labels[kind] && note ? ': ' : '') + note;
+                var newData = $.extend(true, {}, data);
+                newData.actions = (newData.actions || []).concat([{
+                    date: {{ today|tojson }}, status: status, user: {{ current_user.id }}, action: action}]);
+                box.find('.ir-act').prop('disabled', true);
+                send_ajax_json(Api.urls.entry.update, $.extend({}, entry, {extra: {data: newData}}), function (response) {
+                    if (response.entry) {
+                        showEntryReport(entry.id);
+                        if (typeof updateEntries === 'function' && document.getElementById('logbooks-entries-content'))
+                            updateEntries();
+                    } else {
+                        box.find('.ir-act').prop('disabled', false);
+                        showError(response.error || 'Unexpected response from the server.');
+                    }
+                });
+            });
+        })(window.jQuery);
+        </script>
+    {% endif %}
+</div>

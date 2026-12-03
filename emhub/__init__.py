@@ -199,6 +199,9 @@ def create_app(test_config=None):
             kwargs['view_usage_report'] = dm.check_user_access('usage_report')
             kwargs['view_pucks'] = dm.check_user_access('pucks')
             kwargs['view_inventories'] = dm.check_user_access('inventories')
+            # Instrument Help, only when 'config:issues' exists
+            kwargs['view_issue_report'] = (dm.check_user_access('issue_report') and
+                                           dm.get_form_by(name='config:issues') is not None)
         else:
             if not no_login_content(content_id, params):
                 kwargs = {'content_id': 'user_login',

@@ -36,6 +36,8 @@ import datetime as dt
 from emtools.utils import Path
 from emtools.image import Thumbnail
 
+from .dc_issues import issue_pending
+
 
 def register_content(dc):
 
@@ -284,8 +286,8 @@ def register_content(dc):
         if entry is None:
             raise Exception("Please provide a valid Entry id. ")
 
-        formDef = dm.get_form_definition('logbook_microscope')
-        entry_config = formDef['config']
+        formDef = dm.get_form_definition(entry.type)
+        entry_config = formDef.get('config', {})
 
         if report := entry_config.get('report', None):
             kwargs['content_id'] = report
@@ -434,7 +436,8 @@ def register_content(dc):
                 logbooks.append(logbook)
 
         def _count_dict():
-            return {'total': 0, 'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'solved': 0}
+            return {'total': 0, 'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'solved': 0,
+                    'new': 0}
         
         logbook_count = {}
 
@@ -444,8 +447,10 @@ def register_content(dc):
                 if lb_id not in logbook_count:
                     logbook_count[lb_id] = _count_dict()
                 logbook_count[lb_id]['total'] += 1
-                if e['status']:
+                if e.get('status') in logbook_count[lb_id]:
                     logbook_count[lb_id][e['status']] += 1
+                if e.get('pending'):
+                    logbook_count[lb_id]['new'] += 1
 
         data.update({
             'logbooks': logbooks,
@@ -515,10 +520,8 @@ def register_content(dc):
 
                 logbooks.append(logbook)
 
-        if len(logbooks) == 0:
-            raise Exception("No logbooks found.")
-        else:
-            title = 'Logbooks'
+        # No logbooks yet is fine: the Logbooks page is where they are created
+        title = 'Logbooks'
 
         show = kwargs.get('show', '')
         show_bookings = 'b' in show
@@ -535,6 +538,8 @@ def register_content(dc):
                 'logbook_title': logbook.title,
                 'resource_id': rid,
                 'status': _entry_status(e),
+                # Issue reports that staff have not followed up yet
+                'pending': e.type == 'issue_report' and issue_pending((e.extra or {}).get('data') or {}),
                 'id': e.id,
                 'date': e.date,
                 'type': e.type,
@@ -654,6 +659,10 @@ def register_content(dc):
             rlogbooks = {r: p for r, p in _logbooks() if r}
             if int(kwargs.get('resources', 0)):
                 resources = [r for r in _resources() if r['id'] not in rlogbooks]
+                # Entry types of instrument logbooks, when their forms exist
+                names = {f.name for f in entry_forms}
+                selected_entries = [e for e in ('logbook_microscope', 'issue_report')
+                                    if f'entry_form:{e}' in names]
 
         def _formToEntry(f):
             return [f.name.replace('entry_form:', ''),

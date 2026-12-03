@@ -1,0 +1,364 @@
+# **************************************************************************
+# *
+# * This program is free software; you can redistribute it and/or modify
+# * it under the terms of the GNU General Public License as published by
+# * the Free Software Foundation; either version 3 of the License, or
+# * (at your option) any later version.
+# *
+# **************************************************************************
+"""
+Tests of the instrument issue reports (Instrument Help, dc_issues.py):
+'issue_report' entries in the instrument logbooks.
+
+Run with:  python -m unittest emhub.tests.test_issue_report
+"""
+
+import importlib.util
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from types import SimpleNamespace
+
+from emhub.data import DataManager
+from emhub.data.imports.test import TestData
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TEST_JSON = os.path.join(HERE, '..', 'data', 'imports', 'test_instance_data.json')
+SCRIPT = os.path.join(HERE, '..', 'client', 'scripts', '20261204_release.py')
+
+# A tiny PNG image
+PNG = (b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00'
+       b'\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05'
+       b'\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82')
+
+
+def as_json(resp):
+    """ EMhub API responses are JSON, but not sent as application/json. """
+    return json.loads(resp.get_data(as_text=True))
+
+
+def load_script():
+    """ The release script (its name starts with a date, so load it by path). """
+    spec = importlib.util.spec_from_file_location('issue_report_script', SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class FakeMail:
+    def __init__(self):
+        self.sent = []
+
+    def send_mail(self, recipients, subject, body, sender=None, html_body=None):
+        self.sent.append({'to': list(recipients), 'subject': subject, 'body': body})
+
+
+class ApiClient:
+    """ The dc.request(method, jsonData) of the EMhub client, over a Flask
+    test client, to run the release script functions. """
+    def __init__(self, client):
+        self.client = client
+
+    def request(self, method, jsonData=None):
+        resp = self.client.post(f'/api/{method}', json=jsonData or {})
+        data = as_json(resp)
+        if isinstance(data, dict) and 'error' in data:
+            raise Exception(data['error'])
+        return SimpleNamespace(json=lambda: data)
+
+
+class TestIssueReport(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.instance = tempfile.mkdtemp(prefix='emhub-issue-report-')
+        dm = DataManager(cls.instance, cleanDb=True)
+        TestData(dm, TEST_JSON, fix_dates=True)
+        dm.close()
+        cls._old_instance = os.environ.get('EMHUB_INSTANCE')
+        os.environ['EMHUB_INSTANCE'] = cls.instance
+
+        from emhub import create_app
+        cls.app = create_app({'TESTING': True, 'SECRET_KEY': 'test'})
+        cls.mail = FakeMail()
+        cls.app.mm = cls.mail
+        dm = cls.app.dm
+
+        # Plain values: the DB objects are detached after each request
+        def _ns(obj, *attrs):
+            return SimpleNamespace(**{a: getattr(obj, a) for a in attrs})
+
+        users = dm.get_users()
+        plain = [u for u in users if u.roles == ['user'] and u.is_active and u.email]
+        cls.reporter, cls.other = [_ns(u, 'id', 'email', 'name') for u in plain[:2]]
+        cls.manager = _ns(next(u for u in users if u.is_manager and not u.is_admin),
+                          'id', 'email', 'name')
+        cls.krios = _ns(dm.get_resource_by(name='Krios01'), 'id', 'name')
+        cls.vitrobot = _ns(dm.get_resource_by(name='Vitrobot01'), 'id', 'name')
+
+        # Set up the forms as the script does, with the real problem areas
+        script = load_script()
+        resources = [{'name': r.name, 'tags': r.tags} for r in dm.get_resources()]
+        config = script.build_issues_config(None, resources)
+        config['notify'] = {'email': ['staff@example.org'],
+                            'resources': {'Krios01': ['krios@example.org']},
+                            'reporter_updates': True}
+        cls.config = config
+        client = cls.client_for(cls.manager)
+        for name, definition in [('config:issues', config),
+                                 ('entry_form:issue_report', script.ISSUE_REPORT_FORM)]:
+            resp = client.post('/api/create_form', json={'attrs': {
+                'name': name, 'definition': definition}})
+            assert 'form' in as_json(resp), resp.get_data(as_text=True)[:500]
+
+        # Krios01 and Vitrobot01 have a logbook, Arctica01 does not
+        cls.logbooks = {}
+        for r in (cls.krios, cls.vitrobot):
+            resp = client.post('/api/create_project', json={'attrs': {
+                'status': 'special:logbook', 'title': r.name, 'description': '',
+                'extra': {'entries_menu': [], 'resource_id': r.id}}})
+            cls.logbooks[r.id] = as_json(resp)['project']['id']
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls._old_instance is None:
+            os.environ.pop('EMHUB_INSTANCE', None)
+        else:
+            os.environ['EMHUB_INSTANCE'] = cls._old_instance
+        shutil.rmtree(cls.instance, ignore_errors=True)
+
+    def setUp(self):
+        self.mail.sent.clear()
+
+    # ------------------------- helpers ---------------------------------------
+    @classmethod
+    def client_for(cls, user):
+        client = cls.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user.id)
+            sess['_fresh'] = True
+        return client
+
+    def report(self, user=None, resource=None, files=None, title='', **data):
+        """ Create an issue report as the user, return the JSON response. """
+        resource = resource or self.krios
+        values = {'severity': 'degraded', 'problem_area': 'stage', 'symptoms': 'drift',
+                  'contact': 'Room 101', 'tried': 'Checked the stage'}
+        values.update(data)
+        attrs = {'type': 'issue_report', 'project_id': self.logbooks[resource.id],
+                 'title': title, 'description': 'Drift above 5 A/s',
+                 'extra': {'data': values}}
+        form = {'attrs': json.dumps(attrs)}
+        for key, (name, content) in (files or {}).items():
+            form[key] = (io.BytesIO(content), name)
+        client = self.client_for(user or self.reporter)
+        return as_json(client.post('/api/create_entry', data=form,
+                                   content_type='multipart/form-data'))
+
+    def entry(self, entry_id):
+        with self.app.app_context():
+            dm = self.app.dm
+            e = dm.get_entry_by(id=entry_id)
+            dm._db_session.refresh(e)
+            return e
+
+    def update(self, user, entry_id, data):
+        e = self.entry(entry_id)
+        attrs = {'id': e.id, 'type': e.type, 'project_id': e.project_id,
+                 'title': e.title, 'description': e.description,
+                 'extra': {'data': data}}
+        return as_json(self.client_for(user).post('/api/update_entry',
+                                                  json={'attrs': attrs}))
+
+    def content(self, user, **params):
+        r = self.client_for(user).post('/get_content', data=params)
+        return r.get_data(as_text=True)
+
+    # ------------------------- tests -----------------------------------------
+    def test_config_areas(self):
+        """ All the problem areas of #190 are in the config, ids are unique. """
+        areas = self.config['problem_areas']
+        self.assertEqual(len(areas), 40)
+        self.assertEqual(len({a['id'] for a in areas}), 40)
+        for a in areas:
+            ids = [s['id'] for s in a['symptoms']]
+            self.assertEqual(len(ids), len(set(ids)), a['id'])
+        self.assertEqual(self.config['resource_types']['Krios01'], 'tem')
+        self.assertEqual(self.config['resource_types']['Vitrobot01'], 'plunge')
+
+    def test_user_reports_issue(self):
+        r = self.report(files={'photo1_file': ('photo1.png', PNG)})
+        self.assertIn('entry', r, r)
+        e = self.entry(r['entry']['id'])
+        data = e.extra['data']
+        self.assertEqual(e.creation_user_id, self.reporter.id)
+        self.assertTrue(e.title.startswith('Stage'))
+        self.assertEqual(data['severity'], 'degraded')
+        self.assertEqual(data['status'], 'medium')
+        self.assertEqual(len(data['actions']), 1)
+        self.assertEqual(data['actions'][0]['user'], self.reporter.id)
+        self.assertEqual(data['photo1_file'], 'photo1.png')
+        with self.app.app_context():
+            self.assertTrue(os.path.exists(self.app.dm.get_entry_path(e, 'photo1.png')))
+        # Staff of the facility and of the instrument are notified
+        self.assertEqual(len(self.mail.sent), 1)
+        self.assertEqual(sorted(self.mail.sent[0]['to']),
+                         ['krios@example.org', 'staff@example.org'])
+        self.assertIn('Room 101', self.mail.sent[0]['body'])
+
+    def test_severity_raised_to_minimum(self):
+        r = self.report(problem_area='loader', symptoms='ln2', severity='question')
+        data = self.entry(r['entry']['id']).extra['data']
+        self.assertEqual(data['severity'], 'stop')
+        self.assertEqual(data['status'], 'critical')
+        self.assertIn('urgency raised', data['actions'][0]['action'])
+
+    def test_invalid_reports(self):
+        cases = [
+            ({'problem_area': 'fib'}, 'problem area'),  # FIB area on a TEM
+            ({'symptoms': 'drift,nope'}, 'Unknown symptom'),
+            ({'severity': 'whatever'}, 'how urgent'),
+        ]
+        for data, error in cases:
+            with self.subTest(data=data):
+                r = self.report(**data)
+                self.assertNotIn('entry', r)
+                self.assertIn(error, r['error'])
+
+    def test_plunge_freezer_areas(self):
+        r = self.report(resource=self.vitrobot, problem_area='plunge_blot', symptoms='')
+        self.assertIn('entry', r, r)
+        r = self.report(resource=self.vitrobot, problem_area='stage', symptoms='')
+        self.assertIn('problem area', r['error'])
+
+    def test_only_staff_update(self):
+        entry_id = self.report()['entry']['id']
+        data = self.entry(entry_id).extra['data']
+        data['actions'].append({'date': '2030/01/01', 'status': 'solved',
+                                'user': self.reporter.id, 'action': 'Fixed it myself'})
+        r = self.update(self.reporter, entry_id, data)
+        # Refused by the API project check, or by issue_report_validate
+        self.assertRegex(r.get('error', ''), 'Only staff|do not have permissions')
+        self.assertEqual(len(self.entry(entry_id).extra['data']['actions']), 1)
+
+    def test_staff_follow_up(self):
+        entry_id = self.report()['entry']['id']
+        self.mail.sent.clear()
+        data = self.entry(entry_id).extra['data']
+        first_date = data['actions'][0]['date']
+        data['actions'].append({'date': first_date, 'status': 'solved',
+                                'user': self.manager.id, 'action': 'Resolved: re-aligned'})
+        r = self.update(self.manager, entry_id, data)
+        self.assertIn('entry', r, r)
+        data = self.entry(entry_id).extra['data']
+        self.assertEqual(data['status'], 'solved')
+        # Fields not in the request are kept (e.g. the photos)
+        self.assertEqual(data['problem_area'], 'stage')
+        # The reporter gets the update
+        self.assertEqual([m['to'] for m in self.mail.sent], [[self.reporter.email]])
+        self.assertIn('re-aligned', self.mail.sent[0]['body'])
+
+    def test_bad_history(self):
+        entry_id = self.report()['entry']['id']
+        data = self.entry(entry_id).extra['data']
+        data['actions'].append({'date': '2000/01/01', 'status': 'low',
+                                'user': self.manager.id, 'action': 'x'})
+        r = self.update(self.manager, entry_id, data)
+        self.assertIn('chronological', r.get('error', ''))
+
+    def test_report_page(self):
+        self.report(title='Visible open issue')
+        html = self.content(self.other, content_id='issue_report',
+                            resource_id=str(self.krios.id))
+        self.assertIn('Report an instrument problem', html)
+        self.assertIn('Krios01', html)
+        self.assertIn('Visible open issue', html)
+        self.assertNotIn('Arctica01', html)  # no logbook
+        self.assertIn('"logbook_id"', html)
+
+    def test_issue_view(self):
+        entry_id = self.report(title='Issue view test')['entry']['id']
+        html = self.content(self.manager, content_id='entry_report', entry_id=str(entry_id))
+        self.assertIn('Issue view test', html)
+        self.assertIn('Follow up', html)
+        html = self.content(self.reporter, content_id='entry_report', entry_id=str(entry_id))
+        self.assertIn('Issue view test', html)
+        self.assertNotIn('Follow up', html)
+        html = self.content(self.other, content_id='entry_report', entry_id=str(entry_id))
+        self.assertIn('only see your own', html)
+
+    def test_no_logbook_notice(self):
+        """ Staff see which instruments have no logbook (no reports there). """
+        html = self.content(self.manager, content_id='issue_report')
+        self.assertIn('Create Instrument Logbook', html)
+        self.assertRegex(html, r'Without one: [^<]*Arctica01')
+        html = self.content(self.other, content_id='issue_report')
+        self.assertNotIn('Create Instrument Logbook', html)
+
+    def test_logbook_form_defaults(self):
+        """ New instrument logbooks get the issue reports in their menu. """
+        html = self.content(self.manager, content_id='logbook_form',
+                            logbook_id='0', resources='1')
+        self.assertRegex(html, r'selected\s+data-subtext="issue_report"')
+        self.assertNotIn('Krios01</option>', html)  # it already has a logbook
+
+    def test_logbook_without_entry_types(self):
+        """ A logbook created from the web UI without entry types does not
+        break the Logbooks page. """
+        client = self.client_for(self.manager)
+        r = as_json(client.post('/api/create_project', json={'attrs': {
+            'status': 'special:logbook', 'title': 'Empty menu', 'description': '',
+            'extra': {'entries_menu': []}}}))
+        self.assertIn('project', r, r)
+        r = client.post('/get_content', data={'content_id': 'logbooks'})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('Empty menu', r.get_data(as_text=True))
+
+    def test_release_script(self):
+        """ update_issues of the release script: keeps the facility settings,
+        creates the missing logbooks and adds Issue Report to their menus. """
+        script = load_script()
+        script.LOGBOOK_RESOURCES = ['Talos', 'Vitrobot01']  # names of the test data
+        dc = ApiClient(self.client_for(self.manager))
+        forms = {f['name']: f for f in dc.request('get_forms').json()}
+        resources = {r['name'].strip(): r for r in dc.request('get_resources').json()}
+
+        script.update_issues(dc, forms, resources, dry_run=True)
+        self.assertFalse(self.logbook_of('Talos'))  # nothing changed
+
+        script.update_issues(dc, forms, resources, dry_run=False)
+        with self.app.app_context():
+            config = self.app.dm.get_config('issues')
+        self.assertEqual(config['notify']['email'], ['staff@example.org'])
+        self.assertEqual(len(config['problem_areas']), 40)
+        talos = self.logbook_of('Talos')
+        self.assertEqual(len(talos), 1)
+        self.assertIn('issue_report', [m[0] for m in talos[0]['extra']['entries_menu']])
+        vitrobot = self.logbook_of('Vitrobot01')
+        self.assertEqual(vitrobot[0]['id'], self.logbooks[self.vitrobot.id])
+        self.assertIn('issue_report', [m[0] for m in vitrobot[0]['extra']['entries_menu']])
+
+        # Running it again changes nothing
+        script.update_issues(dc, forms, resources, dry_run=False)
+        self.assertEqual(len(self.logbook_of('Talos')), 1)
+
+    def logbook_of(self, name):
+        dc = ApiClient(self.client_for(self.manager))
+        rid = next(r['id'] for r in dc.request('get_resources').json() if r['name'] == name)
+        return [p for p in dc.request('get_projects', {
+                    'condition': 'status="special:logbook"'}).json()
+                if (p.get('extra') or {}).get('resource_id') == rid]
+
+    def test_logbooks_new_badge(self):
+        self.report(title='Pending issue')
+        html = self.content(self.manager, content_id='logbooks_entries_content',
+                            logbook=str(self.logbooks[self.krios.id]))
+        self.assertIn('Pending issue', html)
+        self.assertIn('>new</span>', html)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,16 @@
+New issue report #{{ entry.id }} on {{ resource_name }}
+
+Urgency:   {{ issue.severity.label }}{% if issue.severity.desc %} ({{ issue.severity.desc }}){% endif %}
+Problem:   {{ entry.title }}
+Area:      {{ area.label }}
+Reported:  {{ issue.date|pretty_datetime }} by {{ reporter.name }} ({{ reporter.email }})
+{% if data.contact %}Contact:   {{ data.contact }}
+{% endif %}{% if data.session_id %}Session:   {{ data.session_id }}
+{% endif %}
+{% if entry.description %}{{ entry.description }}
+
+{% endif %}{% if data.tried %}Checks done by the reporter:
+{{ data.tried }}
+
+{% endif %}Follow it up in the {{ resource_name }} logbook:
+{{ staff_url }}

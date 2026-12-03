@@ -57,6 +57,22 @@ Data updates for the release of Dec 4, 2026.
    LATEST_CANCELLATION hours before they start (resource extra
    'latest_cancellation'; managers are not restricted).
 
+7. Instrument Help (issue reports): users report instrument problems from
+   the 'Instrument Help' page, as 'issue_report' entries in the logbook of
+   the instrument, and the staff follow them up in the Logbooks page.
+   - 'config:issues' is created from 20261204_release_issues.json
+     (severities, instrument types, problem areas, symptoms and safe checks,
+     from 3dem/emhub#190). If it exists, that content is replaced but the
+     facility settings (ISSUES_FACILITY_KEYS: notify emails, staff phone,
+     excluded resources, resource types) are kept. 'resource_types' maps
+     each resource to an instrument type (from its name and tags, see
+     ISSUES_TYPE_TAGS), only resources not mapped yet are added.
+   - 'entry_form:issue_report' is created or updated (ISSUE_REPORT_FORM).
+   - Logbooks: the instruments of the dashboards get a logbook if they do
+     not have one (only instruments with a logbook accept reports; staff can
+     also create them in the Logbooks page), and the entry types of
+     LOGBOOK_ENTRIES_MENU are added to the menu of every instrument logbook.
+
 Every resource name used here is checked on the server before changing
 anything.
 
@@ -65,6 +81,8 @@ EMHUB_PASSWORD environment variables (see emhub.client.open_client).
 Use --dry-run to only print what would be changed.
 """
 
+import os
+import re
 import json
 import argparse
 
@@ -409,6 +427,79 @@ CANCELLATION_RESOURCES = TEM + FIBSEM
 # --------------------------------- News ----------------------------------
 NEWS_TITLE_PREFIX = 'Please submit a booking request through Projects'
 
+# ---------------------- Instrument Help (issue reports) ------------------
+ISSUES_CONFIG_NAME = 'config:issues'
+ISSUES_CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                  '20261204_release_issues.json')
+ISSUE_FORM_NAME = 'entry_form:issue_report'
+
+# Settings that the facility edits, kept when updating config:issues
+ISSUES_FACILITY_KEYS = ['facility_name', 'staff_phone', 'exclude_resources',
+                        'resource_types', 'notify']
+
+# Map resource names and tags to an instrument type, first match wins
+# (from 3dem/emhub#190). Only used to fill config:issues.resource_types,
+# which the facility can edit later in the Forms page.
+ISSUES_TYPE_TAGS = [
+    ('fib', {'fibsem', 'fib', 'aquilos', 'aquilos2', 'hydra', 'arctis', 'crossbeam'}),
+    ('screen', {'talosl120c', 'l120c', 'l120', 'spirit', 'tecnai', 'screening'}),
+    ('tem', {'krios', 'arctica', 'talos', 'glacios', 'tem', 'tundra'}),
+    ('light', {'confocal', 'airyscan', 'lsm', 'light', 'clem', 'thunder'}),
+    ('hpf', {'hpf', 'cryocapcell', 'pressure', 'em-ice', 'hpm'}),
+    ('plunge', {'vitrobot', 'plunge', 'gp2', 'chameleon', 'evoblot'}),
+    ('uv', {'uv', 'ozone', 'procleaner', 'uvo', 'uvozone'}),
+    ('coater', {'coater', 'ace600', 'ace', 'solarus', 'plasma', 'glow',
+                'easiglow', 'sputter', 'pelco'}),
+    ('pattern', {'primo', 'micropatterning', 'patterning'}),
+    ('bench', {'negativestain', 'bench', 'stain'}),
+    ('prep', {'prep', 'leica', 'preparation', 'freezer'}),
+]
+
+ISSUE_REPORT_FORM = {
+    "title": "Issue Report",
+    "params": [
+        {"id": "severity", "label": "Urgency",
+         "enum": {"choices": ["stop", "blocked", "degraded", "question"],
+                  "display": "combo"}},
+        {"id": "problem_area", "label": "Problem area (id)"},
+        {"id": "symptoms", "label": "Symptoms (ids, comma separated)"},
+        {"id": "session_id", "label": "EMhub session id"},
+        {"id": "contact", "label": "Where to find the reporter"},
+        {"id": "tried", "label": "Checks done by the reporter", "type": "text"},
+        {"id": "photo1_file", "label": "Photo 1", "type": "file_image"},
+        {"id": "photo2_file", "label": "Photo 2", "type": "file_image"},
+        {"id": "photo3_file", "label": "Photo 3", "type": "file_image"},
+        {"id": "actions", "label": "History", "type": "table",
+         "columns": [
+             {"id": "date", "label": "Date", "type": "date"},
+             {"id": "status", "label": "Status",
+              "enum": {"choices": ["critical", "high", "medium", "low", "solved"],
+                       "display": "combo"}},
+             {"id": "user", "label": "By", "type": "custom",
+              "template": "param_select_user.html"},
+             {"id": "action", "label": "Action", "type": "text"},
+             {"id": "image_file", "label": "Image File", "type": "file_image"}
+         ],
+         "min_rows": 1}
+    ],
+    "config": {
+        "show_title": True,
+        "show_desc": True,
+        "user_create": True,
+        "validate_func": "issue_report_validate",
+        "report": "issue_report_view",
+        "notify_func": "issue_report_notify",
+        "lock": {"param": "status", "value": "solved"}
+    },
+    "content": [{"func": "issue_report_form_content"}]
+}
+
+# Instruments that get a logbook if they do not have one
+LOGBOOK_RESOURCES = TEM + FIBSEM + ANCILLARY
+# Entry types added to the menu of the instrument logbooks
+LOGBOOK_ENTRIES_MENU = [["logbook_microscope", "Logbook Microscope"],
+                        ["issue_report", "Issue Report"]]
+
 
 def log(message):
     print(f"{Pretty.now()}: {message}", flush=True)
@@ -539,6 +630,91 @@ def update_cancellation(dc, resources, dry_run):
                     'latest_cancellation': LATEST_CANCELLATION}}})
 
 
+def instrument_type(resource):
+    """ Instrument type of a resource (dict with name and tags). """
+    words = set(re.split(r'[\s,]+', f"{resource.get('tags') or ''} "
+                                    f"{resource.get('name', '')}".lower()))
+    for itype, keys in ISSUES_TYPE_TAGS:
+        if words & keys:
+            return itype
+    return 'tem' if 'microscope' in words else 'other'
+
+
+def build_issues_config(current, resources):
+    """ config:issues from ISSUES_CONFIG_FILE, keeping the facility settings
+    of the current one (if any) and mapping the resources without a type. """
+    with open(ISSUES_CONFIG_FILE) as f:
+        config = json.load(f)
+    for key in ISSUES_FACILITY_KEYS:
+        if current and key in current:
+            config[key] = current[key]
+    types = dict(config.get('resource_types') or {})
+    for r in resources:
+        types.setdefault(r['name'], instrument_type(r))
+    config['resource_types'] = types
+    return config
+
+
+def save_form(dc, forms, name, definition, dry_run):
+    if form := forms.get(name):
+        log(Color.bold(f"Updating form '{name}' (id={form['id']})"))
+        form['definition'] = definition
+        if not dry_run:
+            dc.request('update_form', jsonData={'attrs': form})
+    else:
+        log(Color.bold(f"Creating form '{name}'"))
+        if not dry_run:
+            dc.request('create_form', jsonData={
+                'attrs': {'name': name, 'definition': definition}})
+
+
+def update_issues(dc, forms, resources, dry_run):
+    # 1. Problem areas and settings, and the entry form
+    current = (forms.get(ISSUES_CONFIG_NAME) or {}).get('definition')
+    config = build_issues_config(current, list(resources.values()))
+    log(f"Problem areas: {len(config['problem_areas'])}, resource types: "
+        + ', '.join(f"{k.strip()}={v}" for k, v in config['resource_types'].items()))
+    if not (config.get('notify') or {}).get('email'):
+        log(Color.warn(f"No staff emails in '{ISSUES_CONFIG_NAME}' notify.email, "
+                       f"set them in the Forms page"))
+    save_form(dc, forms, ISSUES_CONFIG_NAME, config, dry_run)
+    save_form(dc, forms, ISSUE_FORM_NAME, ISSUE_REPORT_FORM, dry_run)
+
+    # 2. Instrument logbooks
+    menu_items = [m for m in LOGBOOK_ENTRIES_MENU
+                  if m[0] == 'issue_report' or f'entry_form:{m[0]}' in forms]
+    logbooks = {}
+    for p in dc.request('get_projects', jsonData={
+            'condition': 'status="special:logbook"'}).json():
+        if rid := int((p.get('extra') or {}).get('resource_id', 0) or 0):
+            logbooks[rid] = p
+
+    for p in logbooks.values():
+        menu = list(p['extra'].get('entries_menu') or [])
+        types = {m[0] for m in menu if m}
+        if missing := [m for m in menu_items if m[0] not in types]:
+            log(Color.bold(f"Adding {', '.join(m[1] for m in missing)} to the "
+                           f"menu of logbook '{p['title']}' (id={p['id']})"))
+            if not dry_run:
+                # The extra dict is merged with the existing one
+                dc.request('update_project', jsonData={'attrs': {
+                    'id': p['id'], 'extra': {'entries_menu': menu + missing}}})
+
+    for name in LOGBOOK_RESOURCES:
+        r = resources[name.strip()]
+        if r['id'] in logbooks:
+            continue
+        if r.get('status', 'active') != 'active':
+            log(f"Resource '{name}' is not active, no logbook created")
+            continue
+        log(Color.bold(f"Creating logbook for '{name}' (resource id={r['id']})"))
+        if not dry_run:
+            dc.request('create_project', jsonData={'attrs': {
+                'status': 'special:logbook', 'title': r['name'], 'description': '',
+                'extra': {'entries_menu': menu_items, 'resource_id': r['id'],
+                          'user_can_edit': False}}})
+
+
 def check_resources(dc):
     """ Check that all resources used in this script exist.
     Return the resources by name (stripped). """
@@ -568,6 +744,7 @@ def main():
         update_fibsem_booking(dc, forms, resources, args.dry_run)
         update_news(dc, args.dry_run)
         update_cancellation(dc, resources, args.dry_run)
+        update_issues(dc, forms, resources, args.dry_run)
 
     log(Color.green("Done." if not args.dry_run else "Dry run, nothing changed."))
 
