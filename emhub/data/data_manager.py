@@ -1397,6 +1397,25 @@ class DataManager(DbManager):
                                        orderBy=orderBy,
                                        asJson=asJson)
 
+    # Entry types with a processing project folder in extra['data']
+    PROCESSING_ENTRY_TYPES = ('tomo_processing', 'data_processing',
+                              'benchmark_run', 'fibsem_session')
+
+    def get_processing_roots(self):
+        """ Processing folders (as stored) of all sessions and processing
+        entries, the roots that users can browse. Only the needed columns
+        are loaded (data_path and the extra of processing entries). """
+        roots = [p for (p,) in self._db_session.query(self.Session.data_path)
+                 if p]
+        query = self._db_session.query(self.Entry.extra).filter(
+            self.Entry.type.in_(self.PROCESSING_ENTRY_TYPES))
+        for (extra,) in query:
+            data = (extra or {}).get('data', None) or {}
+            for key in ('processing_path', 'project_path'):
+                if (p := data.get(key, None)) and isinstance(p, str):
+                    roots.append(p)
+        return roots
+
     def get_entry_by(self, **kwargs):
         """ This should return a single Resource or None. """
         return self.__item_by(self.Entry, **kwargs)
