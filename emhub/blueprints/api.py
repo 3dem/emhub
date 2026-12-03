@@ -109,6 +109,20 @@ def _em_image_preview_meta(file_path):
 api_bp = flask.Blueprint('api', __name__)
 
 
+def manager_required(func):
+    """ Only managers can call this endpoint (use after login_required).
+    A plain role check, without database queries. """
+    import functools
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        if not app.user.is_manager:
+            return send_error("Only managers can do this operation")
+        return func(*args, **kwargs)
+
+    return wrapper
+
+
 # ---------------------------- AUTH  ------------------------------------------
 
 @api_bp.route('/login', methods=['POST'])
@@ -188,6 +202,7 @@ def update_user():
 
 @api_bp.route('/delete_user', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def delete_user():
     """ Delete a `User` from the system. """
     return handle_user(app.dm.delete_user)
@@ -290,6 +305,7 @@ def get_users():
 
 @api_bp.route('/create_template', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def create_template():
     """ Create a new `Template`. """
     return handle_template(app.dm.create_template)
@@ -304,6 +320,7 @@ def get_templates():
 
 @api_bp.route('/update_template', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def update_template():
     """ Update an existing `Template`. """
     return handle_template(app.dm.update_template)
@@ -311,6 +328,7 @@ def update_template():
 
 @api_bp.route('/delete_template', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def delete_template():
     """ Delete a given `Template`. """
     return handle_template(app.dm.delete_template)
@@ -318,6 +336,7 @@ def delete_template():
 
 @api_bp.route('/create_application', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def create_application():
     """ Create an `Application`. """
     return handle_application(app.dm.create_application)
@@ -333,12 +352,29 @@ def get_applications():
 @api_bp.route('/update_application', methods=['POST'])
 @flask_login.login_required
 def update_application():
-    """ Update an existing `Application`. """
-    return handle_application(app.dm.update_application)
+    """ Update an existing `Application`. Managers can change everything,
+    the representative of the application only its PI list and the users
+    with access. """
+    def _update(**attrs):
+        user = app.user
+        if not user.is_manager:
+            a = app.dm.get_application_by(id=int(attrs['id']))
+            if a is None or a.representative_id != user.id:
+                raise Exception("Only managers or the application "
+                                "representative can update it")
+            access = (attrs.get('extra') or {}).get('access', None)
+            attrs = {k: v for k, v in attrs.items()
+                     if k in ('id', 'pi_to_add', 'pi_to_remove')}
+            if access is not None:
+                attrs['extra'] = {'access': access}
+        return app.dm.update_application(**attrs)
+
+    return handle_application(_update)
 
 
 @api_bp.route('/delete_application', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def delete_application():
     """ Delete an `Application`. """
     return handle_application(app.dm.delete_application)
@@ -363,6 +399,7 @@ def get_resources():
 
 @api_bp.route('/create_resource', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def create_resource():
     """ Create a new `Resource`. """
     return handle_resource(app.dm.create_resource)
@@ -370,6 +407,7 @@ def create_resource():
 
 @api_bp.route('/update_resource', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def update_resource():
     """ Update a given `Resource`. """
     return handle_resource(app.dm.update_resource)
@@ -377,6 +415,7 @@ def update_resource():
 
 @api_bp.route('/delete_resource', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def delete_resource():
     """ Delete a `Resource`. """
     return handle_resource(app.dm.delete_resource)
@@ -542,29 +581,47 @@ def poll_active_sessions():
 @api_bp.route('/create_session', methods=['POST'])
 @flask_login.login_required
 def create_session():
-    return handle_session(app.dm.create_session)
+    """ Managers, or users of the booking owner's lab or editors of the
+    booking project (as in the Create Session form). """
+    def _create(**attrs):
+        user = app.user
+        if not user.is_manager:
+            b = app.dm.get_booking_by(id=int(attrs['booking_id']))
+            if b is None:
+                raise Exception(f"Invalid booking id: {attrs['booking_id']}")
+            if not (user.same_pi(b.owner) or
+                    (b.project and user.can_edit_project(b.project))):
+                raise Exception("You can not create Sessions for this Booking. "
+                                "Only members of the same lab can do it.")
+        return app.dm.create_session(**attrs)
+
+    return handle_session(_create)
 
 
 @api_bp.route('/update_session', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def update_session():
     return handle_session(app.dm.update_session)
 
 
 @api_bp.route('/delete_session', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def delete_session():
     return handle_session(app.dm.delete_session)
 
 
 @api_bp.route('/load_session', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def load_session():
     return handle_session(app.dm.load_session)
 
 
 @api_bp.route('/clear_session_data', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def clear_session_data():
     return handle_session(app.dm.clear_session_data)
 
@@ -615,6 +672,7 @@ def get_session_users():
 
 
 @api_bp.route('/set_frames', methods=['POST'])
+@flask_login.login_required
 def set_frames():
     """ Update only certain elements from the extra property. """
     d = dict(request.get_json(silent=True) or request.form)
@@ -626,6 +684,7 @@ def set_frames():
 
 
 @api_bp.route('/get_frames', methods=['POST'])
+@flask_login.login_required
 def get_frames():
     """ Update only certain elements from the extra property. """
     d = dict(request.get_json(silent=True) or request.form)
@@ -700,7 +759,7 @@ def get_session_run():
 
 
 def get_project_manager(**attrs):
-    pp = app.dm.get_processing_project(**attrs)
+    pp = get_processing_project(**attrs)
     session = pp['project']
     pm = getattr(session, 'project', None)
     if pm is None:
@@ -730,7 +789,7 @@ def _resolve_job_type_or_id(pp, attrs):
 @flask_login.login_required
 def list_project_dir():
     def _handle(**attrs):
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         path = attrs['path']
         full_path = project_file_path(root, path)
         items = []
@@ -761,7 +820,7 @@ def list_project_dir():
 @flask_login.login_required
 def get_file_preview():
     def _handle(**attrs):
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         path = attrs['path']
         full_path = project_file_path(root, path)
         s = os.stat(full_path)
@@ -813,7 +872,7 @@ def get_file_preview():
 @flask_login.login_required
 def get_table_view_data():
     def _handle(**attrs):
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         star_path = attrs.get('starPath') or attrs.get('star_path') or attrs.get('outputPath')
         pointer_class = (attrs.get('pointerClass') or attrs.get('pointer_class') or '').replace(' ', '')
 
@@ -845,6 +904,91 @@ def get_table_view_data():
         raise Exception(f'Unsupported table view type: {pointer_class or star_path}')
 
     return _handle_item(_handle, 'tableViewData')
+
+
+# ------------------- Readable processing folders ----------------------------
+# Paths (root of a processing project, or files) come from the browser.
+# Non-managers can only read inside the processing folder of a session or a
+# processing entry. Those folders are cached per app, reloaded every
+# PROJECT_ROOTS_TTL seconds, or sooner (at most every PROJECT_ROOTS_RETRY
+# seconds) when a path is not found, e.g. for a project just created.
+PROJECT_ROOTS_TTL = 60
+PROJECT_ROOTS_RETRY = 5
+
+
+def _abs_processing_path(path):
+    """ Absolute processing path, as the project pages see it (also when
+    the paths are mounted elsewhere, EMHUB_PATH_MAP). """
+    path = resolve_processing_path(path) if path else ''
+    if path and (path_map := os.environ.get('EMHUB_PATH_MAP')):
+        a, b = path_map.split(':')
+        path = path.replace(a, b)
+    return os.path.abspath(path) if path else None
+
+
+def _project_roots(reload=False):
+    cache = getattr(app, '_project_roots_cache', None)
+    now = time.time()
+    age = now - cache['time'] if cache else None
+    if (cache is None or age > PROJECT_ROOTS_TTL
+            or (reload and age > PROJECT_ROOTS_RETRY)):
+        roots = set()
+        for p in app.dm.get_processing_roots():
+            # As stored (resolved) and as the project pages see it
+            if path := resolve_processing_path(p):
+                roots.add(os.path.abspath(path))
+                roots.add(_abs_processing_path(p))
+        cache = {'time': now, 'roots': frozenset(roots)}
+        app._project_roots_cache = cache
+    return cache['roots']
+
+
+def _in_project_root(path):
+    """ True if path (absolute) is a processing root or inside one. """
+    def _inside(roots):
+        p = path
+        while True:
+            if p in roots:
+                return True
+            parent = os.path.dirname(p)
+            if parent == p:
+                return False
+            p = parent
+
+    return _inside(_project_roots()) or _inside(_project_roots(reload=True))
+
+
+def _readable_root(root):
+    """ Resolve the project root given by the browser, if the current user
+    can read it: the processing folder of a session or entry (any folder
+    for managers). """
+    root = resolve_project_root(root)
+    if not root:
+        raise Exception("Missing project root")
+    root = os.path.abspath(root)
+    if not (app.user.is_manager or _in_project_root(root)):
+        raise Exception(f"Invalid project root: {root}")
+    return root
+
+
+def _readable_file(path):
+    """ Absolute path of a file given by the browser, if the current user
+    can read it (inside a processing folder, any file for managers). """
+    path = str(path or '')
+    if '..' in path.replace('\\', '/').split('/'):
+        raise Exception(f"Invalid path, '..' is not allowed: {path}")
+    full_path = os.path.abspath(path)
+    if not (app.user.is_manager or _in_project_root(full_path)):
+        raise Exception(f"Invalid path: {path}")
+    return full_path
+
+
+def get_processing_project(**kwargs):
+    """ DataManager.get_processing_project, checking that a project given
+    by 'path' can be read by the current user. """
+    if kwargs.get('path', None):
+        kwargs['path'] = _readable_root(kwargs['path'])
+    return app.dm.get_processing_project(**kwargs)
 
 
 def _check_can_edit_processing(root, entry_id=None, session_id=None):
@@ -923,7 +1067,7 @@ def create_tomo_subset():
     (excludeTilts, {tomoName: [movie indices]}), if the current user may
     change the project (see _check_can_edit_processing). """
     def _handle(**attrs):
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         _check_can_edit_processing(root, attrs.get('entry_id'), attrs.get('session_id'))
         star_path = attrs.get('starPath') or attrs.get('star_path') or attrs.get('outputPath')
         pointer_class = attrs.get('pointerClass') or attrs.get('pointer_class') or ''
@@ -951,7 +1095,7 @@ def create_classes_subset_job():
     (starPath, its optimiser STAR), if the current user may change the
     project (see _check_can_edit_processing). """
     def _handle(**attrs):
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         _check_can_edit_processing(root, attrs.get('entry_id'), attrs.get('session_id'))
         star_path = attrs.get('starPath') or attrs.get('outputPath')
         if not star_path:
@@ -1091,7 +1235,7 @@ def _table_view_tomo_coordinates(attrs, root, type_key, row_cells, row_label):
 @flask_login.login_required
 def resolve_table_view_pane():
     def _handle(**attrs):
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         action_id = attrs.get('actionId') or attrs.get('action_id')
         pointer_class = attrs.get('pointerClass') or attrs.get('pointer_class')
         column_id = attrs.get('columnId') or attrs.get('column_id')
@@ -1223,7 +1367,7 @@ def list_coords3d_tomograms():
     def _handle(**attrs):
         from emhub.data.coords3d import load_coords3d_tomograms
 
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         output_path = _coords3d_output_path(attrs)
         return load_coords3d_tomograms(root, output_path)
 
@@ -1236,7 +1380,7 @@ def fetch_coords3d_for_tomogram():
     def _handle(**attrs):
         from emhub.data.coords3d import load_coords3d_for_tomogram
 
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         output_path = _coords3d_output_path(attrs)
         tomo_id = attrs.get('tomoId') or attrs.get('tomo_id')
         if not tomo_id:
@@ -1252,7 +1396,7 @@ def fetch_coords3d_tomogram_slice():
     def _handle(**attrs):
         from emhub.data.coords3d import load_coords3d_tomogram_slice
 
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         output_path = _coords3d_output_path(attrs)
         tomo_id = attrs.get('tomoId') or attrs.get('tomo_id')
         if not tomo_id:
@@ -1277,7 +1421,7 @@ def fetch_volume_density():
     def _handle(**attrs):
         from emhub.data.volume_density import load_volume_density
 
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         path = project_file_path(root, attrs['path'])
         if not os.path.exists(path):
             raise Exception(f"Volume not found: {attrs['path']}")
@@ -1295,7 +1439,7 @@ def fetch_tomogram_pane():
     (optional) coordinates (a coordinates set) and tomoName: the particles
     of the tomogram, with the sets of its mask (pane_coordinates). """
     def _handle(**attrs):
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         mask = attrs.get('mask') or None
         if mask and not os.path.exists(project_file_path(root, mask)):
             mask = None
@@ -1319,7 +1463,7 @@ def fetch_coordinates_compare_sets():
     def _handle(**attrs):
         from emhub.data.processing.coordinates_compare import CoordinatesCompare
 
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         job_dir = project_file_path(root, attrs['job'])
         if not os.path.isdir(job_dir):
             raise Exception(f"Job folder not found: {attrs['job']}")
@@ -1344,7 +1488,7 @@ def create_remove_duplicates():
     def _handle(**attrs):
         from emhub.data.processing.coordinates_compare import remove_duplicates
 
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         _check_can_edit_processing(root, attrs.get('entry_id'), attrs.get('session_id'))
         if not os.path.isdir(project_file_path(root, attrs['job'])):
             raise Exception(f"Job folder not found: {attrs['job']}")
@@ -1366,7 +1510,7 @@ def create_apply_mask():
     def _handle(**attrs):
         from emhub.blueprints.api_viewers import create_apply_mask as _create
 
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         _check_can_edit_processing(root, attrs.get('entry_id'), attrs.get('session_id'))
         star_path = attrs.get('starPath') or attrs.get('outputPath') or ''
         if not os.path.exists(project_file_path(root, star_path)):
@@ -1390,7 +1534,7 @@ def create_merged_set():
     def _handle(**attrs):
         from emhub.data.processing.coordinates_compare import merge_sets
 
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         _check_can_edit_processing(root, attrs.get('entry_id'), attrs.get('session_id'))
         if not os.path.isdir(project_file_path(root, attrs['job'])):
             raise Exception(f"Job folder not found: {attrs['job']}")
@@ -1414,7 +1558,7 @@ def fetch_volume_crop():
     def _handle(**attrs):
         from emhub.data.volume_crop import CropTooLarge, volume_crop
 
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         path = project_file_path(root, attrs['path'])
         if not os.path.exists(path):
             raise Exception(f"Volume not found: {attrs['path']}")
@@ -1444,7 +1588,7 @@ def fetch_map_iterations():
     def _handle(**attrs):
         from .api_viewers import build_map_iterations
 
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         return build_map_iterations(root, attrs['path'], attrs.get('maxSize'))
 
     return _handle_item(_handle, 'iterations')
@@ -1457,7 +1601,7 @@ def get_volume_viewer():
     project (see build_volume_output_pane_content), for emflow's volume
     viewer dialog. attrs: root, path and pointerClass. """
     def _handle(**attrs):
-        root = resolve_project_root(attrs['root'])
+        root = _readable_root(attrs['root'])
         return build_volume_output_pane_content(
             root, attrs['path'], attrs.get('pointerClass') or 'Volume')
 
@@ -1477,10 +1621,10 @@ def get_pdf_file():
     try:
         if not path.lower().endswith('.pdf'):
             raise ValueError(f"Not a PDF file: {path}")
-        full_path = project_file_path(root, path)
+        full_path = project_file_path(_readable_root(root), path)
         if not os.path.isfile(full_path):
             raise FileNotFoundError(f"File not found: {path}")
-    except (ValueError, FileNotFoundError) as e:
+    except Exception as e:
         return flask.Response(str(e), status=404, mimetype='text/plain')
 
     return flask.send_file(full_path, mimetype='application/pdf',
@@ -1495,6 +1639,8 @@ def get_file_chunks():
     def _handle(**attrs):
         chunks = attrs['chunks']
         for ch in chunks:
+            # Only files inside processing folders (any file for managers)
+            ch['path'] = _readable_file(ch['path'])
             if os.path.exists(ch['path']):
                 with open(ch['path']) as f:
                     f.seek(ch['offset'])
@@ -2159,7 +2305,7 @@ def inspect_cluster_job():
     'inspect' command query the queueing system, see
     RelionSessionData.inspect_cluster_job. """
     def _inspect(**attrs):
-        pp = app.dm.get_processing_project(**attrs)['project']
+        pp = get_processing_project(**attrs)['project']
         if not hasattr(pp, 'inspect_cluster_job'):
             raise Exception("Cluster job information is only available for "
                             "Relion/emwrap projects.")
@@ -2169,19 +2315,21 @@ def inspect_cluster_job():
 
 
 @api_bp.route("/get_classes2d", methods=['POST'])
+@flask_login.login_required
 def get_classes2d():
     """ Load 2d classification data. """
     kwargs = request.form.to_dict()
-    run = app.dm.get_processing_project(**kwargs)['run']
+    run = get_processing_project(**kwargs)['run']
     classes = run.get_classes2d(iteration=kwargs.get('iteration', None))
     return send_json_data(classes)
 
 
 @api_bp.route("/get_file_info", methods=['POST'])
+@flask_login.login_required
 def get_file_info():
     """ Load 2d classification data. """
     kwargs = request.form.to_dict()
-    project = app.dm.get_processing_project(**kwargs)['project']
+    project = get_processing_project(**kwargs)['project']
     file_info = project.get_file_info(kwargs['path'])
     return send_json_data(file_info)
 
@@ -2205,6 +2353,7 @@ def validate_worker_token(token):
 
 @api_bp.post('/connect_worker')
 @flask_login.login_required
+@manager_required
 def connect_worker():
     def _connect_worker(**attrs):
         worker = attrs['worker']
@@ -2216,6 +2365,7 @@ def connect_worker():
 
 @api_bp.post('/create_task')
 @flask_login.login_required
+@manager_required
 def create_task():
     def _create_task(**attrs):
         worker = attrs['worker']
@@ -2228,6 +2378,7 @@ def create_task():
 
 @api_bp.post('/delete_task')
 @flask_login.login_required
+@manager_required
 def delete_task():
     def _delete_task(**attrs):
         worker = attrs['worker']
@@ -2353,18 +2504,21 @@ def get_invoice_periods():
 
 @api_bp.route('/create_invoice_period', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def create_invoice_period():
     return handle_invoice_period(app.dm.create_invoice_period)
 
 
 @api_bp.route('/update_invoice_period', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def update_invoice_period():
     return handle_invoice_period(app.dm.update_invoice_period)
 
 
 @api_bp.route('/delete_invoice_period', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def delete_invoice_period():
     return handle_invoice_period(app.dm.delete_invoice_period)
 
@@ -2379,18 +2533,21 @@ def get_transactions():
 
 @api_bp.route('/create_transaction', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def create_transaction():
     return handle_transaction(app.dm.create_transaction)
 
 
 @api_bp.route('/update_transaction', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def update_transaction():
     return handle_transaction(app.dm.update_transaction)
 
 
 @api_bp.route('/delete_transaction', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def delete_transaction():
     return handle_transaction(app.dm.delete_transaction)
 
@@ -2405,18 +2562,21 @@ def get_forms():
 
 @api_bp.route('/create_form', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def create_form():
     return handle_form(app.dm.create_form)
 
 
 @api_bp.route('/update_form', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def update_form():
     return handle_form(app.dm.update_form)
 
 
 @api_bp.route('/delete_form', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def delete_form():
     return handle_form(app.dm.delete_form)
 
@@ -2489,33 +2649,197 @@ def get_projects():
 @api_bp.route('/create_project', methods=['POST'])
 @flask_login.login_required
 def create_project():
-    return handle_project(app.dm.create_project)
+    return handle_project(app.dm.create_project, check=_check_create_project)
 
 
 @api_bp.route('/update_project', methods=['POST'])
 @flask_login.login_required
 def update_project():
-    return handle_project(app.dm.update_project)
+    return handle_project(app.dm.update_project, check=_check_update_project)
 
 
 @api_bp.route('/delete_project', methods=['POST'])
 @flask_login.login_required
 def delete_project():
-    return handle_project(app.dm.delete_project)
+    return handle_project(app.dm.delete_project, check=_check_delete_project)
+
+
+# Project fields that only managers can change
+PROJECT_MANAGER_FIELDS = ['status', 'user_id', 'creation_user_id']
+# Project status that non-managers can use when creating projects
+PROJECT_USER_STATUS = ['active', 'inactive', 'special:benchmark']
+
+
+def _check_create_project(attrs):
+    """ Non-managers can create projects (if allowed by config:permissions)
+    only for themselves and with a user status, not special projects of the
+    facility (e.g. logbooks, inventories or news). """
+    user = app.user
+    if user.is_manager:
+        return
+    try:
+        can_create = app.dm.user_can_create_projects(user)
+    except Exception:  # missing projects permissions in config:permissions
+        can_create = False
+    if not can_create:
+        raise Exception("You do not have permissions to create projects")
+    user_id = attrs.get('user_id', None)
+    if user_id is not None and str(user_id) != str(user.id):
+        raise Exception("Only managers can create projects for other users")
+    status = str(attrs.get('status', None) or 'active').strip()
+    if status not in PROJECT_USER_STATUS:
+        raise Exception(f"Only managers can create projects with "
+                        f"status '{status}'")
+
+
+def _check_update_project(attrs):
+    """ Non-managers can only update projects they can edit, and can not
+    change the status, owner or creator of the project. """
+    user = app.user
+    if user.is_manager:
+        return
+    project = _get_project(attrs['id'])
+    if not user.can_edit_project(project):
+        raise Exception(f"You do not have permissions to modify "
+                        f"project {project.id}")
+    for key in PROJECT_MANAGER_FIELDS:
+        if key in attrs:
+            value = attrs[key]
+            value = value.strip() if isinstance(value, str) else value
+            if str(value) != str(getattr(project, key)):
+                raise Exception(f"Only managers can change the project "
+                                f"'{key}'")
+
+
+def _check_delete_project(attrs):
+    """ Non-managers can only delete projects they created (or that were
+    created by someone of their lab, if they are the PI). """
+    user = app.user
+    if user.is_manager:
+        return
+    project = _get_project(attrs['id'])
+    if project.creation_user is None or not user.can_delete_project(project):
+        raise Exception(f"You do not have permissions to delete "
+                        f"project {project.id}")
 
 
 # ------------------------------ ENTRIES ---------------------------------
+# Permissions for non-managers (managers can do everything):
+#  - create: the user can edit the project, or the entry form has
+#    'user_create': true in its config (e.g. reports that any user can
+#    file in a staff project). Then the entry is always created as the user.
+#  - update/delete: the user can edit the entry's project (and the entry is
+#    not locked, see DataManager.check_entry_lock).
+#  - list: only entries of projects the user is a member of (owner, PI or
+#    collaborator) or entries shared with the user (share_table).
+
+def _entry_form_config(entry_type):
+    """ Config dict of the form 'entry_form:<entry_type>' ({} if none). """
+    form = app.dm.get_form_by(name=f"entry_form:{entry_type}")
+    return (form.definition or {}).get('config', {}) if form else {}
+
+
+def _get_project(project_id):
+    project = app.dm.get_project_by(id=int(project_id))
+    if project is None:
+        raise Exception(f"Invalid project id: {project_id}")
+    return project
+
+
+def _check_edit_project(project, action):
+    """ Raise an exception if the current user can not edit the project's
+    entries. """
+    if not app.user.can_edit_project(project):
+        raise Exception(f"You do not have permissions to {action} entries "
+                        f"of project {project.id}")
+
+
+def _get_editable_entry(attrs, delete=False):
+    """ Return the entry attrs['id'] if the current user can modify (or
+    delete) it, raise an exception otherwise. """
+    entry_id = attrs['id']
+    entry = app.dm.get_entry_by(id=int(entry_id))
+    if entry is None:
+        raise Exception(f"Invalid entry id: {entry_id}")
+    _check_edit_project(entry.project, 'delete' if delete else 'modify')
+    # Moving the entry to another project also requires editing that one
+    pid = attrs.get('project_id', None)
+    if not delete and pid is not None and int(pid) != entry.project_id:
+        _check_edit_project(_get_project(pid), 'modify')
+    app.dm.check_entry_lock(entry.id, 'deleted' if delete else 'modified')
+    return entry
+
+
+def _user_in_project(user, p):
+    """ True if the user can edit the project or is a member of it (owner,
+    PI of the owner or collaborator), also when it is read-only. """
+    if user.can_edit_project(p):
+        return True
+    owner = p.user
+    if owner is not None and (user == owner or user == owner.get_pi()):
+        return True
+    return str(user.id) in p.collaborators_ids
+
+
+def _entry_shared_with(user, entry):
+    """ True if the entry is shared with the user (share_table). """
+    data = (entry.extra or {}).get('data', None) or {}
+    shared = data.get('share_table', None) or []
+    return any(isinstance(r, dict) and r.get('user_email') == user.email
+               for r in shared)
+
+
+def _visible_entries(user, entries):
+    """ Non-managers only get entries of projects they are members of or
+    that are shared with them. Projects are checked once, not per entry. """
+    projects = {}
+    # With many projects, load projects and users with one query each,
+    # instead of one query per project and owner/PI in the checks (lazy
+    # loads). The references keep them in the session (its identity map
+    # only holds weak references).
+    preloaded = ((app.dm.get_projects(), app.dm.get_users())
+                 if len({e.project_id for e in entries}) > 10 else None)
+
+    def _visible(e):
+        pid = e.project_id
+        if pid not in projects:
+            p = app.dm.get_project_by(id=pid) if pid is not None else None
+            projects[pid] = p is not None and _user_in_project(user, p)
+        return projects[pid] or _entry_shared_with(user, e)
+
+    visible = [e for e in entries if _visible(e)]
+    del preloaded
+    return visible
+
 
 @api_bp.route('/get_entries', methods=['GET', 'POST'])
 @flask_login.login_required
 def get_entries():
-    return filter_request(app.dm.get_entries)
+    def _get_entries(**kwargs):
+        # Filter the model objects before the json/attrs projection, so
+        # the result does not depend on the attrs requested
+        asJson = kwargs.pop('asJson', False)
+        entries = app.dm.get_entries(**kwargs)
+        user = app.user
+        if not user.is_manager:
+            entries = _visible_entries(user, entries)
+        return [e.json() for e in entries] if asJson else entries
+
+    return filter_request(_get_entries)
 
 
 @api_bp.route('/create_entry', methods=['POST'])
 @flask_login.login_required
 def create_entry():
     def handle(**attrs):
+        user = app.user
+        project = _get_project(attrs['project_id'])
+        if not user.can_edit_project(project):
+            if not _entry_form_config(attrs['type']).get('user_create', False):
+                _check_edit_project(project, 'create')
+            # Entries created by users in projects they can not edit
+            # are always created as themselves
+            attrs['creation_user_id'] = user.id
         load_validate_func(attrs)
         fix_dates(attrs, 'date')
         entry = app.dm.create_entry(**attrs)
@@ -2531,16 +2855,15 @@ def create_entry():
 @flask_login.login_required
 def update_entry():
     def handle(**attrs):
+        entry = _get_editable_entry(attrs)
+        # The entry type can not be changed, it also selects the validation
+        attrs['type'] = entry.type
         validate = attrs.pop('validate', True)
         if validate:
             load_validate_func(attrs)
         fix_dates(attrs, 'date', 'creation_date', 'last_update_date')
-        app.dm.check_entry_lock(attrs['id'], 'modified')
-        entry = app.dm.get_entry_by(id=attrs['id'])
         old_files = set(app.dm.get_entry_files(entry))
         save_entry_files(entry, attrs['extra']['data'])
-        # There is a validation about the entry type
-        attrs['type'] = entry.type
         entry = app.dm.update_entry(**attrs)
         new_files = set(app.dm.get_entry_files(entry))
         clean_files(old_files - new_files)
@@ -2553,7 +2876,7 @@ def update_entry():
 @flask_login.login_required
 def update_entry_extra():
     def handle(**attrs):
-        app.dm.check_entry_lock(attrs['id'], 'modified')
+        _get_editable_entry(attrs)
         return app.dm.update_entry_extra(**attrs).json()
 
     return _handle_item(handle, 'entry')
@@ -2563,8 +2886,7 @@ def update_entry_extra():
 @flask_login.login_required
 def delete_entry():
     def handle(**attrs):
-        app.dm.check_entry_lock(attrs['id'], 'deleted')
-        entry = app.dm.get_entry_by(id=attrs['id'])
+        entry = _get_editable_entry(attrs, delete=True)
         old_files = set(app.dm.get_entry_files(entry))
         entry = app.dm.delete_entry(**attrs)
         clean_files(old_files)
@@ -2802,8 +3124,10 @@ def handle_form(form_func):
     return _handle_item(handle, 'form')
 
 
-def handle_project(project_func):
+def handle_project(project_func, check=None):
     def handle(**attrs):
+        if check:
+            check(attrs)
         fix_dates(attrs, 'date')
         return project_func(**attrs).json()
 
