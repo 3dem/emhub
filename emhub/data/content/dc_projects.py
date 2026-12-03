@@ -36,7 +36,7 @@ import datetime as dt
 from emtools.utils import Path
 from emtools.image import Thumbnail
 
-from .dc_issues import issue_pending
+from .dc_issues import issue_pending, resource_type, group_instruments
 
 
 def register_content(dc):
@@ -423,7 +423,8 @@ def register_content(dc):
     def logbooks(**kwargs):
         if not dc.app.user.is_manager:
             raise Exception("You are not authorized to access this page")
-            
+
+        dm = dc.app.dm
         logbooks = []
         rlogbooks = []
 
@@ -437,25 +438,57 @@ def register_content(dc):
 
         def _count_dict():
             return {'total': 0, 'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'solved': 0,
-                    'new': 0}
+                    'new': 0, 'open': 0}
         
         logbook_count = {}
 
         for e in data['logentries']:
-            lb_id = e['logbook_id']
             for lb_id in [0, e['logbook_id']]:
                 if lb_id not in logbook_count:
                     logbook_count[lb_id] = _count_dict()
-                logbook_count[lb_id]['total'] += 1
-                if e.get('status') in logbook_count[lb_id]:
-                    logbook_count[lb_id][e['status']] += 1
+                c = logbook_count[lb_id]
+                c['total'] += 1
+                if e.get('status') in c:
+                    c[e['status']] += 1
                 if e.get('pending'):
-                    logbook_count[lb_id]['new'] += 1
+                    c['new'] += 1
+                if e.get('date') and (not c.get('last') or e['date'] > c['last']):
+                    c['last'] = e['date']
+
+        for c in logbook_count.values():
+            c['open'] = sum(c[s] for s in ['critical', 'high', 'medium', 'low'])
+
+        def _item(lb_id, name, menu=None, image=None, itype='', type_label=''):
+            return {'id': lb_id, 'name': name, 'image': image,
+                    'type': itype, 'type_label': type_label,
+                    'entries_menu': menu or [],
+                    'count': logbook_count.get(lb_id) or _count_dict()}
+
+        # Instruments are shown with their image and type, grouped as in
+        # the issue report page (config:issues), in the resources order
+        config = dm.get_config('issues', default={}) or {}
+        type_labels = config.get('instrument_types') or {}
+        resources = dc.get_resources(image=True, all=True)['resources']
+        order = {r['id']: i for i, r in enumerate(resources)}
+        resources = {r['id']: r for r in resources}
+        instruments = []
+        for lb in sorted(rlogbooks, key=lambda lb: order.get(
+                int(lb.extra['resource_id']), len(order))):
+            r = resources.get(int(lb.extra['resource_id']))
+            itype = resource_type(config, r) if r else 'other'
+            instruments.append(_item(
+                lb.id, r['name'] if r else lb.title,
+                lb.extra.get('entries_menu'), r['image'] if r else None,
+                itype, type_labels.get(itype, '')))
 
         data.update({
             'logbooks': logbooks,
             'rlogbooks': rlogbooks,
-            'logbook_count': logbook_count
+            'logbook_count': logbook_count,
+            'general_logbooks': [_item(0, 'All entries')] + [
+                _item(lb.id, lb.title, lb.extra.get('entries_menu'))
+                for lb in logbooks],
+            'instrument_groups': group_instruments(config, instruments)
         })
 
         return data

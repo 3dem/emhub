@@ -64,6 +64,37 @@ def issue_pending(data):
     return issue_status(data) != SOLVED and len(data.get('actions') or []) <= 1
 
 
+def resource_type(config, resource):
+    """ Instrument type of a resource (a dict or a Resource): from
+    'resource_types' of config:issues, else 'tem' for microscopes. """
+    types = config.get('resource_types') or {}
+    name = resource['name'] if isinstance(resource, dict) else resource.name
+    is_mic = (resource['is_microscope'] if isinstance(resource, dict)
+              else resource.is_microscope)
+    return types.get(name) or ('tem' if is_mic else 'other')
+
+
+def group_instruments(config, items, default_label='Instruments'):
+    """ Group items (dicts with a 'type') as the 'instrument_groups' of
+    config:issues, in that order. Items of no group go to a last group
+    ('Other', or default_label when there are no groups). Returns a list of
+    {'label', 'items'} without empty groups. """
+    groups, used = [], set()
+    for g in config.get('instrument_groups') or []:
+        types = g.get('types')
+        idx = [n for n, i in enumerate(items)
+               if n not in used and (not types or i['type'] in types)]
+        used.update(idx)
+        if idx:
+            groups.append({'label': g.get('label', ''),
+                           'items': [items[n] for n in idx]})
+    rest = [i for n, i in enumerate(items) if n not in used]
+    if rest:
+        groups.append({'label': 'Other' if groups else default_label,
+                       'items': rest})
+    return groups
+
+
 def in_report_window(dm, booking):
     """ Problems can be reported from a booking from its first day until one
     day after its last day (local dates). """
@@ -84,12 +115,7 @@ def register_content(dc):
     def _severities(config):
         return {s['id']: s for s in config.get('severities', [])}
 
-    def _resource_type(config, resource):
-        types = config.get('resource_types') or {}
-        name = resource['name'] if isinstance(resource, dict) else resource.name
-        is_mic = (resource['is_microscope'] if isinstance(resource, dict)
-                  else resource.is_microscope)
-        return types.get(name) or ('tem' if is_mic else 'other')
+    _resource_type = resource_type
 
     def _areas(config, itype):
         """ Problem areas (with their symptoms) for an instrument type. """

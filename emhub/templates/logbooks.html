@@ -1,154 +1,210 @@
-
-
 <!-- ============================================================== -->
-<!-- Logbooks page  -->
+<!-- Logbooks page: cards (default) or list view -->
 <!-- ============================================================== -->
 
-{% import "entry_macros.html" as macros %}
 {% set is_manager = current_user.is_manager %}
+{% set urgencies = ['critical', 'high', 'medium', 'low'] %}
 
-{% macro logbook_card(title, logbook_id, resource_id, entries_menu) -%}
+<style>
+.lb-page { color: #3d405c; }
+.lb-section { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin: 0 0 .6rem; }
+.lb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-bottom: 1.4rem; }
+.lb-stack { display: flex; flex-direction: column; gap: 12px; margin-bottom: 1.4rem; }
+.lb-card { background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.lb-card:hover { border-color: #b9bdd0; }
+.lb-head { display: flex; align-items: center; gap: 12px; }
+.lb-name { font-weight: 600; font-size: 15px; color: #3d405c; }
+.lb-name:hover { color: #5969ff; }
+.lb-sub { font-size: 12px; color: #71748d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-thumb { width: 44px; height: 44px; flex: 0 0 44px; object-fit: contain; }
+.lb-icon { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 8px; background: #f0f1f6; color: #71748d;
+    display: flex; align-items: center; justify-content: center; font-size: 18px; }
+.lb-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.lb-actions > a, .lb-actions .dropdown > a { color: #71748d; padding: 4px 6px; border-radius: 6px; display: inline-block; }
+.lb-actions > a:hover, .lb-actions .dropdown > a:hover { color: #3d405c; background: #f0f1f6; }
+.lb-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px;
+    border-top: 1px solid #f0f1f6; padding-top: 9px; }
+.lb-muted { color: #71748d; }
+.lb-new { background: #eef0ff; color: #3f4fe0; font-weight: 600; border-radius: 999px; padding: 1px 9px; }
+.lb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 5px; }
+.lb-critical { background: #d6202f; }
+.lb-high { background: #3d405c; }
+.lb-medium { background: #8a8ea3; }
+.lb-low { background: #c9ccd8; }
+.lb-bar { display: inline-flex; width: 110px; height: 8px; border-radius: 4px; overflow: hidden; background: #f0f1f6;
+    vertical-align: middle; margin-right: 10px; }
+.lb-table { background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; overflow-x: auto; }
+.lb-table table { margin: 0; font-size: 13px; }
+.lb-table th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    background: #fafbfd; border-top: 0; }
+.lb-table td { vertical-align: middle; }
+.lb-table td.lb-group { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    color: #71748d; padding-top: 14px; }
+.lb-table .lb-thumb, .lb-table .lb-icon { width: 32px; height: 32px; flex: 0 0 32px; font-size: 14px; }
+.lb-view .btn.active { background: #e4e6ef; }
+</style>
 
-    <div class="col-auto mb-4" style="min-width: 450px; max-width: 450px;">
-        <div class="card h-100">
-            <div class="card-header">
-                <div class="row align-items-left justify-content-start">
-                    <div class="col-2 mr-0 pr-0 mt-2">
-                        <h4><i class="fas fa-book"></i></h4>
-                    </div>
-                    {% set url = url_for_content('logbook_content', logbook=logbook_id) %}
-                    <div class="col-4 text-left ml-0 pl-0 mt-2">
-                        {% if resource_id %}
-                            {% set r = resources_dict[resource_id] %}
-                            <h5><a href="{{ url_for_content('logbook_content', logbook=logbook_id) }}" class="badge" style="background: {{ r['color'] }}; color: #fff; font-size: 16px">{{r['name']}}</a></h5>
-                        {% else %}
-                            <h5><a href="{{ url }}" class="badge" style="background: #a9a9a9; color: #fff; font-size: 16px">{{title}}</a></h5>
-                        {% endif %}
-                        
-                    </div>
-                    <div class="row align-items-right justify-content-end col-6">
-                        <div class="toolbar ml-auto d-flex">
-
-                            <a href="{{ url }}"><i class="fas fa-clipboard-list"></i></a>
-
-                            {% if is_manager and logbook_id > 0 %}  
-
-                                {% set n = entries_menu|length %}
-                                {% if n > 1 %}
-                                    <div class="dropdown ml-2">
-                                        <a class="toolbar" href="#" role="button" id="dropdownMenuLink-{{ logbook_id }}" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"> <i class="fas fa-plus-circle"></i>  </a>
-                                        <div class="dropdown-menu dropdown-menu-right" aria-labelledby="dropdownMenuLink-{{ logbook_id }}">
-                                            {% for entry in entries_menu %}
-                                                {% if not entry %}
-                                                    <div class="dropdown-divider"></div>
-                                                {% else %}
-                                                    <a class="dropdown-item" href="javascript:showEntryForm(null, {{ logbook_id }}, '{{ entry[0] }}')">{{ entry[1] }}</a>
-                                                {% endif %}
-                                            {% endfor %}
-                                        </div>
-                                    </div>
-
-                                {% elif n == 1 and entries_menu[0] %}
-                                    {% set entry = entries_menu[0] %}
-                                    <a href="javascript:showEntryForm(null, {{ logbook_id }}, '{{ entry[0] }}')"><i class="fas fa-plus-circle ml-2"></i></a>
-                                {% endif %}
-
-
-                                <div class="dropdown ml-2">
-                                    <a class="toolbar" href="#" role="button" id="dropdownMenuLink2-{{ logbook_id }}" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"> <i class="fas fa-ellipsis-v"></i>  </a>
-                                        <div class="dropdown-menu dropdown-menu-right" aria-labelledby="dropdownMenuLink2-{{ logbook_id }}">
-                                            <a class="dropdown-item" href="javascript:showLogbookForm({{ logbook_id }}, 0)">Edit</a>
-                                            <a class="dropdown-item" href="javascript:deleteLogbook({{ logbook_id }}, 0)">Delete</a>
-                                        </div>
-                                </div>
-                            {% endif %}
-
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-            <div class="card-body pt-0">
-                {% set total = logbook_count.get(logbook_id, {}).get('total', 0)|int %}
-                {% if total > 0 %}
-                    <div class="row mt-1 ml-1"><p class="mt-1">Total entries:</p><h4 class="ml-2 mt-1">{{ total }}</h4></div>
-                    <div class="row mt-1 ml-1"><p class="mt-1">
-                        <h4 class="ml-2 mt-1"></h4>
-                        {% set new = logbook_count.get(logbook_id, {}).get('new', 0)|int %}
-                        {% if new > 0 %}
-                            <span class="badge-pill badge-primary align-self-start">new</span> <h4 class="ml-2 mr-3">{{ new }}</h4>
-                        {% endif %}
-                        {% for status in ['critical', 'high', 'medium', 'low'] %}
-                            {% set count = logbook_count.get(logbook_id, {}).get(status, 0)|int %}
-                            {% if count > 0 %}
-                                {{ macros.logbook_entry_status(status) }} <h4 class="ml-2 mr-3">{{ count }}</h4>
-                            {% endif %}
-                        {% endfor %}
-                    </div>
-                {% endif %}
+{# Add-entry button: a menu when the logbook has several entry types #}
+{% macro add_entry(logbook_id, entries_menu) -%}
+    {% set n = entries_menu|length %}
+    {% if n > 1 %}
+        <div class="dropdown">
+            <a href="#" role="button" id="lb-add-{{ logbook_id }}" data-toggle="dropdown" aria-haspopup="true"
+               aria-expanded="false" title="Add entry"><i class="fas fa-plus"></i></a>
+            <div class="dropdown-menu dropdown-menu-right" aria-labelledby="lb-add-{{ logbook_id }}">
+                {% for entry in entries_menu %}
+                    {% if not entry %}
+                        <div class="dropdown-divider"></div>
+                    {% else %}
+                        <a class="dropdown-item" href="javascript:showEntryForm(null, {{ logbook_id }}, '{{ entry[0] }}')">{{ entry[1] }}</a>
+                    {% endif %}
+                {% endfor %}
             </div>
         </div>
-    </div>
-
+    {% elif n == 1 and entries_menu[0] %}
+        <a href="javascript:showEntryForm(null, {{ logbook_id }}, '{{ entries_menu[0][0] }}')" title="Add {{ entries_menu[0][1] }}"><i class="fas fa-plus"></i></a>
+    {% endif %}
 {%- endmacro %}
 
-<div class="container-fluid dashboard-content">
+{% macro actions(lb) -%}
+    {% if is_manager and lb.id > 0 %}
+        <div class="lb-actions">
+            {{ add_entry(lb.id, lb.entries_menu) }}
+            <div class="dropdown">
+                <a href="#" role="button" id="lb-menu-{{ lb.id }}" data-toggle="dropdown" aria-haspopup="true"
+                   aria-expanded="false" title="More actions"><i class="fas fa-ellipsis-v"></i></a>
+                <div class="dropdown-menu dropdown-menu-right" aria-labelledby="lb-menu-{{ lb.id }}">
+                    <a class="dropdown-item" href="javascript:showLogbookForm({{ lb.id }}, 0)">Edit</a>
+                    <a class="dropdown-item" href="javascript:deleteLogbook({{ lb.id }}, 0)">Delete</a>
+                </div>
+            </div>
+        </div>
+    {% endif %}
+{%- endmacro %}
+
+{% macro thumb(lb) -%}
+    {% if lb.image %}
+        <img class="lb-thumb" src="{{ lb.image }}" alt="">
+    {% else %}
+        <span class="lb-icon"><i class="fas {{ 'fa-cube' if lb.type else 'fa-book' }}"></i></span>
+    {% endif %}
+{%- endmacro %}
+
+{% macro logbook_card(lb) -%}
+    {% set c = lb.count %}
+    <div class="lb-card">
+        <div class="lb-head">
+            {{ thumb(lb) }}
+            <div style="flex: 1; min-width: 0">
+                <a class="lb-name" href="{{ url_for_content('logbook_content', logbook=lb.id) }}">{{ lb.name }}</a>
+                {% if lb.type_label %}<div class="lb-sub">{{ lb.type_label }}</div>{% endif %}
+            </div>
+            {{ actions(lb) }}
+        </div>
+        <div class="lb-counts">
+            {% if c.total %}
+                <span class="lb-muted">{{ c.total }} entries</span>
+                {% if c.new %}<span class="lb-new">{{ c.new }} new</span>{% endif %}
+                {% for u in urgencies if c[u] %}
+                    <span><span class="lb-dot lb-{{ u }}"></span>{{ c[u] }} {{ u }}</span>
+                {% endfor %}
+            {% else %}
+                <span class="lb-muted">No entries yet</span>
+            {% endif %}
+        </div>
+    </div>
+{%- endmacro %}
+
+{% macro logbook_row(lb) -%}
+    {% set c = lb.count %}
+    {% set nopen = c.open %}
+    <tr>
+        <td>
+            <div class="d-flex align-items-center" style="gap: 12px">
+                {{ thumb(lb) }}
+                <div>
+                    <a class="lb-name" style="font-size: 14px" href="{{ url_for_content('logbook_content', logbook=lb.id) }}">{{ lb.name }}</a>
+                    {% if lb.type_label %}<span class="lb-muted ml-2">{{ lb.type_label }}</span>{% endif %}
+                </div>
+            </div>
+        </td>
+        <td class="text-right">{{ c.total or '–' }}</td>
+        <td class="text-right">{% if c.new %}<span class="lb-new">{{ c.new }}</span>{% else %}<span class="lb-muted">–</span>{% endif %}</td>
+        <td>
+            {% if nopen %}
+                <span class="lb-bar">
+                    {% for u in urgencies if c[u] %}<span class="lb-{{ u }}" style="width: {{ (100 * c[u] / nopen)|round(1) }}%"></span>{% endfor %}
+                </span>
+                <span class="lb-muted text-nowrap">{% for u in urgencies if c[u] %}{{ c[u] }} {{ u }}{{ ' · ' if not loop.last }}{% endfor %}</span>
+            {% else %}
+                <span class="lb-muted">–</span>
+            {% endif %}
+        </td>
+        <td class="lb-muted">{{ c.last|pretty_date if c.last else '–' }}</td>
+        <td>{{ actions(lb) }}</td>
+    </tr>
+{%- endmacro %}
+
+<div class="container-fluid dashboard-content lb-page">
     <!-- Header -->
     {% set title = "Logbooks" %}
     {% set navigation = [('Logbooks', '')] %}
     {% include 'include_header.html' %}
 
-
-    <div class="row">
-
-        <div class="col-6">
-            <div class="row col-12"><h3 class="mr-5 mt-2">Additional Logbooks</h3>
-                <div class="mb-4">
-                    <a class="btn btn-primary" href="javascript:javascript:showLogbookForm(0, 0)" role="button" id="addBookingBtn"  style="min-width: 220px">
-                            <i class="fas fa-plus-circle"></i> Create General Logbook </a>
-                </div>
-            </div>
-                <div class="row">
-                    {{ logbook_card("ALL", 0, 0, []) }}
-
-                    {% for lb in logbooks %}
-                        {{ logbook_card(lb.title, lb.id, 0, lb.extra.get('entries_menu') or []) }}
-
-                    {% endfor %}
-                </div>
-        </div>
-
-        <div class="col-6">
-
-            <div class="row col-12"><h3 class="mr-5 mt-2">Instrument Logbooks</h3>
-                <div class="mb-4">
-                    <a class="btn btn-primary" href="javascript:javascript:showLogbookForm(0, 1)" role="button" id="addBookingBtn" style="min-width: 220px">
-                            <i class="fas fa-plus-circle"></i> Create Instrument Logbook </a>
-                </div>
-            </div>
-
-            <div class="row">
-                {% for lb in rlogbooks %}
-                    {% set r = resources_dict[lb.extra['resource_id']] %}
-
-
-                    {{ logbook_card(r['name'], lb.id, lb.extra['resource_id'], lb.extra.get('entries_menu') or []) }}
-                {% endfor %}
-            </div>
+    <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px">
+        <a class="btn btn-outline-primary btn-sm" href="javascript:showLogbookForm(0, 0)">
+            <i class="fas fa-plus-circle mr-1"></i> General logbook</a>
+        <a class="btn btn-primary btn-sm" href="javascript:showLogbookForm(0, 1)">
+            <i class="fas fa-plus-circle mr-1"></i> Instrument logbook</a>
+        <div class="btn-group btn-group-sm lb-view ml-auto" role="group" aria-label="View">
+            <button type="button" class="btn btn-light border active" data-view="cards" title="Cards" aria-label="Cards view"><i class="fas fa-th-large"></i></button>
+            <button type="button" class="btn btn-light border" data-view="list" title="List" aria-label="List view"><i class="fas fa-list"></i></button>
         </div>
     </div>
 
+    <!-- Cards view (default) -->
+    <div class="row" id="lb-cards">
+        <div class="col-xl-3 col-lg-4">
+            <h5 class="lb-section">General</h5>
+            <div class="lb-stack">
+                {% for lb in general_logbooks %}{{ logbook_card(lb) }}{% endfor %}
+            </div>
+        </div>
+        <div class="col-xl-9 col-lg-8">
+            {% for g in instrument_groups %}
+                <h5 class="lb-section">{{ g.label }}</h5>
+                <div class="lb-grid">
+                    {% for lb in g['items'] %}{{ logbook_card(lb) }}{% endfor %}
+                </div>
+            {% else %}
+                <h5 class="lb-section">Instruments</h5>
+                <p class="lb-muted">No instrument logbooks yet.</p>
+            {% endfor %}
+        </div>
+    </div>
 
-
-    </br>
-
-
-
+    <!-- List view -->
+    <div class="lb-table mb-4 d-none" id="lb-list">
+        <table class="table table-sm">
+            <thead>
+                <tr>
+                    <th class="pl-3">Logbook</th>
+                    <th class="text-right" style="width: 80px">Entries</th>
+                    <th class="text-right" style="width: 70px">New</th>
+                    <th style="width: 320px">Open by urgency</th>
+                    <th style="width: 110px">Last entry</th>
+                    <th style="width: 80px"><span class="sr-only">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for g in instrument_groups + [{'label': 'General', 'items': general_logbooks}] %}
+                    <tr><td class="lb-group pl-3" colspan="6">{{ g.label }}</td></tr>
+                    {% for lb in g['items'] %}{{ logbook_row(lb) }}{% endfor %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
 </div>
-<!-- ============================================================== -->
-<!-- End  of Dashboard right content -->
-<!-- ============================================================== -->
-<!-- ============================================================== -->
 
 
 <!-- Logbook Modal -->
@@ -177,9 +233,23 @@ function deleteLogbook(logbook_id) {
 
 
 
+/* Cards (default) or list view, remembered in this browser */
+function setLogbooksView(view) {
+    view = view === 'list' ? 'list' : 'cards';
+    $('#lb-cards').toggleClass('d-none', view !== 'cards');
+    $('#lb-list').toggleClass('d-none', view !== 'list');
+    $('.lb-view .btn').each(function () {
+        $(this).toggleClass('active', $(this).data('view') === view);
+    });
+    try { localStorage.setItem('emhub.logbooks.view', view); } catch (e) {}
+}
+
     (function(window, document, $, undefined) {
         "use strict";
-
+        $('.lb-view .btn').on('click', function () { setLogbooksView($(this).data('view')); });
+        var view = null;
+        try { view = localStorage.getItem('emhub.logbooks.view'); } catch (e) {}
+        if (view) setLogbooksView(view);
     })(window, document, window.jQuery);
 
 </script>

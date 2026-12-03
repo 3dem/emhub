@@ -432,6 +432,33 @@ class TestIssueReport(unittest.TestCase):
         self.assertIn('Pending issue', html)
         self.assertIn('>new</span>', html)
 
+    def test_logbooks_page(self):
+        """ Logbooks page: instruments grouped as in config:issues, with
+        their image and type, and the cards and list views. """
+        self.report(title='Pending issue')
+        html = self.content(self.manager, content_id='logbooks')
+        self.assertNotIn('Traceback', html)
+        for view in ('id="lb-cards"', 'id="lb-list"', 'data-view="list"'):
+            self.assertIn(view, html)
+        tem_group = next(g['label'] for g in self.config['instrument_groups']
+                         if 'tem' in (g.get('types') or []))
+        self.assertIn(tem_group, html)
+        self.assertIn(self.config['instrument_types']['tem'], html)
+        self.assertRegex(html, r'class="lb-new">\d+ new<')
+        self.assertIn('All entries', html)
+
+    def test_group_instruments(self):
+        from emhub.data.content.dc_issues import group_instruments
+        items = [{'name': n, 'type': t} for n, t in
+                 [('K1', 'tem'), ('V1', 'plunge'), ('X', 'unknown'), ('K2', 'tem')]]
+        config = {'instrument_groups': [{'label': 'EM', 'types': ['tem']},
+                                        {'label': 'Prep', 'types': ['plunge']},
+                                        {'label': 'Empty', 'types': ['fib']}]}
+        groups = group_instruments(config, items)
+        self.assertEqual([(g['label'], [i['name'] for i in g['items']]) for g in groups],
+                         [('EM', ['K1', 'K2']), ('Prep', ['V1']), ('Other', ['X'])])
+        self.assertEqual([g['label'] for g in group_instruments({}, items)], ['Instruments'])
+
 
 if __name__ == '__main__':
     unittest.main()
