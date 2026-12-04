@@ -38,6 +38,7 @@ from emtools.image import Thumbnail
 
 
 from .dc_issues import issue_pending, resource_type, group_instruments
+from . import issue_insights
 
 
 def register_content(dc):
@@ -653,11 +654,70 @@ def register_content(dc):
             'end': end.strftime('%Y/%m/%d') if end else '',
         }
 
+    def _issue_insights(logbooks, items, start, end):
+        """ Insights of the issues of the logbooks (see issue_insights.py)
+        in the period [start, end] (local dates). """
+        dm = dc.app.dm
+        config = dm.get_config('issues', default={}) or {}
+        areas = {a['id']: a for a in config.get('problem_areas', [])}
+        names = [(lb.id, (items.get(lb.id) or {}).get('name') or lb.title) for lb in logbooks]
+        lb_names = dict(names)
+        rows = []
+        for lb in logbooks:
+            for e in lb.entries:
+                if e.type != 'issue_report':
+                    continue
+                data = (e.extra or {}).get('data') or {}
+                actions = [a for a in data.get('actions') or [] if isinstance(a, dict)]
+                user = e.creation_user
+                pi = user.get_pi() if user else None
+                area = areas.get(data.get('problem_area')) or {}
+                symptoms = {x['id']: x['label'] for x in area.get('symptoms', [])}
+                rows.append({
+                    'id': e.id, 'title': e.title or '', 'logbook_id': lb.id,
+                    'logbook': lb_names.get(lb.id, ''),
+                    'date': dm.dt_as_local(e.date).date() if e.date else None,
+                    'staff': data.get('origin') == 'staff',
+                    'status': (actions[-1].get('status', '') if actions else ''),
+                    'area': area.get('label') or data.get('problem_area') or '',
+                    'symptoms': [symptoms.get(x, x) for x in str(data.get('symptoms') or '').split(',') if x],
+                    'reporter': user.name if user else '',
+                    'lab': pi.name if pi else '',
+                    'actions': [(a.get('date', ''), a.get('status', '')) for a in actions],
+                })
+
+        # Hours booked in EMhub on the instruments of the logbooks
+        lo = dt.datetime.combine(start, dt.time.min)
+        hi = dt.datetime.combine(end + dt.timedelta(days=1), dt.time.min)
+        booked = {}
+        for lb in logbooks:
+            if rid := int((lb.extra or {}).get('resource_id', 0) or 0):
+                hours = 0
+                for b in dm.get_bookings(condition=f"resource_id={rid}"):
+                    if b.type != 'booking':
+                        continue
+                    bs = dm.dt_as_local(b.start).replace(tzinfo=None)
+                    be = dm.dt_as_local(b.end).replace(tzinfo=None)
+                    s_, e_ = max(bs, lo), min(be, hi)
+                    if e_ > s_:
+                        hours += (e_ - s_).total_seconds() / 3600
+                booked[lb.id] = hours
+        return issue_insights.compute(rows, start, end, dm.now().date(),
+                                      booked_hours=booked, logbooks=names)
+
     def _entries_panel(kwargs):
         """ Data of the entries panel: the entries and, with one logbook
-        selected, its item (image, type, counts) for the header card. """
+        selected, its item (image, type, counts) for the header card.
+        With view='insights', the insights of the issues instead of the
+        entries table, for the dates on the left (last 90 days by
+        default). """
         if not dc.app.user.is_manager:
             raise Exception("You are not authorized to access this page")
+        view = 'insights' if kwargs.get('view') == 'insights' else 'entries'
+        if view == 'insights' and not (kwargs.get('start') and kwargs.get('end')):
+            today = dc.app.dm.now().date()
+            kwargs = dict(kwargs, start=(today - dt.timedelta(days=89)).strftime('%Y/%m/%d'),
+                          end=today.strftime('%Y/%m/%d'))
         data = _logbook_entries(**kwargs)
         overview = _logbooks_overview()
         items = {i['id']: i for i in overview['general_logbooks']}
@@ -670,7 +730,11 @@ def register_content(dc):
             'logbook_param': ','.join(str(i) for i in ids) if len(ids) < len(all_ids) else '0',
             'one_logbook': items.get(ids[0]) if len(ids) == 1 else None,
             'overview': overview,
+            'view': view,
         })
+        if view == 'insights':
+            start, end = _parse_day(data['start']), _parse_day(data['end'])
+            data['insights'] = _issue_insights(data['logbooks'], items, start, end)
         return data
 
     @dc.content

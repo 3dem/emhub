@@ -30,11 +30,14 @@
 .lb-group-link:hover { color: #5969ff; }
 </style>
 
-{# Book icon of a group: the entries of all its logbooks #}
+{# Icons of a group: the entries, or the insights of the issues, of all
+   its logbooks (Logbook entries page with that view) #}
 {% macro group_link(g) -%}
     {% set ids = g['items']|map(attribute='id')|select|map('string')|join(',') %}
     {% if ids %}<a class="lb-group-link ml-1" href="{{ url_for_content('logbook_content', logbook=ids) }}"
-                   title="Entries of {{ g.label }}"><i class="fas fa-book"></i></a>{% endif %}
+                   title="Entries of {{ g.label }}"><i class="fas fa-list-ul"></i></a>
+        <a class="lb-group-link ml-1" href="{{ url_for_content('logbook_content', logbook=ids, view='insights') }}"
+           title="Insights of {{ g.label }}"><i class="fas fa-chart-bar"></i></a>{% endif %}
 {%- endmacro %}
 
 {% macro actions(lb) -%}

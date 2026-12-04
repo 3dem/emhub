@@ -30,7 +30,22 @@
 .lbe-actions > a:hover { color: #3d405c; background: #f0f1f6; }
 .lbe-foot .dataTables_info { font-size: 12px; color: #71748d; padding: 10px 14px; }
 .lbe-foot .dataTables_paginate { padding: 6px 10px; }
+.lbe-views { display: inline-flex; border: 1px solid #d5d8e3; border-radius: 8px; background: #fff; overflow: hidden; }
+.lbe-viewbtn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 30px; color: #71748d; }
+.lbe-viewbtn + .lbe-viewbtn { border-left: 1px solid #d5d8e3; }
+.lbe-viewbtn:hover { color: #3d405c; background: #f5f6fa; text-decoration: none; }
+.lbe-viewbtn.active { background: #eef0ff; color: #3f4fe0; }
 </style>
+
+{# View toolbar of the header card: entries table or insights #}
+{% macro view_button() -%}
+    <span class="lbe-views" role="group" aria-label="View">
+        {% for v, icon, label in [('entries', 'fa-list-ul', 'Entries'), ('insights', 'fa-chart-bar', 'Insights')] %}
+            <a class="lbe-viewbtn{{ ' active' if view == v }}" href="javascript:setLogbookView('{{ v }}')"
+               title="{{ label }}" aria-label="{{ label }}" aria-pressed="{{ 'true' if view == v else 'false' }}"><i class="fas {{ icon }}"></i></a>
+        {% endfor %}
+    </span>
+{%- endmacro %}
 
 {# Header: the logbook card with one logbook, a summary with several #}
 <div class="lb-panel d-flex flex-wrap align-items-center mb-3" style="gap: 16px; padding: 14px 18px">
@@ -42,6 +57,7 @@
             {% if lb.type_label %}<div class="lb-muted" style="font-size: 13px">{{ lb.type_label }}</div>{% endif %}
         </div>
         <div class="d-flex flex-wrap align-items-center" style="gap: 6px 16px; font-size: 13px">{{ counts(lb.count) }}</div>
+        {{ view_button() }}
         {% if is_manager %}
             {{ add_entry(lb.id, lb.entries_menu, 'Add entry', 'btn btn-primary btn-sm') }}
         {% endif %}
@@ -50,6 +66,7 @@
             <div style="font-size: 18px; font-weight: 700">{{ 'All logbooks' if logbook_param == '0' else logbooks|length ~ ' logbooks' }}</div>
             <div class="lb-muted" style="font-size: 13px">{{ logbooks|map(attribute='title')|join(', ') if logbook_param != '0' else 'Entries of every logbook' }}</div>
         </div>
+        {{ view_button() }}
         {% if is_manager %}
             {% set addable = [] %}
             {% for lb in logbooks %}{% set item = logbook_items.get(lb.id) %}{% if item and item.entries_menu|select|list %}{% set _ = addable.append(item) %}{% endif %}{% endfor %}
@@ -69,6 +86,9 @@
     {% endif %}
 </div>
 
+{% if view == 'insights' %}
+    {% include 'logbooks_insights.html' %}
+{% else %}
 {# Filters on the loaded entries #}
 <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px">
     {% for key, label, n in [('all', 'All', logentries|length), ('new', 'New', n_new), ('open', 'Open', n_open), ('solved', 'Solved', n_solved)] %}
@@ -188,3 +208,4 @@
     })(window, document, window.jQuery);
 
 </script>
+{% endif %}

@@ -653,6 +653,74 @@ class TestIssueReport(unittest.TestCase):
         ids = [l.replace('%2C', ',') for l in links]
         self.assertTrue(any(str(krios) in i.split(',') for i in ids), ids)
 
+    def test_insights_compute(self):
+        """ Insights from known issue rows (see issue_insights.py). """
+        import datetime as dt
+        from emhub.data.content.issue_insights import compute
+        D = dt.date
+
+        def row(id, day, staff=False, area='Stage', lab='Lab A', actions=()):
+            return {'id': id, 'title': f'#{id}', 'logbook_id': 1, 'date': day, 'staff': staff,
+                    'status': actions[-1][1] if actions else '', 'area': '' if staff else area,
+                    'symptoms': [], 'reporter': 'x', 'lab': lab, 'actions': list(actions)}
+
+        issues = [
+            row(1, D(2026, 11, 2), actions=[('2026/11/02', 'critical'), ('2026/11/02', 'high'),
+                                             ('2026/11/05', 'solved')]),
+            row(2, D(2026, 11, 20), actions=[('2026/11/20', 'medium'), ('2026/11/22', 'medium')]),
+            row(3, D(2026, 11, 25), lab='Lab B', area='Vacuum', actions=[('2026/11/25', 'high')]),
+            row(4, D(2026, 11, 26), staff=True, actions=[('2026/11/26', 'low'), ('2026/11/30', 'solved')]),
+            row(5, D(2025, 1, 1), actions=[('2025/01/01', 'high')]),  # old, still open
+        ]
+        ins = compute(issues, D(2026, 11, 1), D(2026, 11, 30), D(2026, 12, 1),
+                      booked_hours={1: 400}, logbooks=[(1, 'Krios01')])
+        t = ins['totals']
+        self.assertEqual((t['issues'], t['users'], t['staff']), (4, 3, 1))
+        self.assertEqual(t['open'], 3)  # 2, 3 and the old one
+        self.assertEqual(t['open_note'], '2 high · 1 medium')
+        self.assertEqual((t['response']['n'], t['response']['median']), (2, 1.0))  # 0 and 2 days
+        self.assertEqual((t['solve']['n'], t['solve']['median']), (2, 3.5))  # 3 and 4 days
+        self.assertEqual(t['per_100'], 1.0)
+        self.assertEqual(t['recurring'], 1)  # Stage on Nov 2 and Nov 20
+        self.assertEqual([a['label'] for a in ins['by_area']], ['Stage', 'Vacuum'])
+        self.assertEqual([(l['label'], l['value']) for l in ins['by_lab']], [('Lab A', 2), ('Lab B', 1)])
+        self.assertEqual(ins['trend']['unit'], 'week')
+        self.assertEqual(sum(b['total'] for b in ins['trend']['bars']), 4)
+        self.assertEqual([a['value'] for a in ins['by_age']], [0, 1, 1, 1])  # 3: 6 days, 2: 11 days
+        self.assertEqual(ins['oldest_open'][0]['id'], 5)
+        self.assertEqual(ins['per_logbook'], [])  # only with several logbooks
+        # Long periods are shown per month
+        ins = compute(issues, D(2025, 1, 1), D(2026, 11, 30), D(2026, 12, 1))
+        self.assertEqual(ins['trend']['unit'], 'month')
+
+    def test_insights_view(self):
+        """ The entries page shows the insights with view=insights, by
+        default for the last 90 days, and the Logbooks page links both. """
+        self.report(title='Insights issue')
+        krios, vitro = self.logbooks[self.krios.id], self.logbooks[self.vitrobot.id]
+        html = self.content(self.manager, content_id='logbook_content', logbook=str(krios), view='insights')
+        self.assertNotIn('Traceback', html)
+        for text in ['Issues per week, by urgency', 'Open issues by age', 'Recurring problems',
+                     'Insights issue', 'var lbView = "insights"']:
+            self.assertIn(text, html)
+        self.assertNotIn('Export CSV', html)
+        self.assertNotIn('lbi-chip', html)
+        self.assertNotIn('id="entries-table"', html)
+        self.assertNotIn('By logbook', html)
+        html = self.content(self.manager, content_id='logbooks_entries_content',
+                            logbook=f'{krios},{vitro}', view='insights', start='2001/01/01', end='2001/12/31')
+        self.assertIn('By logbook', html)
+        self.assertIn('2001/01/01', html)
+        self.assertNotIn('Insights issue', html.split('Oldest open issues')[0])
+        html = self.content(self.manager, content_id='logbooks_entries_content', logbook=str(krios))
+        self.assertIn('id="entries-table"', html)
+        self.assertIn("setLogbookView('insights')", html)
+        self.assertIn("setLogbookView('entries')", html)
+        html = self.content(self.manager, content_id='logbooks')
+        self.assertRegex(html, r'logbook=[\d%C,]+&amp;view=insights"\s+title="Insights of')
+        html = self.content(self.reporter, content_id='logbooks_entries_content', view='insights')
+        self.assertIn('not authorized', html)
+
     def test_group_instruments(self):
         from emhub.data.content.dc_issues import group_instruments
         items = [{'name': n, 'type': t} for n, t in

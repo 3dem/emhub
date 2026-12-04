@@ -102,6 +102,14 @@
 
     })(window, document, window.jQuery);
 
+    // View of the right panel: 'entries' (table) or 'insights'
+    var lbView = {{ view|tojson }};
+
+    function setLogbookView(view) {
+        lbView = view;
+        updateEntries();
+    }
+
     function selectLogbooks(checked) {
         $('.lbf-check').prop('checked', checked);
     }
@@ -117,14 +125,15 @@
             logbook: (!ids.length || ids.length === checks.length) ? '0' : ids.join(','),
             start: range.length === 2 ? range[0] : '',
             end: range.length === 2 ? range[1] : '',
-            show: $('#logbook-show-bookings').prop('checked') ? 'bs' : ''
+            show: $('#logbook-show-bookings').prop('checked') ? 'bs' : '',
+            view: lbView === 'insights' ? 'insights' : ''
         };
     }
 
     function syncLogbookUrl(args) {
         var url = new URL(window.location.href);
         url.searchParams.set('content_id', 'logbook_content');
-        ['logbook', 'start', 'end', 'show'].forEach(function (key) {
+        ['logbook', 'start', 'end', 'show', 'view'].forEach(function (key) {
             if (args[key]) url.searchParams.set(key, args[key]);
             else url.searchParams.delete(key);
         });
