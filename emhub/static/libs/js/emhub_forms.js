@@ -75,6 +75,19 @@ function showEntryForm(entry_id, project_id, entry_type, copy_entry, read_only, 
     show_modal_from_ajax('entry-modal', get_ajax_content("entry_form", params));
 }  // function showEntryForm
 
+/**
+ * Show the dialog of an entry: the one of its entry type when its form
+ * config has a 'dialog' (e.g. issues), otherwise the generic entry form, or
+ * the entry report in 'view' mode (see entry_dialog in dc_projects.py).
+ * @param entry_id: the entry, or null for a new entry of entry_type
+ * @param mode: 'edit' (default) or 'view'
+ */
+function showEntryDialog(entry_id, project_id, entry_type, mode) {
+    show_modal_from_ajax('entry-modal', get_ajax_content("entry_dialog", {
+        entry_id: entry_id || '', entry_project_id: project_id,
+        entry_type: entry_type || '', mode: mode || 'edit'}));
+}  // function showEntryDialog
+
 function deleteEntry(entry_id, entry_title) {
     confirm("Delete Entry",
             "Do you want to DELETE Entry '" + entry_title + "' ?",

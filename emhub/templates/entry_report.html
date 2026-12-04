@@ -1,3 +1,7 @@
+{% if report_dialog %}
+{# Entry types with their own dialog (form config 'dialog', e.g. issues) #}
+{% include report_dialog %}
+{% else %}
 
 {% import "entry_macros.html" as macros %}
 {% set user = entry.project.user %}
@@ -27,8 +31,4 @@
 
 </div>
 </div>
-
-
-
-
-
+{% endif %}

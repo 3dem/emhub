@@ -2860,8 +2860,12 @@ def create_entry():
 def update_entry():
     def handle(**attrs):
         entry = _get_editable_entry(attrs)
-        # The entry type can not be changed, it also selects the validation
-        attrs['type'] = entry.type
+        # The entry type selects the validation: only admins can change it
+        # (e.g. to merge entry types in release scripts)
+        new_type = attrs.get('type') or entry.type
+        if new_type != entry.type and not app.user.is_admin:
+            raise Exception("Only admins can change the type of an entry.")
+        attrs['type'] = new_type
         validate = attrs.pop('validate', True)
         if validate:
             load_validate_func(attrs)

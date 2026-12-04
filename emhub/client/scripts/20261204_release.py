@@ -68,10 +68,18 @@ Data updates for the release of Dec 4, 2026.
      each resource to an instrument type (from its name and tags, see
      ISSUES_TYPE_TAGS), only resources not mapped yet are added.
    - 'entry_form:issue_report' is created or updated (ISSUE_REPORT_FORM).
+     In the Logbooks page issues open in their own dialog (config 'dialog'):
+     the report on the left, the history on the right, where staff add
+     updates (status, comment and picture). Staff also log issues there.
+   - 'logbook_microscope' entries are merged into issues: each one becomes
+     an 'issue_report' logged by staff (data 'origin': 'staff', no email is
+     sent), keeping its id, history and files (stored by entry id). Then
+     'entry_form:logbook_microscope' is deleted. Back up the database (or
+     the logbook entries, 20260512_backup_logbook_entries.py) before.
    - Logbooks: the instruments of the dashboards get a logbook if they do
      not have one (only instruments with a logbook accept reports; staff can
-     also create them in the Logbooks page), and the entry types of
-     LOGBOOK_ENTRIES_MENU are added to the menu of every instrument logbook.
+     also create them in the Logbooks page), and the menu of every logbook
+     is set to LOGBOOK_ENTRIES_MENU in place of 'logbook_microscope'.
 
 Every resource name used here is checked on the server before changing
 anything.
@@ -458,6 +466,8 @@ ISSUES_TYPE_TAGS = [
 ISSUE_REPORT_FORM = {
     "title": "Issue Report",
     "params": [
+        {"id": "tags", "label": "Tags", "type": "custom",
+         "template": "param_select_tags.html"},
         {"id": "severity", "label": "Urgency",
          "enum": {"choices": ["stop", "blocked", "degraded", "question"],
                   "display": "combo"}},
@@ -489,6 +499,7 @@ ISSUE_REPORT_FORM = {
         "user_create": True,
         "validate_func": "issue_report_validate",
         "report": "issue_report_view",
+        "dialog": "issue_report_entry",
         "notify_func": "issue_report_notify",
         "lock": {"param": "status", "value": "solved"}
     },
@@ -497,9 +508,11 @@ ISSUE_REPORT_FORM = {
 
 # Instruments that get a logbook if they do not have one
 LOGBOOK_RESOURCES = TEM + FIBSEM + ANCILLARY
-# Entry types added to the menu of the instrument logbooks
-LOGBOOK_ENTRIES_MENU = [["logbook_microscope", "Logbook Microscope"],
-                        ["issue_report", "Issue Report"]]
+# Entry types of the menu of the instrument logbooks
+LOGBOOK_ENTRIES_MENU = [["issue_report", "Issue Report"]]
+# Old entry type merged into the issues (see migrate_logbook_entries)
+OLD_LOGBOOK_TYPE = 'logbook_microscope'
+OLD_LOGBOOK_FORM = f'entry_form:{OLD_LOGBOOK_TYPE}'
 
 
 def log(message):
@@ -681,25 +694,34 @@ def update_issues(dc, forms, resources, dry_run):
     save_form(dc, forms, ISSUES_CONFIG_NAME, config, dry_run)
     save_form(dc, forms, ISSUE_FORM_NAME, ISSUE_REPORT_FORM, dry_run)
 
-    # 2. Instrument logbooks
-    menu_items = [m for m in LOGBOOK_ENTRIES_MENU
-                  if m[0] == 'issue_report' or f'entry_form:{m[0]}' in forms]
+    # 2. Old logbook entries become issues
+    migrate_logbook_entries(dc, forms, dry_run)
+
+    # 3. Instrument logbooks
+    menu_items = LOGBOOK_ENTRIES_MENU
     logbooks = {}
     for p in dc.request('get_projects', jsonData={
             'condition': 'status="special:logbook"'}).json():
         if rid := int((p.get('extra') or {}).get('resource_id', 0) or 0):
             logbooks[rid] = p
 
-    for p in logbooks.values():
-        menu = list(p['extra'].get('entries_menu') or [])
-        types = {m[0] for m in menu if m}
-        if missing := [m for m in menu_items if m[0] not in types]:
-            log(Color.bold(f"Adding {', '.join(m[1] for m in missing)} to the "
-                           f"menu of logbook '{p['title']}' (id={p['id']})"))
+    # Every logbook (also the general ones): no more 'logbook_microscope'
+    for p in dc.request('get_projects', jsonData={
+            'condition': 'status="special:logbook"'}).json():
+        menu = [m for m in (p.get('extra') or {}).get('entries_menu') or [] if m]
+        rid = int((p.get('extra') or {}).get('resource_id', 0) or 0)
+        new_menu = [m for m in menu if m[0] != OLD_LOGBOOK_TYPE]
+        if rid or len(new_menu) < len(menu):
+            types = {m[0] for m in new_menu}
+            new_menu += [m for m in menu_items if m[0] not in types]
+        if new_menu != menu:
+            log(Color.bold(f"Menu of logbook '{p['title']}' (id={p['id']}): "
+                           f"{', '.join(m[1] for m in menu) or '-'} -> "
+                           f"{', '.join(m[1] for m in new_menu) or '-'}"))
             if not dry_run:
                 # The extra dict is merged with the existing one
                 dc.request('update_project', jsonData={'attrs': {
-                    'id': p['id'], 'extra': {'entries_menu': menu + missing}}})
+                    'id': p['id'], 'extra': {'entries_menu': new_menu}}})
 
     for name in LOGBOOK_RESOURCES:
         r = resources[name.strip()]
@@ -714,6 +736,36 @@ def update_issues(dc, forms, resources, dry_run):
                 'status': 'special:logbook', 'title': r['name'], 'description': '',
                 'extra': {'entries_menu': menu_items, 'resource_id': r['id'],
                           'user_can_edit': False}}})
+
+
+def migrate_logbook_entries(dc, forms, dry_run):
+    """ Each 'logbook_microscope' entry becomes an 'issue_report' logged by
+    staff, with its history (the same 'actions' table) and files (stored by
+    entry id, so they stay). The entry type can only be changed by admins.
+    No email is sent for issues logged by staff. """
+    entries = dc.request('get_entries', jsonData={
+        'condition': f"type='{OLD_LOGBOOK_TYPE}'"}).json()
+    log(Color.bold(f"Merging {len(entries)} '{OLD_LOGBOOK_TYPE}' entries "
+                   f"into issues"))
+    for e in entries:
+        data = dict((e.get('extra') or {}).get('data') or {})
+        actions = [a for a in data.get('actions') or [] if isinstance(a, dict)]
+        data.update(origin='staff', actions=actions,
+                    status=actions[-1].get('status', '') if actions else '')
+        if not isinstance(data.get('tags'), list):
+            data['tags'] = [t.strip() for t in str(data.get('tags') or '').split(',')
+                            if t.strip()]
+        log(f"   #{e['id']} {e['title']!r}: {len(actions)} rows, "
+            f"status '{data['status']}'")
+        if not dry_run:
+            dc.request('update_entry', jsonData={'attrs': {
+                'id': e['id'], 'type': 'issue_report',
+                'extra': {'data': data}, 'validate': False}})
+
+    if form := forms.get(OLD_LOGBOOK_FORM):
+        log(Color.bold(f"Deleting form '{OLD_LOGBOOK_FORM}' (id={form['id']})"))
+        if not dry_run:
+            dc.request('delete_form', jsonData={'attrs': {'id': form['id']}})
 
 
 def check_resources(dc):

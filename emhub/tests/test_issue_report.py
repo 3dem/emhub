@@ -21,6 +21,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 from emhub.data import DataManager
@@ -97,6 +98,7 @@ class TestIssueReport(unittest.TestCase):
         cls.reporter, cls.other = [_ns(u, 'id', 'email', 'name') for u in plain[:2]]
         cls.manager = _ns(next(u for u in users if u.is_manager and not u.is_admin),
                           'id', 'email', 'name')
+        cls.admin = _ns(next(u for u in users if u.is_admin), 'id', 'email', 'name')
         cls.krios = _ns(dm.get_resource_by(name='Krios01'), 'id', 'name')
         cls.vitrobot = _ns(dm.get_resource_by(name='Vitrobot01'), 'id', 'name')
         cls.arctica_id = dm.get_resource_by(name='Arctica01').id
@@ -299,10 +301,10 @@ class TestIssueReport(unittest.TestCase):
         entry_id = self.report(title='Issue view test')['entry']['id']
         html = self.content(self.manager, content_id='entry_report', entry_id=str(entry_id))
         self.assertIn('Issue view test', html)
-        self.assertIn('Follow up', html)
+        self.assertIn('Add update', html)
         html = self.content(self.reporter, content_id='entry_report', entry_id=str(entry_id))
         self.assertIn('Issue view test', html)
-        self.assertNotIn('Follow up', html)
+        self.assertNotIn('Add update', html)
         html = self.content(self.other, content_id='entry_report', entry_id=str(entry_id))
         self.assertIn('only see your own', html)
 
@@ -418,12 +420,24 @@ class TestIssueReport(unittest.TestCase):
         creates the missing logbooks and adds Issue Report to their menus. """
         script = load_script()
         script.LOGBOOK_RESOURCES = ['Talos', 'Vitrobot01']  # names of the test data
-        dc = ApiClient(self.client_for(self.manager))
+        # An old 'logbook_microscope' entry and its form, in the menu
+        krios = self.logbooks[self.krios.id]
+        dc = ApiClient(self.client_for(self.admin))
+        dc.request('create_form', {'attrs': {'name': script.OLD_LOGBOOK_FORM,
+                                             'definition': {'title': 'Logbook Microscope'}}})
+        old_id = dc.request('create_entry', {'attrs': {
+            'project_id': krios, 'type': script.OLD_LOGBOOK_TYPE, 'title': 'Old entry',
+            'extra': {'data': {'tags': [], 'actions': [
+                {'date': '2026/06/10', 'status': 'solved', 'user': '1', 'action': 'Fixed'}]}}}}).json()['entry']['id']
+        dc.request('update_project', {'attrs': {'id': krios, 'extra': {'entries_menu': [
+            [script.OLD_LOGBOOK_TYPE, 'Logbook Microscope'], ['issue_report', 'Issue Report']]}}})
+        dc = ApiClient(self.client_for(self.admin))
         forms = {f['name']: f for f in dc.request('get_forms').json()}
         resources = {r['name'].strip(): r for r in dc.request('get_resources').json()}
 
         script.update_issues(dc, forms, resources, dry_run=True)
         self.assertFalse(self.logbook_of('Talos'))  # nothing changed
+        self.assertEqual(self.entry(old_id).type, script.OLD_LOGBOOK_TYPE)
 
         script.update_issues(dc, forms, resources, dry_run=False)
         with self.app.app_context():
@@ -437,7 +451,18 @@ class TestIssueReport(unittest.TestCase):
         self.assertEqual(vitrobot[0]['id'], self.logbooks[self.vitrobot.id])
         self.assertIn('issue_report', [m[0] for m in vitrobot[0]['extra']['entries_menu']])
 
+        # The old entry is an issue logged by staff, its type is gone
+        e = self.entry(old_id)
+        self.assertEqual(e.type, 'issue_report')
+        self.assertEqual(e.extra['data']['origin'], 'staff')
+        self.assertEqual(e.extra['data']['status'], 'solved')
+        self.assertEqual(self.mail.sent, [])
+        self.assertEqual(self.logbook_of('Krios01')[0]['extra']['entries_menu'],
+                         [['issue_report', 'Issue Report']])
+        self.assertNotIn(script.OLD_LOGBOOK_FORM, [f['name'] for f in dc.request('get_forms').json()])
+
         # Running it again changes nothing
+        forms = {f['name']: f for f in dc.request('get_forms').json()}
         script.update_issues(dc, forms, resources, dry_run=False)
         self.assertEqual(len(self.logbook_of('Talos')), 1)
 
@@ -495,14 +520,129 @@ class TestIssueReport(unittest.TestCase):
         self.assertNotIn('Entry in range', html)
         self.assertIn('2001/01/01', html)
 
-    def test_logbook_entry_report(self):
-        """ The report of logbook entries lists their actions with the user
-        (it failed with "name 'app' is not defined"). """
-        r = self.report(title='Report with actions')
-        html = self.content(self.manager, content_id='logbook_entryform_report',
-                            entry_id=str(r['entry']['id']))
-        self.assertNotIn("is not defined", html)
+    def test_entry_dialog(self):
+        """ Issues open in their own dialog (form config 'dialog'): report
+        and history with thumbnails that open in a larger view. """
+        entry_id = self.report(title='Dialog issue',
+                               files={'photo1_file': ('photo1.png', PNG)})['entry']['id']
+        krios = str(self.logbooks[self.krios.id])
+        html = self.content(self.manager, content_id='entry_dialog', entry_id=str(entry_id),
+                            entry_project_id=krios, mode='view')
         self.assertNotIn('Traceback', html)
+        for text in ['modal-dialog', 'Dialog issue', 'History', 'Add update', 'Resolve',
+                     'ird-lightbox', 'class="ird-thumb"', 'Reported by a user']:
+            self.assertIn(text, html)
+        # A new issue logged by staff
+        html = self.content(self.manager, content_id='entry_dialog', entry_id='',
+                            entry_project_id=krios, entry_type='issue_report')
+        self.assertIn('Create issue', html)
+        self.assertIn('data-tag="LN2"', html)
+        html = self.content(self.reporter, content_id='entry_dialog', entry_id='',
+                            entry_project_id=krios, entry_type='issue_report')
+        self.assertIn('Only staff can log issues', html)
+        # Before the release script, the issue form has no 'dialog': issues
+        # still open in their dialog (registered in dc.entry_dialogs)
+        no_dialog = lambda dm, name, default={}: {'config': {'report': 'issue_report_view'}}
+        views = [dict(content_id='entry_dialog', entry_id=str(entry_id), mode='view'),
+                 dict(content_id='entry_report', entry_id=str(entry_id))]
+        with mock.patch.object(type(self.app.dm), 'get_form_definition', no_dialog):
+            for params in views:
+                html = self.content(self.manager, **params)
+                self.assertNotIn('Save PDF', html)
+                self.assertIn('Add update', html)
+            # Types with only a report: View shows it (it included itself)
+            with mock.patch.dict(self.app.dc.entry_dialogs, clear=True):
+                for params in views:
+                    html = self.content(self.manager, **params)
+                    self.assertNotIn('Traceback', html)
+                    self.assertIn('Save PDF', html)
+                    self.assertIn('Dialog issue', html)
+        html = self.content(self.manager, content_id='entry_report', entry_id=str(entry_id))
+        self.assertNotIn('Save PDF', html)
+        self.assertIn('Add update', html)
+        # Types without a dialog: the generic entry form
+        html = self.content(self.manager, content_id='entry_dialog', entry_id='',
+                            entry_project_id=krios, entry_type='note')
+        self.assertNotIn('Traceback', html)
+        self.assertIn('onEntryOkButtonClick', html)
+
+    def staff_issue(self, user=None, files=None, project_id=None, **data):
+        values = {'origin': 'staff', 'tags': ['LN2'],
+                  'actions': [{'date': '2030/01/01', 'status': 'high',
+                               'user': str(self.manager.id), 'action': 'Dewar not filling'}]}
+        values.update(data)
+        attrs = {'type': 'issue_report', 'project_id': project_id or self.logbooks[self.krios.id],
+                 'title': 'Nitrogen filling failed', 'description': 'Ticket 123',
+                 'extra': {'data': values}}
+        form = {'attrs': json.dumps(attrs)}
+        for key, (name, content) in (files or {}).items():
+            form[key] = (io.BytesIO(content), name)
+        client = self.client_for(user or self.manager)
+        return as_json(client.post('/api/create_entry', data=form,
+                                   content_type='multipart/form-data'))
+
+    def test_staff_logged_issue(self):
+        """ Issues logged by staff: no report fields, no emails, never new,
+        and pictures uploaded with the history rows. """
+        r = self.staff_issue(files={'upload_file': ('row1_dewar.png', PNG)},
+                             actions=[{'date': '2030/01/01', 'status': 'high', 'user': str(self.manager.id),
+                                       'action': 'Dewar', 'image_file': 'row1_dewar.png'}])
+        self.assertIn('entry', r, r)
+        entry_id = r['entry']['id']
+        e = self.entry(entry_id)
+        data = e.extra['data']
+        self.assertEqual(data['status'], 'high')
+        self.assertEqual(data['tags'], ['LN2'])
+        with self.app.app_context():
+            self.assertTrue(os.path.exists(self.app.dm.get_entry_path(e, 'row1_dewar.png')))
+        self.assertEqual(self.mail.sent, [])
+        from emhub.data.content.dc_issues import issue_pending
+        self.assertFalse(issue_pending(data))  # never 'new'
+
+        # A new row with a picture: no email, the picture shown as a thumbnail
+        data['actions'].append({'date': '2030/01/02', 'status': 'solved', 'user': str(self.manager.id),
+                                'action': 'Refilled', 'image_file': 'row2_ok.png'})
+        attrs = {'id': entry_id, 'type': e.type, 'project_id': e.project_id, 'title': e.title,
+                 'description': e.description, 'extra': {'data': data}}
+        r = as_json(self.client_for(self.manager).post('/api/update_entry', data={
+            'attrs': json.dumps(attrs), 'upload_file': (io.BytesIO(PNG), 'row2_ok.png')},
+            content_type='multipart/form-data'))
+        self.assertIn('entry', r, r)
+        data = self.entry(entry_id).extra['data']
+        self.assertEqual(data['status'], 'solved')
+        self.assertNotIn('upload_file', data)
+        self.assertEqual(self.mail.sent, [])
+        html = self.content(self.manager, content_id='entry_dialog', entry_id=str(entry_id))
+        self.assertEqual(html.count('class="ird-thumb"'), 2)
+        self.assertIn('Logged by staff', html)
+
+        # Users can not log issues as staff, a title is required
+        r = self.staff_issue(user=self.reporter)
+        self.assertIn('Only staff', r.get('error', ''))
+        r = self.staff_issue(actions=[])
+        self.assertIn('can not be empty', r.get('error', ''))
+
+        # Staff log issues also in logbooks of no instrument (e.g. Computing)
+        client = self.client_for(self.manager)
+        general = as_json(client.post('/api/create_project', json={'attrs': {
+            'status': 'special:logbook', 'title': 'Computing', 'description': '',
+            'extra': {'entries_menu': [['issue_report', 'Issue Report']]}}}))['project']['id']
+        r = self.staff_issue(project_id=general)
+        self.assertIn('entry', r, r)
+        html = self.content(self.manager, content_id='entry_dialog', entry_id='',
+                            entry_project_id=str(general), entry_type='issue_report')
+        self.assertIn('Create issue', html)
+
+    def test_entry_type_change(self):
+        """ Only admins can change the type of an entry (release scripts). """
+        entry_id = self.staff_issue()['entry']['id']
+        e = self.entry(entry_id)
+        attrs = {'id': entry_id, 'type': 'note', 'extra': e.extra, 'validate': False}
+        r = as_json(self.client_for(self.manager).post('/api/update_entry', json={'attrs': attrs}))
+        self.assertIn('Only admins', r.get('error', ''))
+        r = as_json(self.client_for(self.admin).post('/api/update_entry', json={'attrs': attrs}))
+        self.assertIn('entry', r, r)
+        self.assertEqual(self.entry(entry_id).type, 'note')
 
     def test_logbooks_group_links(self):
         """ Each instrument group links to the entries of its logbooks. """

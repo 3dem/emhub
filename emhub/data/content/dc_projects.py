@@ -36,7 +36,6 @@ import datetime as dt
 from emtools.utils import Path
 from emtools.image import Thumbnail
 
-from emhub.utils import shortname
 
 from .dc_issues import issue_pending, resource_type, group_instruments
 
@@ -291,13 +290,56 @@ def register_content(dc):
         formDef = dm.get_form_definition(entry.type)
         entry_config = formDef.get('config', {})
 
-        if report := entry_config.get('report', None):
+        if dialog := _entry_dialog_of(entry.type, entry_config):
+            # Entry types with their own dialog (e.g. issues) show it,
+            # with the close button in its title header
+            data = dc.get(content_id=dialog, entry_id=entry.id)
+            data['report_dialog'] = f'{dialog}.html'
+        elif report := entry_config.get('report', None):
             kwargs['content_id'] = report
             data = dc.get(**kwargs)
             data['template'] = f'{report}.html'
         else:
             raise Exception("There is no Report associated with this Entry. ")
 
+        return data
+
+    def _entry_dialog_of(entry_type, form_config):
+        """ Content of the dialog of an entry type: 'dialog' in its form
+        config, or the one registered in dc.entry_dialogs (e.g. issues). """
+        return (form_config.get('dialog')
+                or getattr(dc, 'entry_dialogs', {}).get(entry_type))
+
+    @dc.content
+    def entry_dialog(**kwargs):
+        """ Dialog of an entry (see showEntryDialog in emhub_forms.js): the
+        content in 'dialog' of the entry form config (or dc.entry_dialogs),
+        with its template, if the entry type has one (e.g.
+        'issue_report_entry' for issues),
+        otherwise the generic entry form, or the report to view an entry
+        (mode 'view') when the form config has one.
+        The template to include is returned in 'dialog_template'. """
+        dm = dc.app.dm
+        entry = None
+        if entry_id := int(kwargs.get('entry_id') or 0):
+            entry = dm.get_entry_by(id=entry_id)
+            if entry is None:
+                raise Exception(f"Invalid entry id: {entry_id}")
+        entry_type = entry.type if entry else kwargs.get('entry_type')
+        config = dm.get_form_definition(entry_type).get('config', {})
+        args = {'entry_id': entry_id or None,
+                'entry_project_id': kwargs.get('entry_project_id'),
+                'entry_type': entry_type}
+
+        if dialog := _entry_dialog_of(entry_type, config):
+            content_id = dialog
+        elif entry and kwargs.get('mode') == 'view' and config.get('report'):
+            content_id = 'entry_report'
+        else:
+            content_id = 'entry_form'
+            args['read_only'] = kwargs.get('read_only', 0)
+        data = dc.get(content_id=content_id, **args)
+        data['dialog_template'] = f'{content_id}.html'
         return data
 
     @dc.content
@@ -500,39 +542,6 @@ def register_content(dc):
 
         return data
 
-    @dc.content
-    def logbook_entryform_content(**kwargs):
-        dm = dc.app.dm
-        formDef = dm.get_form_definition('logbook_microscope')
-        # formDef['config']['request_resources']
-        return {
-            'users': [{'id': u.id, 'name': u.name} for u in dm.get_users() if u.is_active and u.is_manager],
-            'tags': ["k3", "krios", "DMP", "filesystem", "pipeline", "LN2"]
-        }
-
-    @dc.content
-    def logbook_entryform_validate(entry):
-        dm = dc.app.dm  # shortcut
-        data = entry.extra['data']
-
-        dates = []
-
-        for a in data.get('actions', []):
-            if not a.get('status', ''):
-                raise Exception(f"Please select the status for all actions.")
-            if not a.get('date', ''):
-                raise Exception(f"Please select the date for all actions.")
-            try:
-                d = dm.date(dt.datetime.strptime(a['date'], '%Y/%m/%d'))
-                dates.append(d)
-            except ValueError:
-                raise Exception(f"Please provide a valid date for all actions.")
-
-        for i, d in enumerate(dates[:-1]):
-            if d > dates[i+1]:
-                raise Exception(f"All actions must be in chronological order.")
-
-        
     def _parse_day(value):
         """ Local date from 'YYYY/MM/DD' (or YYYY-MM-DD), None if empty. """
         value = (value or '').strip().replace('-', '/')
@@ -675,48 +684,6 @@ def register_content(dc):
         return _entries_panel(kwargs)
 
     @dc.content
-    def logbook_entryform_report(**kwargs):
-        dm = dc.app.dm
-        entry_id = kwargs['entry_id']
-        entry = dm.get_entry_by(id=entry_id) if entry_id else None
-        return {
-            'entry': entry,
-            'logbook_entry_actions': _logbook_entry_report_actions(dm, entry),
-        }
-
-    def _logbook_entry_report_actions(dm, entry):
-        """Build rows for logbook_entryform_report: date, status, user label, optional base64 thumb."""
-        thumb = Thumbnail(output_format='base64', max_size=(128, 128))
-        rows = []
-        extra_data = (entry.extra or {}).get('data') or {}
-        for action in extra_data.get('actions') or []:
-            if not isinstance(action, dict):
-                continue
-            uid = int(action.get('user', 0))
-            user = dm.get_user_by(id=uid)
-            user_label = shortname(user) if user else ''
-            thumb_uri = None
-            for key in ('image', 'image_file', 'photo', 'screenshot', 'attachment'):
-                fn = (action.get(key) or '').strip()
-                if not fn:
-                    continue
-                path = dm.get_entry_path(entry, fn)
-                if os.path.exists(path) and Path.isImage(os.path.basename(path)):
-                    try:
-                        thumb_uri = 'data:image/%s;base64, ' + thumb.from_path(path)
-                        break
-                    except Exception:
-                        pass
-
-            rows.append({
-                'date': action.get('date', '') or '—',
-                'status': action.get('status', '') or '—',
-                'user': user_label,
-                'thumb': thumb_uri,
-            })
-        return rows
-
-    @dc.content
     def logbook_form(**kwargs):
         dm = dc.app.dm
         logbook_id = int(kwargs['logbook_id'])
@@ -744,7 +711,7 @@ def register_content(dc):
                 resources = [r for r in _resources() if r['id'] not in rlogbooks]
                 # Entry types of instrument logbooks, when their forms exist
                 names = {f.name for f in entry_forms}
-                selected_entries = [e for e in ('logbook_microscope', 'issue_report')
+                selected_entries = [e for e in ('issue_report',)
                                     if f'entry_form:{e}' in names]
 
         def _formToEntry(f):

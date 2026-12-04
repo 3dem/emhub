@@ -51,13 +51,13 @@
                     {% if not entry %}
                         <div class="dropdown-divider"></div>
                     {% else %}
-                        <a class="dropdown-item" href="javascript:showEntryForm(null, {{ logbook_id }}, '{{ entry[0] }}')">{{ entry[1] }}</a>
+                        <a class="dropdown-item" href="javascript:showEntryDialog(null, {{ logbook_id }}, '{{ entry[0] }}')">{{ entry[1] }}</a>
                     {% endif %}
                 {% endfor %}
             </div>
         </div>
     {% elif n == 1 and entries_menu[0] %}
-        <a class="{{ cls }}" href="javascript:showEntryForm(null, {{ logbook_id }}, '{{ entries_menu[0][0] }}')" title="Add {{ entries_menu[0][1] }}">{{ icon }}</a>
+        <a class="{{ cls }}" href="javascript:showEntryDialog(null, {{ logbook_id }}, '{{ entries_menu[0][0] }}')" title="Add {{ entries_menu[0][1] }}">{{ icon }}</a>
     {% endif %}
 {%- endmacro %}
 

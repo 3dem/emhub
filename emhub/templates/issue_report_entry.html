@@ -1,0 +1,30 @@
+{# Dialog of an issue in the Logbooks page (content 'issue_report_entry' in
+   dc_issues.py, the form config 'dialog' of 'issue_report', opened with
+   showEntryDialog): report and history (issue_report_body.html). #}
+{% import "entry_macros.html" as macros %}
+<div class="modal-dialog modal-dialog-centered modal-xl" role="document" style="max-width: min(1200px, 95%)">
+<div class="modal-content">
+    <div class="modal-header align-items-start" style="gap: 12px">
+        <div style="min-width: 0">
+            <h4 class="modal-title mb-1">{% if entry %}#{{ entry.id }} {{ entry.title or '(no title)' }}{% else %}Log an issue{% endif %}</h4>
+            <div class="d-flex flex-wrap align-items-center" style="gap: 6px 10px; font-size: 13px">
+                {% if resource %}{{ macros.resource(resource) }}{% elif logbook %}<span class="badge badge-light border">{{ logbook.title }}</span>{% elif entry %}<span class="badge badge-light border">{{ entry.project.title }}</span>{% endif %}
+                {% if entry %}
+                    {% if type_label %}<span class="text-muted">{{ type_label }}</span>{% endif %}
+                    {% if issue.severity %}<span class="badge badge-{{ issue.severity.color or 'secondary' }}">{{ issue.severity.label }}</span>{% endif %}
+                    {% if issue.status %}<span class="d-inline-flex align-items-center font-weight-bold">
+                        <span class="ird-dot ird-{{ issue.status }}"></span>{{ issue.status }}</span>{% endif %}
+                    {% if issue.pending %}<span class="ird-new">new</span>{% endif %}
+                    <span class="text-muted">{{ 'Logged by staff' if issue.staff else 'Reported by a user' }}</span>
+                {% else %}
+                    <span class="text-muted">The issue is logged by staff: no email is sent</span>
+                {% endif %}
+            </div>
+        </div>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+    </div>
+    <div class="modal-body">
+        {% include 'issue_report_body.html' %}
+    </div>
+</div>
+</div>

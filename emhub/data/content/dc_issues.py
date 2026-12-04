@@ -12,8 +12,15 @@ Issues are entries of type 'issue_report' in the logbook of an instrument
 (a project with status 'special:logbook' and extra.resource_id). Any user
 can report (the form has 'user_create'); managers follow them up in the
 Logbooks page, adding rows to the 'actions' table. The status of an issue is
-the status of its last action (critical, high, medium, low or solved), as
-for the other logbook entries. An issue is 'new' until staff add a row.
+the status of its last action (critical, high, medium, low or solved). An
+issue reported by a user is 'new' until staff add a row. Staff also log
+issues themselves (data 'origin' is 'staff'): they have no report fields
+(problem area, symptoms...), only a title, notes, tags and the history.
+
+In the Logbooks page issues open in their own dialog (form config 'dialog':
+'issue_report_entry', see entry_dialog in dc_projects.py), with the report
+on the left and the history on the right, where staff add updates with a
+status, a comment and a picture.
 
 The problem areas, severities and notification settings come from the
 'config:issues' form (see client/scripts/20261204_release.py).
@@ -22,6 +29,7 @@ The problem areas, severities and notification settings come from the
     issue_report_validate       validate_func of entry_form:issue_report
     issue_report_form_content   content of entry_form:issue_report (users)
     issue_report_view           report of an issue (entry_report)
+    issue_report_entry          dialog of an issue (form config 'dialog')
     issue_report_notify         notify_func: emails after create/update
 """
 
@@ -38,6 +46,13 @@ SOLVED = 'solved'
 STATUSES = ['critical', 'high', 'medium', 'low', SOLVED]
 DATE_FORMAT = '%Y/%m/%d'  # date of the 'actions' rows, as in logbooks
 PHOTO_KEYS = ['photo1_file', 'photo2_file', 'photo3_file']
+ORIGIN_STAFF = 'staff'  # data 'origin' of the issues logged by staff
+# Form key of the picture uploaded with a history row (see
+# issue_report_body.html); the row keeps its name in 'image_file'
+UPLOAD_KEY = 'upload_file'
+# Tags of staff logged issues (previous 'logbook_microscope' entries),
+# 'tags' in config:issues overrides them
+DEFAULT_TAGS = ['k3', 'krios', 'DMP', 'filesystem', 'pipeline', 'LN2']
 
 
 def _applies(item, itype):
@@ -58,10 +73,16 @@ def issue_status(data):
     return actions[-1].get('status', '') if actions else ''
 
 
+def is_staff_issue(data):
+    """ True for issues logged by staff (not reported by a user). """
+    return data.get('origin') == ORIGIN_STAFF
+
+
 def issue_pending(data):
-    """ An issue is new (pending validation by staff) until someone adds a
-    row after the report. """
-    return issue_status(data) != SOLVED and len(data.get('actions') or []) <= 1
+    """ An issue reported by a user is new (pending validation by staff)
+    until someone adds a row after the report. """
+    return (not is_staff_issue(data) and issue_status(data) != SOLVED
+            and len(data.get('actions') or []) <= 1)
 
 
 def resource_type(config, resource):
@@ -202,6 +223,11 @@ def register_content(dc):
     # Template filter (see emhub/__init__.py): {% if booking|can_report_issue %}
     dc.can_report_issue = can_report_issue
 
+    # Issues open in their own dialog (see entry_dialog in dc_projects.py),
+    # also when the form config has no 'dialog' (before the release script)
+    dc.entry_dialogs = getattr(dc, 'entry_dialogs', {})
+    dc.entry_dialogs[ISSUE_TYPE] = 'issue_report_entry'
+
     def _session_item(booking, session):
         """ Booking or session to choose in the report page. """
         return {'booking_id': booking.id if booking else None,
@@ -227,6 +253,7 @@ def register_content(dc):
         sev = _severities(config).get(data.get('severity'), {})
         return {'id': entry.id, 'title': entry.title,
                 'date': _local(entry.date),
+                'staff': is_staff_issue(data),
                 'resource_id': int((entry.project.extra or {}).get('resource_id', 0) or 0),
                 'severity': sev, 'status': issue_status(data),
                 'pending': issue_pending(data)}
@@ -315,9 +342,27 @@ def register_content(dc):
     @dc.content
     def issue_report_form_content(**kwargs):
         """ Users for the 'By' column of the actions table: everybody, so the
-        reporter of the first row is kept when staff edit the entry. """
+        reporter of the first row is kept when staff edit the entry. And the
+        tags of the issues logged by staff. """
         return {'users': [{'id': u.id, 'name': u.name}
-                          for u in sorted(_dm().get_users(), key=lambda u: u.name)]}
+                          for u in sorted(_dm().get_users(), key=lambda u: u.name)],
+                'tags': _config().get('tags') or DEFAULT_TAGS}
+
+    def _validate_actions(actions):
+        """ Check the history rows: valid statuses, dates in order. """
+        if not actions:
+            raise Exception("The issue history (actions) can not be empty.")
+        last = None
+        for a in actions:
+            if a.get('status') not in STATUSES:
+                raise Exception("Please select a valid status for all actions.")
+            try:
+                d = dt.datetime.strptime(a.get('date', ''), DATE_FORMAT)
+            except ValueError:
+                raise Exception("Please provide a valid date for all actions.")
+            if last and d < last:
+                raise Exception("All actions must be in chronological order.")
+            last = d
 
     @dc.content
     def issue_report_validate(entry):
@@ -329,18 +374,37 @@ def register_content(dc):
             raise Exception("Only staff can update issue reports.")
 
         project = dm.get_project_by(id=int(entry.project_id))
-        rid = int((project.extra or {}).get('resource_id', 0) or 0) if project else 0
+        if project is None or project.status != LOGBOOK_STATUS:
+            raise Exception("Issues must be added to a logbook.")
+        rid = int((project.extra or {}).get('resource_id', 0) or 0)
         resource = dm.get_resource_by(id=rid) if rid else None
-        if project is None or project.status != LOGBOOK_STATUS or resource is None:
-            raise Exception("Issue reports must be added to the logbook of an instrument.")
-        if is_new and (not resource.is_active
-                       or resource.name in (config.get('exclude_resources') or [])):
-            raise Exception(f"{resource.name} does not accept issue reports.")
 
         # Modify the dict in place: it is also the one saved (see api.update_entry)
         if entry.extra is None:
             entry.extra = {}
         data = entry.extra.setdefault('data', {})
+        # Name of the uploaded picture, already kept by its history row
+        data.pop(UPLOAD_KEY, None)
+
+        if is_staff_issue(data):
+            # Logged by staff, in any logbook (e.g. Computing): title, notes,
+            # tags and the history
+            if not user.is_manager:
+                raise Exception("Only staff can log issues.")
+            if is_new and not (entry.title or '').strip():
+                raise Exception("Please write a title for the issue.")
+            tags = data.get('tags') or []
+            data['tags'] = _split_ids(tags)
+            _validate_actions(data.get('actions') or [])
+            data['status'] = issue_status(data)
+            return
+
+        # Reported by users: in the logbook of an instrument
+        if resource is None:
+            raise Exception("Issue reports must be added to the logbook of an instrument.")
+        if is_new and (not resource.is_active
+                       or resource.name in (config.get('exclude_resources') or [])):
+            raise Exception(f"{resource.name} does not accept issue reports.")
 
         if bid := str(data.get('booking_id') or '').strip():
             booking = dm.get_booking_by(id=int(bid)) if bid.isdigit() else None
@@ -390,32 +454,32 @@ def register_content(dc):
                                 'user': int(entry.creation_user_id or user.id),
                                 'action': action}]
         else:
-            actions = data.get('actions') or []
-            if not actions:
-                raise Exception("The issue history (actions) can not be empty.")
-            last = None
-            for a in actions:
-                if a.get('status') not in STATUSES:
-                    raise Exception("Please select a valid status for all actions.")
-                try:
-                    d = dt.datetime.strptime(a.get('date', ''), DATE_FORMAT)
-                except ValueError:
-                    raise Exception("Please provide a valid date for all actions.")
-                if last and d < last:
-                    raise Exception("All actions must be in chronological order.")
-                last = d
+            _validate_actions(data.get('actions') or [])
 
         # Kept at the top of the data for the entry lock (config.lock)
         data['status'] = issue_status(data)
 
     # ------------------------- Issue view ------------------------------------
-    @dc.content
-    def issue_report_view(**kwargs):
+    def _attachment(dm, entry, fn, thumb):
+        """ A file of the entry for the issue views: a thumbnail for images,
+        its extension for other files (PDF...), None if it is missing. """
+        path = dm.get_entry_path(entry, fn) if fn else None
+        if not path or not os.path.exists(path):
+            return None
+        url = flask.url_for('images.entry', entry=entry.id, file=fn)
+        ext = os.path.splitext(fn)[1].lower().lstrip('.')
+        if Path.isImage(os.path.basename(path)):
+            try:
+                return {'name': fn, 'url': url, 'ext': ext,
+                        'thumb': 'data:image/%s;base64, ' + thumb.from_path(path)}
+            except Exception:
+                pass
+        return {'name': fn, 'url': url, 'ext': ext, 'thumb': None}
+
+    def _issue_view(entry):
+        """ Data of the issue views (issue_report_body.html). """
         dm = _dm()
         user = dc.app.user
-        entry = dm.get_entry_by(id=int(kwargs['entry_id']))
-        if entry is None or entry.type != ISSUE_TYPE:
-            raise Exception(f"There is no issue report with id {kwargs['entry_id']}")
         if not (user.is_manager or entry.creation_user_id == user.id):
             raise Exception("You can only see your own issue reports.")
 
@@ -429,29 +493,18 @@ def register_content(dc):
         users = {u.id: u for u in dm.get_users()}
         thumb = Thumbnail(output_format='base64', max_size=(256, 256))
 
-        def _image(fn):
-            path = dm.get_entry_path(entry, fn) if fn else None
-            if path and os.path.exists(path) and Path.isImage(os.path.basename(path)):
-                try:
-                    return {'name': fn, 'thumb': 'data:image/%s;base64, ' + thumb.from_path(path)}
-                except Exception:
-                    pass
-            return None
-
         actions = []
         for a in data.get('actions') or []:
-            u = users.get(int(a.get('user') or 0))
+            uid = str(a.get('user') or '0')
+            u = users.get(int(uid)) if uid.isdigit() else None
             actions.append(dict(a, user_name=u.name if u else '',
-                                image=_image(a.get('image_file'))))
+                                file=_attachment(dm, entry, a.get('image_file'), thumb)))
 
-        session = None
-        if sid := str(data.get('session_id') or '').strip():
-            if sid.isdigit():
-                session = dm.get_session_by(id=int(sid))
-        booking = None
-        if bid := str(data.get('booking_id') or '').strip():
-            if bid.isdigit():
-                booking = dm.get_booking_by(id=int(bid))
+        session = booking = None
+        if (sid := str(data.get('session_id') or '').strip()).isdigit():
+            session = dm.get_session_by(id=int(sid))
+        if (bid := str(data.get('booking_id') or '').strip()).isdigit():
+            booking = dm.get_booking_by(id=int(bid))
 
         return {
             'booking': booking,
@@ -466,11 +519,47 @@ def register_content(dc):
             'tried': [t for t in (data.get('tried') or '').splitlines() if t.strip()],
             'session': session,
             'reporter': entry.creation_user,
-            'photos': [p for p in (_image(data.get(k)) for k in PHOTO_KEYS) if p],
+            'photos': [p for p in (_attachment(dm, entry, data.get(k), thumb)
+                                   for k in PHOTO_KEYS) if p],
             'actions': actions,
             'statuses': STATUSES,
             'severities': _severities(config),
+            'tags': config.get('tags') or DEFAULT_TAGS,
             'is_manager': user.is_manager,
+            'today': dm.now().strftime(DATE_FORMAT),
+        }
+
+    @dc.content
+    def issue_report_view(**kwargs):
+        """ Report of an issue (form config 'report', see entry_report). """
+        entry = _dm().get_entry_by(id=int(kwargs['entry_id']))
+        if entry is None or entry.type != ISSUE_TYPE:
+            raise Exception(f"There is no issue report with id {kwargs['entry_id']}")
+        return _issue_view(entry)
+
+    @dc.content
+    def issue_report_entry(**kwargs):
+        """ Dialog of an issue in the Logbooks page (form config 'dialog',
+        see entry_dialog in dc_projects.py): an existing issue (entry_id) or
+        a new one logged by staff in a logbook (entry_project_id). """
+        dm = _dm()
+        if entry_id := int(kwargs.get('entry_id') or 0):
+            return issue_report_view(entry_id=entry_id)
+
+        if not dc.app.user.is_manager:
+            raise Exception("Only staff can log issues.")
+        project = dm.get_project_by(id=int(kwargs.get('entry_project_id') or 0))
+        if project is None or project.status != LOGBOOK_STATUS:
+            raise Exception("Issues must be added to a logbook.")
+        config = _config()
+        rid = int((project.extra or {}).get('resource_id', 0) or 0)
+        return {
+            'entry': None,
+            'logbook': project,
+            'resource': dm.get_resource_by(id=rid) if rid else None,
+            'statuses': STATUSES,
+            'tags': config.get('tags') or DEFAULT_TAGS,
+            'is_manager': True,
             'today': dm.now().strftime(DATE_FORMAT),
         }
 
@@ -478,14 +567,14 @@ def register_content(dc):
     @dc.content
     def issue_report_notify(entry, old_data=None):
         """ Email the staff about a new issue, and the reporter when staff
-        add rows to its history. Called after the entry is saved
+        add rows to its history (not for issues logged by staff). Called after the entry is saved
         (form config 'notify_func'); errors are logged by the caller. """
         app = dc.app
-        if app.mm is None:
+        data = (entry.extra or {}).get('data') or {}
+        if app.mm is None or is_staff_issue(data):
             return
         config = _config()
         notify = config.get('notify') or {}
-        data = (entry.extra or {}).get('data') or {}
         resource = _resource_of(entry)
         name = resource.name if resource else ''
         issue = _issue_summary(entry, config)

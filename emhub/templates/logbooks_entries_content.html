@@ -60,7 +60,7 @@
                     <div class="dropdown-menu dropdown-menu-right" aria-labelledby="addEntryBtn">
                         {% for item in addable %}
                             {% set entry = item.entries_menu|select|first %}
-                            <a class="dropdown-item" href="javascript:showEntryForm(null, {{ item.id }}, '{{ entry[0] }}')">{{ item.name }}</a>
+                            <a class="dropdown-item" href="javascript:showEntryDialog(null, {{ item.id }}, '{{ entry[0] }}')">{{ item.name }}</a>
                         {% endfor %}
                     </div>
                 </div>
@@ -84,7 +84,7 @@
 {% macro view_action(e) -%}
     {%- if e.type == 'booking' -%}javascript:showBookingForm({booking_id: {{ e.id }}, read_only: 1})
     {%- elif e.type == 'session' -%}javascript:showSessionForm({{ e.id }}, {{ e.session_id }})
-    {%- else -%}javascript:showEntryReport({{ e.id }}){%- endif -%}
+    {%- else -%}javascript:showEntryDialog({{ e.id }}, {{ e.logbook_id }}, null, 'view'){%- endif -%}
 {%- endmacro %}
 
 <div class="lb-panel lbe-table">
@@ -136,7 +136,7 @@
                                         <a class="dropdown-item" href="javascript:showSessionForm({{ eid }}, {{ e.session_id }})">Edit</a>
                                         <a class="dropdown-item" href="javascript:deleteSession({{ e.session_id }})">Delete</a>
                                     {% else %}
-                                        <a class="dropdown-item" href="javascript:showEntryForm({{ eid }}, {{ e.logbook_id }})">Edit</a>
+                                        <a class="dropdown-item" href="javascript:showEntryDialog({{ eid }}, {{ e.logbook_id }})">Edit</a>
                                         <a class="dropdown-item" href="javascript:deleteEntry({{ eid }}, {{ e.title|tojson|forceescape }})">Delete</a>
                                     {% endif %}
                                 {% endif %}
@@ -186,10 +186,5 @@
         $('#lbe-search').on('input', function () { table.search(this.value).draw(); });
 
     })(window, document, window.jQuery);
-
-    function showEntryReport(entry_id) {
-        show_modal_from_ajax('entry-modal',
-            get_ajax_content("entry_report", {entry_id: entry_id}));
-    }
 
 </script>
