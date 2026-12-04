@@ -2329,6 +2329,8 @@ class DataManager(DbManager):
             count: number of events to retrieve, all if count is None
             reverse: if True, retrieve the events in reverse order
         """
+        if self.r is None:  # No Redis (e.g. local devel server)
+            return []
         funcName = 'xrevrange' if reverse else 'xrange'
         return getattr(self.r, funcName)(log_id, count=count)
 
