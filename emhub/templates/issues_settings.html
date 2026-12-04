@@ -1,0 +1,456 @@
+<!-- ============================================================== -->
+<!-- Instrument Help settings (managers): problem areas, symptoms and
+     checks of 'config:issues', and the facility settings. See
+     dc_issues_settings.py. Based on the editor of 3dem/emhub#190. -->
+<!-- ============================================================== -->
+
+{% from 'logbooks_macros.html' import style as lb_style %}
+{{ lb_style() }}
+
+<style>
+.is-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.is-status { font-size: 13px; color: #71748d; }
+.is-status.dirty { color: #3f4fe0; font-weight: 600; }
+.is-wrap { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 14px; min-height: 420px; }
+.is-wrap > .lb-panel { display: flex; flex-direction: column; min-height: 0; }
+.is-head { padding: 10px 14px; border-bottom: 1px solid #f0f1f6; display: flex; align-items: center; gap: 8px; }
+.is-scroll { overflow-y: auto; min-height: 0; flex: 1; }
+.is-list { list-style: none; margin: 0; padding: 6px; }
+.is-item { padding: 7px 10px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.is-item:hover { background: #f5f6fa; }
+.is-item.sel { background: #eef0ff; }
+.is-item .is-label { font-weight: 600; font-size: 13px; color: #3d405c; line-height: 1.25; }
+.is-item small { display: block; color: #71748d; font-size: 11.5px; }
+.is-item .is-main { flex: 1; min-width: 0; }
+.is-count { font-size: 11px; color: #71748d; background: #f0f1f6; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.is-count.used { background: #eef0ff; color: #3f4fe0; }
+.is-tag { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: #71748d; border: 1px solid #d9dbe5;
+    border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+.is-editor { padding: 14px 18px; }
+.is-editor label.f, .is-editor .f { font-size: 12px; font-weight: 600; color: #71748d; margin-bottom: 3px; display: block; }
+.is-editor .hint { font-weight: 400; color: #9a9db0; }
+.is-editor .form-control { font-size: 13px; color: #3d405c; }
+.is-editor textarea.form-control { min-height: 70px; resize: vertical; }
+.is-grid4 { display: grid; grid-template-columns: 2fr 1.2fr 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.is-cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px; }
+.is-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.is-chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #d9dbe5; border-radius: 999px;
+    padding: 2px 10px; font-size: 12px; cursor: pointer; margin: 0; color: #3d405c; background: #fff; user-select: none; }
+.is-chip input { margin: 0; }
+.is-chip.on { background: #eef0ff; border-color: #b8bff7; }
+.is-chip .n { color: #9a9db0; }
+.is-sym { border: 1px solid #e4e6ef; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.is-sym-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.is-sym-row .s-label { flex: 1; min-width: 0; }
+.is-sym-row .s-sev { width: 170px; flex: 0 0 170px; }
+.is-sym-row details { flex: 1; min-width: 0; }
+.is-sym-row.wrap { flex-wrap: wrap; }
+.is-sym-row.wrap details[open] { flex-basis: 100%; order: 3; }
+.is-sym textarea.form-control { min-height: 54px; }
+.is-sym details summary { font-size: 12px; color: #71748d; cursor: pointer; margin: 4px 0; }
+.is-btn { color: #71748d; padding: 2px 6px; border-radius: 6px; background: none; border: 0; }
+.is-btn:hover { color: #3d405c; background: #f0f1f6; }
+.is-btn.del:hover { color: #d6202f; }
+.is-btn:disabled { opacity: .3; }
+.is-id { font-family: monospace; font-size: 11.5px; color: #9a9db0; }
+.is-empty { color: #71748d; padding: 40px 20px; text-align: center; }
+.is-errors { margin: 0 0 10px; }
+@media (max-width: 1100px) { .is-cols, .is-grid4 { grid-template-columns: 1fr; } .is-wrap { grid-template-columns: 240px minmax(0, 1fr); } }
+</style>
+
+<div class="container-fluid dashboard-content lb-page">
+    {% set title = "Instrument Help settings" %}
+    {% set navigation = [('Logbooks', url_for_content('logbooks')), ('Instrument Help settings', '')] %}
+    {% include 'include_header.html' %}
+
+    <div class="is-bar">
+        <button type="button" class="btn btn-primary btn-sm" id="is-new"><i class="fas fa-plus-circle mr-1"></i> Problem area</button>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-toggle="modal" data-target="#is-facility-modal">
+            <i class="fas fa-cog mr-1"></i> Facility settings</button>
+        <span class="is-status ml-2" id="is-status">Problem areas users can pick when they report a problem, with the checks they can try first.</span>
+        <div class="ml-auto d-flex" style="gap: 8px">
+            <button type="button" class="btn btn-light border btn-sm" id="is-discard" disabled>Discard changes</button>
+            <button type="button" class="btn btn-primary btn-sm" id="is-save" disabled><i class="fas fa-save mr-1"></i> Save</button>
+        </div>
+    </div>
+    <div class="alert alert-danger is-errors" id="is-errors" style="display: none"></div>
+
+    <div class="is-wrap" id="is-wrap">
+        <div class="lb-panel">
+            <div class="is-head">
+                <input type="search" class="form-control form-control-sm" id="is-filter" placeholder="Filter areas..." aria-label="Filter areas">
+            </div>
+            <div class="is-scroll"><ul class="is-list" id="is-list"></ul></div>
+        </div>
+        <div class="lb-panel">
+            <div class="is-scroll" id="is-editor-box"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Facility settings -->
+<div class="modal fade" id="is-facility-modal" tabindex="-1" role="dialog" aria-labelledby="is-facility-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="is-facility-title">Facility settings</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body is-editor" style="padding: 16px 20px">
+                <label class="f" for="is-phone">Staff phone <span class="hint">Shown to users in the report dialog.</span></label>
+                <input type="text" class="form-control mb-3" id="is-phone" maxlength="64">
+                <label class="f" for="is-emails">Notify these emails about new issues <span class="hint">One per line.</span></label>
+                <textarea class="form-control" id="is-emails" rows="4"></textarea>
+                <p class="lb-muted mt-2 mb-0" style="font-size: 12px">Saved with the problem areas (Save button of the page).</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary btn-sm" data-dismiss="modal">Done</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function ($) {
+    "use strict";
+    var FORM_ID = {{ form_id|tojson }};
+    var ORIGINAL = {{ settings|tojson }};
+    var SEVERITIES = {{ severities|tojson }};
+    var TYPES = {{ instrument_types|tojson }};
+    var TYPE_INST = {{ type_instruments|tojson }};
+    var USAGE = {{ usage|tojson }};
+    var CHECK_URL = content_url;
+    var SAVE_URL = "{{ url_for('api.update_form') }}";
+    var LISTS = {general: 'General checks', avoid: 'Please do not', hold: 'Holding actions', record: 'Write down for staff'};
+
+    var S, sel = -1, dirty = false;
+
+    function esc(t) { return $('<div>').text(t == null ? '' : t).html(); }
+    function clone(x) { return JSON.parse(JSON.stringify(x)); }
+    function typeIds() { return Object.keys(TYPES); }
+    function areaUsage(a) { return (a.id && USAGE[a.id]) || {count: 0, symptoms: {}}; }
+    function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+
+    // Instrument types an area or symptom applies to (only_types / not_types)
+    function allowedTypes(item) {
+        if (item.only_types && item.only_types.length) return item.only_types.slice();
+        return typeIds().filter(function (t) { return (item.not_types || []).indexOf(t) < 0; });
+    }
+    function setTypes(item, checked) {
+        delete item.not_types;
+        if (checked.length >= typeIds().length) delete item.only_types;
+        else item.only_types = checked;
+    }
+    function typesSummary(item) {
+        var t = allowedTypes(item);
+        if (t.length >= typeIds().length) return 'All instruments';
+        return t.map(function (x) { return TYPES[x] || x; }).join(', ') || 'No instrument';
+    }
+
+    function setDirty(v) {
+        dirty = v;
+        $('#is-save, #is-discard').prop('disabled', !v);
+        $('#is-status').toggleClass('dirty', v).text(v ? 'Unsaved changes'
+            : 'Problem areas users can pick when they report a problem, with the checks they can try first.');
+    }
+    function changed() { setDirty(true); }
+
+    // ------------------------------ List ---------------------------------
+    function renderList() {
+        var ul = $('#is-list').empty(), q = ($('#is-filter').val() || '').toLowerCase();
+        S.problem_areas.forEach(function (a, i) {
+            if (q && (a.label || '').toLowerCase().indexOf(q) < 0) return;
+            var u = areaUsage(a);
+            var tags = (a.staff_only ? '<span class="is-tag">staff</span>' : '') + (a.id ? '' : '<span class="is-tag">new</span>');
+            ul.append($('<li class="is-item">').toggleClass('sel', i === sel).attr('data-i', i).append(
+                $('<div class="is-main">').append(
+                    $('<div class="is-label">').html(esc(a.label || '(no name)') + tags),
+                    $('<small>').text(plural((a.symptoms || []).length, 'symptom') + ' · ' + typesSummary(a))),
+                $('<span class="is-count">').toggleClass('used', u.count > 0)
+                    .attr('title', plural(u.count, 'issue') + ' reported in this area').text(u.count)));
+        });
+        if (!ul.children().length) ul.append('<li class="is-empty">No problem areas</li>');
+    }
+
+    // ------------------------------ Editor -------------------------------
+    function sevSelect(cls, value, empty) {
+        var s = $('<select class="form-control form-control-sm">').addClass(cls)
+            .append($('<option value="">').text(empty));
+        SEVERITIES.forEach(function (x) { s.append($('<option>').val(x.id).text(x.label)); });
+        return s.val(value || '');
+    }
+    function typeChips(item, cls) {
+        var box = $('<div class="is-chips">').addClass(cls), allowed = allowedTypes(item);
+        typeIds().forEach(function (t) {
+            var on = allowed.indexOf(t) >= 0, names = TYPE_INST[t] || [];
+            box.append($('<label class="is-chip">').toggleClass('on', on)
+                .attr('title', names.length ? names.join(', ') : 'No instruments of this type').append(
+                $('<input type="checkbox">').val(t).prop('checked', on),
+                $('<span>').text(TYPES[t]), $('<span class="n">').text(names.length || '')));
+        });
+        return box;
+    }
+    function checkedTypes(box) {
+        return box.find('input:checked').map(function () { return this.value; }).get();
+    }
+    function listArea(key, a, hint) {
+        return $('<div class="mb-2">').append(
+            $('<label class="f">').attr('for', 'is-' + key).html(esc(LISTS[key]) + ' <span class="hint">' + esc(hint) + '</span>'),
+            $('<textarea class="form-control form-control-sm l-list">').attr({id: 'is-' + key, 'data-key': key})
+                .val((a[key] || []).join('\n')));
+    }
+
+    function symptomCard(a, s, j) {
+        var n = areaUsage(a).symptoms[s.id] || 0, last = (a.symptoms || []).length - 1;
+        var card = $('<div class="is-sym">').attr('data-j', j);
+        card.append($('<div class="is-sym-row">').append(
+            $('<input type="text" class="form-control form-control-sm s-label" maxlength="200" placeholder="What the user sees" aria-label="Symptom">').val(s.label || ''),
+            $('<span class="is-count">').toggleClass('used', n > 0).attr('title', plural(n, 'issue') + ' with this symptom').text(n),
+            $('<button type="button" class="is-btn s-up" title="Move up" aria-label="Move up">').prop('disabled', j === 0).html('<i class="fas fa-arrow-up"></i>'),
+            $('<button type="button" class="is-btn s-down" title="Move down" aria-label="Move down">').prop('disabled', j === last).html('<i class="fas fa-arrow-down"></i>'),
+            $('<button type="button" class="is-btn del s-del" title="Delete symptom" aria-label="Delete symptom">').html('<i class="fas fa-trash-alt"></i>')));
+        card.append($('<textarea class="form-control form-control-sm s-steps" placeholder="Checks to try, one per line (leave empty if only staff can act)" aria-label="Checks to try">')
+            .val((s.steps || []).join('\n')));
+        var limited = allowedTypes(s).length < typeIds().length;
+        card.append($('<div class="is-sym-row wrap mt-1 mb-0">').append(
+            sevSelect('s-sev', s.min_severity, 'Urgency: no change').attr({'aria-label': 'Raise urgency to at least',
+                                                                       title: 'Raise urgency to at least'}),
+            $('<details>').prop('open', limited).append(
+                $('<summary>').text('Instruments: ' + typesSummary(s)), typeChips(s, 's-types')),
+            s.id ? $('<span class="is-id mt-1">').text('id: ' + s.id) : ''));
+        return card;
+    }
+
+    function renderEditor() {
+        var box = $('#is-editor-box').empty();
+        var a = S.problem_areas[sel];
+        if (!a) {
+            box.append('<div class="is-empty">Choose a problem area to edit it, or add a new one.</div>');
+            return;
+        }
+        var u = areaUsage(a), last = S.problem_areas.length - 1;
+        var ed = $('<div class="is-editor">').appendTo(box);
+        ed.append($('<div class="d-flex align-items-center mb-3" style="gap: 6px">').append(
+            $('<h4 class="mb-0" style="flex: 1; min-width: 0">').text(a.label || 'New problem area'),
+            a.id ? $('<span class="is-id mr-2">').text('id: ' + a.id) : '',
+            $('<span class="is-count mr-2">').toggleClass('used', u.count > 0).text(plural(u.count, 'issue')),
+            $('<button type="button" class="is-btn a-up" title="Move up" aria-label="Move area up">').prop('disabled', sel === 0).html('<i class="fas fa-arrow-up"></i>'),
+            $('<button type="button" class="is-btn a-down" title="Move down" aria-label="Move area down">').prop('disabled', sel === last).html('<i class="fas fa-arrow-down"></i>'),
+            $('<button type="button" class="is-btn del a-del" title="Delete problem area" aria-label="Delete problem area">').html('<i class="fas fa-trash-alt"></i>')));
+
+        ed.append($('<div class="is-grid4">').append(
+            $('<div>').append('<label class="f" for="is-label">Name users see</label>',
+                $('<input type="text" class="form-control form-control-sm" id="is-label" maxlength="120">').val(a.label || '')),
+            $('<div>').append('<label class="f" for="is-who">Who acts</label>',
+                $('<select class="form-control form-control-sm" id="is-who">').append(
+                    '<option value="">Users can try checks</option>',
+                    '<option value="staff">Staff only (holding actions)</option>').val(a.staff_only ? 'staff' : '')),
+            $('<div>').append('<label class="f" for="is-min">Raise urgency to at least</label>',
+                sevSelect('', a.min_severity, 'No change').attr('id', 'is-min')),
+            $('<div>').append('<label class="f" for="is-suggest">Suggested urgency</label>',
+                sevSelect('', a.suggest_severity, 'None, users choose').attr('id', 'is-suggest'))));
+
+        ed.append($('<div class="mb-3">').append(
+            '<span class="f">Instrument types <span class="hint">Offered for these types (number of instruments).</span></span>',
+            typeChips(a, 'a-types')));
+
+        var left = $('<div>'), right = $('<div>');
+        ed.append($('<div class="is-cols">').append(left, right));
+        left.append('<span class="f" style="font-size: 13px; color: #3d405c">Checks for the whole area</span>');
+        if (a.staff_only) {
+            left.append(listArea('hold', a, 'What to do while waiting for staff. One per line.'));
+        } else {
+            left.append(listArea('general', a, 'Shown as "Start here" and below the symptom checks. One per line.'),
+                        listArea('avoid', a, 'Actions users should avoid. One per line.'));
+        }
+        left.append(listArea('record', a, 'Details users should note. One per line.'));
+
+        right.append($('<div class="d-flex align-items-center mb-1">').append(
+            '<span class="f mb-0" style="font-size: 13px; color: #3d405c; flex: 1">Symptoms <span class="hint">What users can pick under "What you see", with their checks.</span></span>',
+            $('<button type="button" class="btn btn-outline-primary btn-sm py-0 s-add">').html('<i class="fas fa-plus mr-1"></i>Symptom')));
+        var syms = $('<div class="is-syms">').appendTo(right);
+        (a.symptoms || []).forEach(function (s, j) { syms.append(symptomCard(a, s, j)); });
+        if (!(a.symptoms || []).length) syms.append('<p class="lb-muted" style="font-size: 13px">No symptoms: users only see the area checks.</p>');
+    }
+
+    function select(i) {
+        sel = i;
+        renderList();
+        renderEditor();
+        try { history.replaceState(null, '', updateQuery('area', (S.problem_areas[i] || {}).id || '')); } catch (e) {}
+    }
+    function updateQuery(key, value) {
+        var url = new URL(window.location.href);
+        if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
+        return url.toString();
+    }
+
+    function lines(v) { return v.split('\n').map(function (x) { return x.trim(); }).filter(Boolean); }
+    function setOrDelete(obj, key, value) {
+        if (value && (!Array.isArray(value) || value.length)) obj[key] = value; else delete obj[key];
+    }
+
+    // Area fields
+    $('#is-editor-box')
+        .on('input', '#is-label', function () {
+            S.problem_areas[sel].label = this.value;
+            $('#is-editor-box h4').first().text(this.value || 'New problem area');
+            renderList(); changed();
+        })
+        .on('change', '#is-who', function () {
+            setOrDelete(S.problem_areas[sel], 'staff_only', this.value === 'staff');
+            renderEditor(); renderList(); changed();
+        })
+        .on('change', '#is-min', function () { setOrDelete(S.problem_areas[sel], 'min_severity', this.value); changed(); })
+        .on('change', '#is-suggest', function () { setOrDelete(S.problem_areas[sel], 'suggest_severity', this.value); changed(); })
+        .on('change', '.a-types input', function () {
+            var box = $(this).closest('.is-chips');
+            $(this).closest('.is-chip').toggleClass('on', this.checked);
+            setTypes(S.problem_areas[sel], checkedTypes(box));
+            renderList(); changed();
+        })
+        .on('input', '.l-list', function () {
+            setOrDelete(S.problem_areas[sel], $(this).data('key'), lines(this.value)); changed();
+        })
+        .on('click', '.a-up, .a-down', function () {
+            var j = sel + ($(this).hasClass('a-up') ? -1 : 1), list = S.problem_areas;
+            var tmp = list[sel]; list[sel] = list[j]; list[j] = tmp;
+            changed(); select(j);
+        })
+        .on('click', '.a-del', function () {
+            var a = S.problem_areas[sel], n = areaUsage(a).count;
+            var msg = n ? '<p><b>' + plural(n, 'issue') + '</b> reported so far use the area <b>' + esc(a.label) +
+                          '</b>. They keep their data, but the area will no longer be shown for them.</p><p>Delete it anyway?</p>'
+                        : '<p>Delete the problem area <b>' + esc(a.label || '(no name)') + '</b> and its symptoms?</p>';
+            confirm('Delete problem area', msg, 'Cancel', 'Delete', function () {
+                S.problem_areas.splice(sel, 1);
+                changed(); select(Math.min(sel, S.problem_areas.length - 1));
+            });
+        });
+
+    // Symptom fields
+    function symOf(el) {
+        var a = S.problem_areas[sel];
+        return {area: a, j: +$(el).closest('.is-sym').attr('data-j'),
+                s: a.symptoms[+$(el).closest('.is-sym').attr('data-j')]};
+    }
+    $('#is-editor-box')
+        .on('input', '.s-label', function () { symOf(this).s.label = this.value; changed(); })
+        .on('change', '.s-sev', function () { setOrDelete(symOf(this).s, 'min_severity', this.value); changed(); })
+        .on('input', '.s-steps', function () { setOrDelete(symOf(this).s, 'steps', lines(this.value)); changed(); })
+        .on('change', '.s-types input', function () {
+            var o = symOf(this);
+            $(this).closest('.is-chip').toggleClass('on', this.checked);
+            setTypes(o.s, checkedTypes($(this).closest('.is-chips')));
+            $(this).closest('details').find('summary').text('Instruments: ' + typesSummary(o.s));
+            changed();
+        })
+        .on('click', '.s-up, .s-down', function () {
+            var o = symOf(this), k = o.j + ($(this).hasClass('s-up') ? -1 : 1), list = o.area.symptoms;
+            var tmp = list[o.j]; list[o.j] = list[k]; list[k] = tmp;
+            changed(); renderEditor(); renderList();
+        })
+        .on('click', '.s-del', function () {
+            var o = symOf(this), n = areaUsage(o.area).symptoms[o.s.id] || 0;
+            function del() { o.area.symptoms.splice(o.j, 1); changed(); renderEditor(); renderList(); }
+            if (!n && !(o.s.label || '').trim()) return del();
+            confirm('Delete symptom', n
+                ? '<p><b>' + plural(n, 'issue') + '</b> reported so far have the symptom <b>' + esc(o.s.label) +
+                  '</b>. They keep their data, but the symptom will no longer be shown for them.</p><p>Delete it anyway?</p>'
+                : '<p>Delete the symptom <b>' + esc(o.s.label) + '</b>?</p>', 'Cancel', 'Delete', del);
+        })
+        .on('click', '.s-add', function () {
+            var a = S.problem_areas[sel];
+            a.symptoms = a.symptoms || [];
+            a.symptoms.push({label: ''});
+            changed(); renderEditor(); renderList();
+            $('#is-editor-box .s-label').last().focus();
+        });
+
+    $('#is-list').on('click', '.is-item[data-i]', function () { select(+$(this).attr('data-i')); });
+    $('#is-filter').on('input', renderList);
+    $('#is-new').on('click', function () {
+        S.problem_areas.push({label: '', symptoms: []});
+        changed(); select(S.problem_areas.length - 1);
+        $('#is-label').focus();
+    });
+
+    // Facility settings
+    $('#is-phone').on('input', function () { S.staff_phone = this.value; changed(); });
+    $('#is-emails').on('input', function () { S.notify_email = lines(this.value); changed(); });
+
+    function load(settings, areaId) {
+        S = clone(settings);
+        $('#is-phone').val(S.staff_phone || '');
+        $('#is-emails').val((S.notify_email || []).join('\n'));
+        var i = S.problem_areas.findIndex(function (a) { return areaId && a.id === areaId; });
+        setDirty(false);
+        $('#is-errors').hide();
+        select(i >= 0 ? i : (S.problem_areas.length ? 0 : -1));
+    }
+
+    $('#is-discard').on('click', function () {
+        confirm('Discard changes', '<p>Discard all the changes since the last save?</p>', 'Cancel', 'Discard', function () {
+            load(ORIGINAL, (S.problem_areas[sel] || {}).id);
+        });
+    });
+
+    // ------------------------------ Save ---------------------------------
+    function showErrors(errors) {
+        $('#is-errors').html('<b>Not saved:</b><ul class="mb-0">' + errors.map(function (e) {
+            return '<li>' + esc(e) + '</li>'; }).join('') + '</ul>').show();
+    }
+
+    function save(result) {
+        var areaIndex = sel;
+        send_ajax_json(SAVE_URL, {id: result.form_id, definition: result.definition}, function (resp) {
+            if (!resp || !resp.form) return showErrors([(resp && resp.error) || 'Unexpected response from the server.']);
+            var d = result.definition;
+            ORIGINAL = {problem_areas: d.problem_areas || [], staff_phone: d.staff_phone || '',
+                        notify_email: (d.notify || {}).email || []};
+            load(ORIGINAL, (ORIGINAL.problem_areas[areaIndex] || {}).id);
+            $('#is-status').text('Saved. New reports use these settings now.');
+        }, function (xhr) { showErrors(['Could not save (' + xhr.status + ').']); });
+    }
+
+    $('#is-save').on('click', function () {
+        $('#is-errors').hide();
+        var btn = $(this).prop('disabled', true);
+        get_ajax_content('issues_settings_check', {settings: JSON.stringify(S)}).done(function (html) {
+            var result;
+            try { result = JSON.parse(html); } catch (e) {
+                btn.prop('disabled', false);
+                return showErrors([$('<div>').html(html).text().trim().slice(0, 400) || 'Unexpected response from the server.']);
+            }
+            if (result.errors && result.errors.length) { btn.prop('disabled', false); return showErrors(result.errors); }
+            var removed = result.removed || [];
+            if (!removed.length) return save(result);
+            btn.prop('disabled', false);
+            confirm('Delete areas or symptoms in use',
+                '<p>These are used by issues already reported. The issues keep their data, but these will no longer be shown for them:</p><ul>' +
+                removed.map(function (r) {
+                    return '<li>' + (r.kind === 'area' ? 'Area ' : 'Symptom ') + '<b>' + esc(r.label) + '</b>: ' + plural(r.count, 'issue') + '</li>';
+                }).join('') + '</ul><p>Save anyway?</p>', 'Cancel', 'Save', function () { save(result); });
+        }).fail(function (xhr) { btn.prop('disabled', false); showErrors(['Could not check the settings (' + xhr.status + ').']); });
+    });
+
+    window.addEventListener('beforeunload', function (e) {
+        if (dirty) { e.preventDefault(); e.returnValue = ''; }
+    });
+
+    // Panels fill the window: the lists scroll, not the page
+    function fit() {
+        var wrap = $('#is-wrap');
+        if (!wrap.length) return;
+        var h = window.innerHeight - wrap.offset().top - 24;
+        wrap.css('height', Math.max(420, h) + 'px');
+        // Footer and paddings of the main page below the panels
+        var extra = document.documentElement.scrollHeight - window.innerHeight;
+        if (extra > 0) wrap.css('height', Math.max(420, h - extra) + 'px');
+    }
+    $(window).on('resize', fit);
+    fit();
+
+    load(ORIGINAL, {{ selected_area|tojson }});
+})(window.jQuery);
+</script>
