@@ -280,6 +280,8 @@ def register_content(dc):
 
         pairname = dc.app.jinja_env.filters['pairname']
 
+        # Labs (PIs) with sessions, for the lab selector of managers
+        labs = {}
         rows = []
         for s in sessions:
             b = s.booking
@@ -290,6 +292,10 @@ def register_content(dc):
             date = s.start or b.start
             local = dm.dt_as_local(date) if date else None
             share = day_shares.get(s.id, 0)
+            pi = b.owner.get_pi() if b.owner else None
+            if pi is not None and is_manager:
+                labs.setdefault(pi.id, {'name': pi.name, 'count': 0})
+                labs[pi.id]['count'] += 1
             row = {
                 'id': s.id,
                 'shortname': s.shortname,
@@ -305,6 +311,7 @@ def register_content(dc):
                 'project_id': p.id if p else None,
                 'project_active': p.status == 'active' if p else False,
                 'owner': pairname(b.owner),
+                'pi_id': pi.id if pi else None,
                 'booking_id': b.id,
                 'days': int(share) if share == int(share) else share,
                 'otf': s.otf_status,
@@ -330,7 +337,12 @@ def register_content(dc):
             'urls': urls,
             'days': days,
             'show_extra': show_extra,
-            'is_admin': user.is_admin
+            'is_admin': user.is_admin,
+            # Lab selector (managers): {pi_id: {'name', 'count'}} by name,
+            # and the lab selected at load (pid parameter, 0 for all)
+            'labs': dict(sorted(labs.items(),
+                                key=lambda kv: kv[1]['name'].lower())),
+            'pid': int(kwargs.get('pid', 0) or 0) if is_manager else 0
         }
 
     @dc.content

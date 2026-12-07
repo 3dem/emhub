@@ -88,7 +88,17 @@
 
     <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px">
         <div id="ses-chips" class="d-flex flex-wrap" style="gap: 8px"></div>
-        <label class="lbe-search ml-auto mb-0"><i class="fas fa-search mr-1"></i>
+        {% if labs %}
+            <label class="mb-0 ml-auto d-flex align-items-center lb-muted" style="gap: 8px; font-size: 13px">Lab
+                <select id="ses-lab" class="selectpicker" data-width="260px" data-live-search="true" data-size="12">
+                    <option value="0" {{ 'selected' if not pid }}>All labs</option>
+                    {% for k, lab in labs.items() %}
+                        <option value="{{ k }}" {{ 'selected' if pid == k }}>{{ lab['name'] }} ({{ lab['count'] }})</option>
+                    {% endfor %}
+                </select>
+            </label>
+        {% endif %}
+        <label class="lbe-search {{ '' if labs else 'ml-auto ' }}mb-0"><i class="fas fa-search mr-1"></i>
             <input type="search" id="ses-search" placeholder="Search sessions" aria-label="Search sessions"></label>
     </div>
 
@@ -111,7 +121,8 @@
 
     // scope: 'month' (the selected month) or 'all'; searching switches to
     // 'all' (back to 'month' when the search is cleared, if it was switched)
-    var state = {month: null, scope: 'month', resource: '', query: '', autoAll: false};
+    var state = {month: null, scope: 'month', resource: '', query: '', autoAll: false,
+                 pid: {{ pid|int }}};  // lab (PI id) of managers, 0 for all
 
     function esc(value) {
         return String(value === null || value === undefined ? '' : value)
@@ -143,16 +154,18 @@
     });
 
     function matches(r, withResource) {
+        if (state.pid && r.pi_id !== state.pid) return false;
         if (withResource && state.resource && r.resource !== state.resource) return false;
         if (!state.query) return true;
         return state.query.split(/\s+/).every(function (w) { return r._text.indexOf(w) >= 0; });
     }
 
-    // Months with sessions for the selected microscope, newest first
+    // Months with sessions for the selected lab and microscope, newest first
     function months() {
         var seen = {}, list = [];
         rows.forEach(function (r) {
-            if ((!state.resource || r.resource === state.resource) && !seen[r.month]) {
+            if ((!state.pid || r.pi_id === state.pid) &&
+                (!state.resource || r.resource === state.resource) && !seen[r.month]) {
                 seen[r.month] = true;
                 list.push({key: r.month, label: r.month_label});
             }
@@ -351,6 +364,12 @@
             render();
         }
     }
+
+    // Lab selector (managers): only the sessions of that lab
+    $('#ses-lab').selectpicker().on('changed.bs.select', function () {
+        state.pid = parseInt($(this).val()) || 0;
+        render();
+    });
 
     $('#ses-bars').on('click', 'button', function () {
         // Same as selecting the month with the stepper
