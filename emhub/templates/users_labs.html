@@ -1,0 +1,110 @@
+{# Labs of one application, in two views: the Labs list (labs on the left,
+   members of the selected lab on the right) and the Labs cards (one card
+   per lab). Part of the Users page (users_list.html), also loaded on
+   demand (content 'users_labs') when the application changes. #}
+{% set is_manager = current_user.is_manager %}
+{% set lab_id = lab_id|string if lab_id else (labs[0].pi.id|string if labs else '') %}
+
+{% macro user_actions(u) -%}
+    {% if is_manager %}
+    <div class="ul-actions">
+        <a href="javascript:showUserProfile({{ u.id }})" title="Profile" aria-label="Profile of {{ u.name }}"><i class="far fa-user"></i></a>
+        <a href="javascript:showUser({{ u.id }})" title="Edit" aria-label="Edit {{ u.name }}"><i class="far fa-edit"></i></a>
+        <a href="javascript:deleteUser({{ u.id }})" class="ul-del" title="Delete" aria-label="Delete {{ u.name }}"><i class="far fa-trash-alt"></i></a>
+    </div>
+    {% endif %}
+{%- endmacro %}
+
+{% macro search_text(lab) -%}
+    {{ ([lab.pi.name] + lab.members|map(attribute='name')|list + lab.members|map(attribute='email')|list)|join(' ')|lower }}
+{%- endmacro %}
+
+{% macro count_label(n) -%}{{ n }} member{{ 's' if n != 1 }}{%- endmacro %}
+
+{% if not labs %}
+    <div class="lb-panel ul-empty">No labs for this application.</div>
+{% else %}
+
+{# ---------------- Labs list ---------------- #}
+<div id="view-labs" class="ul-view ul-split" style="{{ '' if view == 'labs' else 'display: none' }}">
+    <div class="lb-panel ul-nav" role="tablist" aria-label="Labs">
+        {% for lab in labs %}
+            <button type="button" class="ul-nav-item{{ ' active' if lab.pi.id|string == lab_id }}" data-lab="{{ lab.pi.id }}"
+                    data-search="{{ search_text(lab) }}" role="tab">
+                <img class="ul-avatar" src="{{ lab.pi.image }}" alt="">
+                <span class="ul-ellipsis ul-nav-name">{{ lab.pi.name }}</span>
+                <span class="ul-nav-count">{{ lab.members|length }}</span>
+            </button>
+        {% endfor %}
+    </div>
+    <div class="lb-panel ul-detail">
+        {% for lab in labs %}
+            <div class="ul-lab" data-lab="{{ lab.pi.id }}" {{ '' if lab.pi.id|string == lab_id else 'hidden' }}>
+                <div class="ul-lab-head">
+                    <img class="ul-avatar ul-avatar-lg" src="{{ lab.pi.image }}" alt="">
+                    <div style="min-width: 0; flex: 1">
+                        <a class="lbe-title" style="font-size: 17px" href="javascript:showUser({{ lab.pi.id }})">{{ lab.pi.name }}</a>
+                        <div class="lb-muted ul-ellipsis" style="font-size: 12px">PI · {{ lab.pi.email }} · {{ count_label(lab.members|length) }}</div>
+                    </div>
+                    {{ user_actions(lab.pi) }}
+                </div>
+                <div class="ul-members">
+                    {% if lab.members %}
+                    <table class="ul-table">
+                        <thead><tr><th>Member</th><th>Email</th><th>Username</th><th class="ul-col-act"><span class="sr-only">Actions</span></th></tr></thead>
+                        <tbody>
+                        {% for m in lab.members %}
+                            <tr>
+                                <td><div class="ul-user"><img class="ul-avatar" src="{{ m.image }}" alt="">
+                                    <a class="lbe-title ul-ellipsis" href="javascript:showUser({{ m.id }})">{{ m.name }}</a></div></td>
+                                <td class="lb-muted"><span class="ul-ellipsis d-block" title="{{ m.email }}">{{ m.email }}</span></td>
+                                <td class="lb-muted"><span class="ul-ellipsis d-block">{{ m.username }}</span></td>
+                                <td class="ul-col-act">{{ user_actions(m) }}</td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                    {% else %}
+                        <div class="ul-empty">No members in this lab.</div>
+                    {% endif %}
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+</div>
+
+{# ---------------- Labs cards ---------------- #}
+<div id="view-cards" class="ul-view ul-cards" style="{{ '' if view == 'cards' else 'display: none' }}">
+    {% for lab in labs %}
+        {% set n = lab.members|length %}
+        <div class="lb-panel ul-card" data-search="{{ search_text(lab) }}">
+            <div class="ul-card-head">
+                <img class="ul-avatar ul-avatar-lg" src="{{ lab.pi.image }}" alt="">
+                <div style="min-width: 0; flex: 1">
+                    <a class="lbe-title ul-ellipsis d-block" style="font-size: 15px" href="javascript:showUser({{ lab.pi.id }})">{{ lab.pi.name }}</a>
+                    <div class="lb-muted ul-ellipsis" style="font-size: 12px" title="{{ lab.pi.email }}">PI · {{ lab.pi.email }}</div>
+                </div>
+                <a class="ul-count" href="javascript:showUsersView('labs', {{ lab.pi.id }})" title="Open in the Labs list">{{ count_label(n) }}</a>
+            </div>
+            <div class="ul-card-body">
+                {% for m in lab.members %}
+                    <div class="ul-row{{ ' ul-more' if loop.index > 8 }}" data-search="{{ (m.name ~ ' ' ~ m.email)|lower }}">
+                        <img class="ul-avatar" src="{{ m.image }}" alt="">
+                        <div style="min-width: 0; flex: 1">
+                            <a class="ul-ellipsis d-block ul-row-name" href="javascript:showUser({{ m.id }})">{{ m.name }}</a>
+                            <div class="lb-muted ul-ellipsis" style="font-size: 12px" title="{{ m.email }}">{{ m.email }}</div>
+                        </div>
+                        {{ user_actions(m) }}
+                    </div>
+                {% else %}
+                    <div class="ul-empty" style="padding: 10px 16px">No members yet.</div>
+                {% endfor %}
+            </div>
+            {% if n > 8 %}
+                <button type="button" class="ul-card-foot" data-more="Show all {{ n }}" data-less="Show fewer">Show all {{ n }}</button>
+            {% endif %}
+        </div>
+    {% endfor %}
+</div>
+
+{% endif %}

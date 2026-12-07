@@ -1,109 +1,414 @@
+{# Users page with three views, switched in the header and selected with the
+   'view' argument (content 'users_list' opens in 'list', 'users_groups' in 'cards'):
+     list:  all users (managers only)
+     labs:  labs of an application, members of the selected lab ('lab' = PI id)
+     cards: one card per lab of an application ('application' = code) #}
+{% import "logbooks_macros.html" as lbm %}
+{% set is_manager = current_user.is_manager %}
+{% set users = users if users is defined else None %}
+{% set applications = applications if applications is defined else [] %}
+{% set n_labs = labs|length if labs is defined and labs else 0 %}
 
-<div class="container-fluid dashboard-content">
+<div class="container-fluid dashboard-content lb-page">
     <!-- Header -->
-    {% set title = "Users List" %}
+    {% set title = "Users" %}
     {% set navigation = [('Admin', ''), ('Users', '')] %}
     {% include 'include_header.html' %}
 
-    <!-- table row -->
-    <div class="row">
-        <div class="col-12 text-sm-left mb-3">
-            <a href="javascript:showRegisterUser()" class="btn btn-primary"><i class="fas fa-plus-circle"></i> Register New User</a>
+    {{ lbm.style() }}
+
+<style>
+.lbe-chip { border: 1px solid #ced4da; border-radius: 999px; padding: .25rem .8rem; font-size: 13px; background: #fff;
+    color: #3d405c; cursor: pointer; }
+.lbe-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+.lbe-search { border: 1px solid #d5d8e3; border-radius: 8px; background: #fff; padding: 4px 10px; color: #71748d; }
+.lbe-search input { border: 0; outline: 0; font-size: 13px; width: 190px; }
+.lbe-table { overflow-x: auto; }
+.lbe-table table.dataTable { margin: 0 !important; font-size: 13px; border-collapse: collapse !important; }
+.lbe-table th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    background: #fafbfd; border-top: 0 !important; border-bottom: 1px solid #e4e6ef !important; }
+.lbe-table td { vertical-align: middle; border-top: 1px solid #f0f1f6 !important; }
+.lbe-table tr:hover td { background: #f8f9fc; }
+.lbe-title { font-weight: 600; color: #3d405c; }
+.lbe-title:hover { color: #5969ff; }
+.lbe-foot .dataTables_info { font-size: 12px; color: #71748d; padding: 10px 14px; }
+.lbe-foot .dataTables_paginate { padding: 6px 10px; }
+/* View switch */
+.ul-switch { display: inline-flex; background: #f0f1f6; border-radius: 9px; padding: 3px; gap: 2px; }
+.ul-switch button { border: 0; background: transparent; border-radius: 7px; padding: 5px 12px; font-size: 13px;
+    color: #5f6282; cursor: pointer; white-space: nowrap; }
+.ul-switch button:hover { color: #3d405c; }
+.ul-switch button.active { background: #fff; color: #3d405c; font-weight: 600; box-shadow: 0 1px 2px rgba(61, 64, 92, .15); }
+.ul-switch button i { margin-right: 5px; }
+/* All users */
+.usr-user, .ul-user { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.usr-avatar { width: 34px; height: 34px; flex: none; border-radius: 50%; object-fit: cover; background: #f0f1f6; }
+.usr-sub { font-size: 12px; color: #71748d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usr-pill { display: inline-block; font-size: 11px; font-weight: 500; border-radius: 999px; padding: 1px 8px;
+    margin: 1px 2px 1px 0; background: #f0f1f6; color: #3d405c; white-space: nowrap; }
+.usr-pill.usr-role-pi { background: #f1f2ff; color: #3f4fe0; }
+.usr-pill.usr-role-staff { background: #e8f6ef; color: #1f7a4d; }
+.usr-pill.usr-ind { background: #fff4e0; color: #9a5b00; }
+.usr-pill.usr-ind-all { background: #e8f6ef; color: #1f7a4d; }
+.usr-none { color: #a3a6bb; }
+.usr-actions, .ul-actions { display: flex; justify-content: flex-end; gap: 2px; flex: none; }
+.usr-actions > a, .ul-actions > a { color: #71748d; width: 28px; height: 28px; display: inline-flex; align-items: center;
+    justify-content: center; border-radius: 6px; }
+.usr-actions > a:hover, .ul-actions > a:hover { color: #3d405c; background: #f0f1f6; text-decoration: none; }
+.usr-actions > a.usr-del:hover, .ul-actions > a.ul-del:hover { color: #c0283d; background: #fde8eb; }
+.usr-actions > a.usr-off { color: #d0d2de; pointer-events: none; }
+#user-extra-editor { position: relative; width: 100%; height: 55vh; border-radius: 6px; }
+/* Labs (users_labs.html) */
+.ul-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ul-avatar { width: 28px; height: 28px; flex: none; border-radius: 50%; object-fit: cover; background: #f0f1f6; }
+.ul-avatar-lg { width: 40px; height: 40px; }
+.ul-empty { color: #71748d; font-size: 13px; padding: 18px; }
+.ul-split { display: flex; gap: 16px; align-items: flex-start; }
+.ul-nav { width: 280px; flex: none; padding: 6px; max-height: max(320px, calc(100vh - 410px)); overflow-y: auto; }
+.ul-nav-item { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent;
+    border-radius: 8px; padding: 7px 10px; color: #3d405c; text-align: left; cursor: pointer; }
+.ul-nav-item:hover { background: #f8f9fc; }
+.ul-nav-item.active { background: #eef0ff; box-shadow: inset 3px 0 0 #5969ff; }
+.ul-nav-name { flex: 1; font-size: 13px; font-weight: 600; }
+.ul-nav-count { flex: none; font-size: 12px; color: #71748d; }
+.ul-detail { flex: 1; min-width: 0; overflow: hidden; }
+.ul-lab-head, .ul-card-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid #e4e6ef; }
+.ul-members { max-height: max(250px, calc(100vh - 480px)); overflow-y: auto; }
+.ul-table { width: 100%; font-size: 13px; table-layout: fixed; }
+.ul-table th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    background: #fafbfd; padding: 8px 16px; border-bottom: 1px solid #e4e6ef; position: sticky; top: 0; }
+.ul-table td { padding: 5px 16px; border-bottom: 1px solid #f0f1f6; vertical-align: middle; }
+.ul-table tr:hover td { background: #f8f9fc; }
+.ul-table .ul-col-act { width: 110px; }
+.ul-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; align-items: start; }
+.ul-card { overflow: hidden; }
+.ul-card-head { border-bottom-color: #f0f1f6; }
+.ul-count { flex: none; font-size: 12px; font-weight: 500; color: #3f4fe0; border: 1px solid #c9cdfb; background: #f1f2ff;
+    border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.ul-count:hover { background: #e4e7ff; color: #2d3cc4; text-decoration: none; }
+.ul-card-body { padding: 4px 0; }
+.ul-row { display: flex; align-items: center; gap: 10px; padding: 5px 10px 5px 16px; }
+.ul-row:hover { background: #f8f9fc; }
+.ul-row-name { font-size: 13px; font-weight: 600; color: #3d405c; }
+.ul-row-name:hover { color: #5969ff; }
+.ul-card:not(.ul-expanded) .ul-row.ul-more { display: none; }
+.ul-card-foot { display: block; width: 100%; border: 0; border-top: 1px solid #f0f1f6; background: transparent;
+    padding: 9px 16px; text-align: left; font-size: 13px; color: #3f4fe0; cursor: pointer; }
+.ul-card-foot:hover { background: #f8f9fc; }
+.ul-searching .ul-row.ul-more { display: flex; }
+</style>
+
+    {# Header card: title, view switch and register button #}
+    <div class="lb-panel d-flex flex-wrap align-items-center mb-3" style="gap: 16px; padding: 14px 18px">
+        <span class="lb-icon"><i class="fas fa-users"></i></span>
+        <div style="flex: 1 1 220px; min-width: 0">
+            <div style="font-size: 18px; font-weight: 700">Users</div>
+            <div class="lb-muted" style="font-size: 13px">
+                {% if users is not none %}{{ users|length }} active users · {% endif %}{{ n_labs }} labs in {{ application_code }}
+            </div>
         </div>
-        <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-            <div class="card">
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table id="users-table" class="table table-striped table-bordered" style="width:100%">
-                            <thead>
-                            <tr>
-                                <th>id</th>
-                                <th>image</th>
-                                <th>status</th>
-                                <th>username</th>
-                                <th>email</th>
-                                <th>name</th>
-                                <th>roles
-                                <th>pi_id</th>
-                                <th>applications</th>
-                                <th>independent</th>
-                                <th>extra</th>
-                                <th>actions</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            {% for user in users %}
-                            <tr id="user-row-{{ user.id }}">
-                                <td>{{ user.id }}</td>
-                                <td><a href="javascript:showUser({{ user.id }})"><img width="50px" src="{{ user.image }}"></a></td>
-                                <td>{{ user.status }}</td>
-                                <td>{{ user.username }} </td>
-                                <td>{{ user.email }}</td>
-                                <td>{{ user.name }}</td>
-                                <td>{{ user.roles }}</td>
+        <div class="ul-switch" role="tablist" aria-label="Users view">
+            {% if users is not none %}
+                <button type="button" data-view="list" role="tab"><i class="fas fa-list"></i>All users</button>
+            {% endif %}
+            <button type="button" data-view="labs" role="tab"><i class="fas fa-columns"></i>Labs list</button>
+            <button type="button" data-view="cards" role="tab"><i class="fas fa-th-large"></i>Labs cards</button>
+        </div>
+        {% if is_manager %}
+            <a href="javascript:showRegisterUser()" class="btn btn-primary btn-sm"><i class="fas fa-plus mr-1"></i>Register user</a>
+        {% endif %}
+    </div>
 
-                                {% set pi_label = '%s (%d)'|format(user.pi.name, user.pi.id) if user.pi else 'None' %}
+    {# ---------------- All users ---------------- #}
+    {% if users is not none %}
+    {% set n_pi = users|selectattr('is_pi')|list|length %}
+    {% set ind_any = [] %}
+    {% for u in users %}{% if u.is_independent or u.independent_names %}{% set _ = ind_any.append(u) %}{% endif %}{% endfor %}
+    <div id="view-list" class="ul-view" style="display: none">
+        <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px">
+            {% for key, label, n in [('all', 'All', users|length), ('pi', 'PIs', n_pi), ('member', 'Lab members', users|length - n_pi), ('independent', 'Independent', ind_any|length)] %}
+                <button type="button" class="lbe-chip{{ ' active' if key == 'all' }}" data-filter="{{ key }}">{{ label }} · {{ n }}</button>
+            {% endfor %}
+            <span id="usr-export" class="ml-auto"></span>
+            <label class="lbe-search mb-0"><i class="fas fa-search mr-1"></i>
+                <input type="search" id="usr-search" placeholder="Search users" aria-label="Search users"></label>
+        </div>
 
-                                <td>{{ pi_label }}</td>
-                                <td>{{ user.project_codes}}</td>
-                                <td>
-                                    {% if user.is_independent %}
-                                        <span class="badge badge-success">All</span>
-                                    {% endif %}
-                                    {% for name in user.independent_names %}
-                                        <span class="badge badge-light">{{ name }}</span>
-                                    {% endfor %}
-                                </td>
-                                <td>
-                                    <div style="max-width: 300px; overflow: auto">
-                                        {{ user.extra }}
-                                    </div>
-
-                                </td>
-                                <td>
-                                    {% if current_user.is_manager %}
-                                        <button class="btn btn-sm btn-outline-light" onclick="showUserProfile({{ user.id }})"><i class="far fa-user"></i></button>
-                                        <button class="btn btn-sm btn-outline-light" onclick="showUser({{ user.id }})"><i class="far fa-edit"></i></button>
-                                        <button class="btn btn-sm btn-outline-light" onclick="deleteUser({{ user.id }})"><i class="far fa-trash-alt"></i></button>
-                                    {% endif %}
-
-
-                                    {% if current_user.is_manager %}
-                                        <button class="btn btn-sm btn-outline-light"
-                                                onclick="switchUser('{{ user.username }}', '{{ user.name }}')">
-                                            <i class="fas fa-user-secret"></i>
-                                        </button>
-                                    {% endif %}
-                                </td>
-                            </tr>
+        <div class="lb-panel lbe-table">
+            <table id="users-table" class="table" style="width: 100%">
+                <thead>
+                <tr>
+                    <th style="min-width: 240px">User</th>
+                    <th style="width: 50px">Id</th>
+                    <th style="min-width: 170px">Roles</th>
+                    <th style="min-width: 130px">PI</th>
+                    <th>Applications</th>
+                    <th style="min-width: 150px">Independent</th>
+                    <th style="width: 170px"><span class="sr-only">Actions</span></th>
+                </tr>
+                </thead>
+                <tbody>
+                {% for user in users %}
+                    {% set kinds = ['pi' if user.is_pi else 'member'] %}
+                    {% if user.is_independent or user.independent_names %}{% set _ = kinds.append('independent') %}{% endif %}
+                    <tr id="user-row-{{ user.id }}">
+                        <td>
+                            <span class="d-none usr-kind" data-kind="{{ kinds|join(' ') }}"></span>
+                            <div class="usr-user">
+                                <img class="usr-avatar" src="{{ user.image }}" alt="">
+                                <div style="min-width: 0">
+                                    <a class="lbe-title" href="javascript:showUser({{ user.id }})">{{ user.name }}</a>
+                                    <div class="usr-sub">{{ user.username }} · {{ user.email }}</div>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="lb-muted">{{ user.id }}</td>
+                        <td>
+                            {% for r in user.roles %}
+                                <span class="usr-pill {{ 'usr-role-pi' if r in ('pi', 'head') else ('usr-role-staff' if r.startswith('staff') or r in ('admin', 'manager') else '') }}">{{ r }}</span>
                             {% endfor %}
+                        </td>
+                        <td>
+                            {% if user.pi %}
+                                <a href="javascript:showUser({{ user.pi.id }})" style="color: #3d405c">{{ user.pi.name }}</a>
+                            {% else %}<span class="usr-none">—</span>{% endif %}
+                        </td>
+                        <td>
+                            {% for code in user.project_codes %}<span class="usr-pill">{{ code }}</span>{% else %}<span class="usr-none">—</span>{% endfor %}
+                        </td>
+                        <td>
+                            {% if user.is_independent %}<span class="usr-pill usr-ind-all">All</span>{% endif %}
+                            {% for name in user.independent_names %}<span class="usr-pill usr-ind">{{ name }}</span>{% endfor %}
+                            {% if not user.is_independent and not user.independent_names %}<span class="usr-none">—</span>{% endif %}
+                        </td>
+                        <td>
+                            <div class="usr-actions">
+                                <a href="javascript:showUserProfile({{ user.id }})" title="Profile"><i class="far fa-user"></i></a>
+                                <a href="javascript:showUser({{ user.id }})" title="Edit"><i class="far fa-edit"></i></a>
+                                {% if user.extra %}
+                                    <a href="#" class="usr-extra" title="Extra (JSON)" data-name="{{ user.name }}"
+                                       data-extra='{{ user.extra|tojson }}'><i class="fas fa-code"></i></a>
+                                {% else %}
+                                    <a href="#" class="usr-off" title="No extra data" aria-disabled="true"><i class="fas fa-code"></i></a>
+                                {% endif %}
+                                <a href="javascript:switchUser('{{ user.username }}', '{{ user.name }}')" title="Switch to this user"><i class="fas fa-user-secret"></i></a>
+                                <a href="javascript:deleteUser({{ user.id }})" class="usr-del" title="Delete"><i class="far fa-trash-alt"></i></a>
+                            </div>
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
 
-                            </tbody>
-                        </table>
-                    </div>
+    {# ---------------- Labs (list and cards) ---------------- #}
+    <div id="labs-toolbar" class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px; display: none !important">
+        {% if applications|length > 1 %}
+            <label class="mb-0 d-flex align-items-center lb-muted" style="gap: 8px; font-size: 13px">Application
+                <select id="application-select" class="selectpicker" data-live-search="true" data-width="auto">
+                    {% for a in applications %}
+                        {% set alias = ' (%s)'|format(a['alias']) if a['alias'] else '' %}
+                        <option value="{{ a['code'] }}" {{ 'selected' if a['code'] == application_code }}>{{ a['code'] }}{{ alias }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+        {% endif %}
+        <label class="lbe-search ml-auto mb-0"><i class="fas fa-search mr-1"></i>
+            <input type="search" id="labs-search" placeholder="Search labs or members" aria-label="Search labs or members"></label>
+    </div>
+
+    <div id="users-labs">
+        {% if labs is defined %}{% include 'users_labs.html' %}{% endif %}
+    </div>
+
+</div>
+
+<!-- Read-only view of the user's 'extra' JSON -->
+<div class="modal fade" id="user-extra-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title mb-0" id="user-extra-title">Extra</h5>
+                    <div class="lb-muted" style="font-size: 12px">Read only</div>
                 </div>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <div id="user-extra-editor"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="user-extra-copy"><i class="far fa-copy mr-1"></i>Copy</button>
+                <button type="button" class="btn btn-primary btn-sm" data-dismiss="modal">Close</button>
             </div>
         </div>
     </div>
-    <!-- end table row -->
-
 </div>
 
 
 <script>
-    $('#users-table').DataTable({
-        dom: 'Bfrtip',
-        buttons: [
-            'copy', 'csv', 'excel', 'pdf', 'print'
-        ],
-        "pageLength": 50
-    });
+    var usersView = {
+        view: "{{ view }}",
+        application: "{{ application_code }}",
+        lab: "{{ lab_id }}"
+    };
 
-    // Refresh the row of a user after it is updated from the User form
+    /* Show one of the views: 'list', 'labs' or 'cards' (and a lab in 'labs') */
+    function showUsersView(view, labId) {
+        if (!$('#view-' + view).length && view === 'list') view = 'labs';
+        usersView.view = view;
+        if (labId !== undefined && labId !== null) selectUsersLab(String(labId));
+
+        $('.ul-switch button').removeClass('active').attr('aria-selected', 'false')
+            .filter('[data-view="' + view + '"]').addClass('active').attr('aria-selected', 'true');
+        $('.ul-view').hide();
+        $('#view-' + view).show();
+        $('#labs-toolbar').attr('style', view === 'list' ? 'display: none !important' : 'gap: 8px');
+        if (view === 'list' && $.fn.dataTable.isDataTable('#users-table'))
+            $('#users-table').DataTable().columns.adjust();
+        updateUsersUrl();
+    }
+
+    function selectUsersLab(labId) {
+        var items = $('#view-labs .ul-nav-item');
+        if (!items.filter('[data-lab="' + labId + '"]').length) labId = String(items.first().data('lab') || '');
+        usersView.lab = labId;
+        items.removeClass('active').attr('aria-selected', 'false')
+            .filter('[data-lab="' + labId + '"]').addClass('active').attr('aria-selected', 'true');
+        $('#view-labs .ul-lab').attr('hidden', true).filter('[data-lab="' + labId + '"]').removeAttr('hidden');
+        updateUsersUrl();
+    }
+
+    /* Keep the page arguments in the address, to reload or share the same view */
+    function updateUsersUrl() {
+        var url = new URL(window.location.href);
+        if (url.searchParams.get('content_id') === null) return;
+        url.searchParams.set('view', usersView.view);
+        if (usersView.view === 'list') {
+            url.searchParams.delete('application');
+            url.searchParams.delete('lab');
+        } else {
+            if (usersView.application) url.searchParams.set('application', usersView.application);
+            if (usersView.view === 'labs' && usersView.lab) url.searchParams.set('lab', usersView.lab);
+            else url.searchParams.delete('lab');
+        }
+        window.history.replaceState(null, '', url.toString());
+    }
+
+    /* Filter labs and members in both labs views */
+    function filterUsersLabs() {
+        var q = ($('#labs-search').val() || '').trim().toLowerCase();
+        $('#view-labs .ul-nav-item').each(function () {
+            $(this).toggle(!q || this.getAttribute('data-search').indexOf(q) >= 0);
+        });
+        $('#view-cards .ul-card').each(function () {
+            var card = $(this);
+            var piMatch = !q || card.find('.ul-card-head').text().toLowerCase().indexOf(q) >= 0;
+            var any = false;
+            card.find('.ul-row').each(function () {
+                var ok = piMatch || this.getAttribute('data-search').indexOf(q) >= 0;
+                this.style.display = ok ? '' : 'none';
+                any = any || ok;
+            });
+            card.toggleClass('ul-searching', !!q && !piMatch).toggle(piMatch || any);
+        });
+    }
+
+    function loadUsersLabs(application) {
+        usersView.application = application;
+        load_html_from_ajax('users-labs', get_ajax_content('users_labs', {application: application, lab: usersView.lab, view: usersView.view}),
+            function () { initUsersLabs(); showUsersView(usersView.view); filterUsersLabs(); });
+    }
+
+    function initUsersLabs() {
+        selectUsersLab(usersView.lab);
+    }
+
+    (function(window, document, $, undefined) {
+    "use strict";
+
+        // Filter chips: PIs, lab members, independent users
+        if (!window.usrFilterAdded) {
+            window.usrFilterAdded = true;
+            $.fn.dataTable.ext.search.push(function (settings, data, index) {
+                if (settings.nTable.id !== 'users-table') return true;
+                var f = $('.lbe-chip.active').data('filter') || 'all';
+                var kinds = ($(settings.aoData[index].nTr).find('.usr-kind').attr('data-kind') || '').split(' ');
+                return f === 'all' || kinds.indexOf(f) >= 0;
+            });
+        }
+
+        if ($('#users-table').length) {
+            var table = $('#users-table').DataTable({
+                order: [[0, "asc"]],
+                pageLength: 25,
+                autoWidth: false,
+                dom: 't<"lbe-foot d-flex justify-content-between align-items-center"ip>',
+                columnDefs: [{targets: -1, orderable: false, searchable: false}],
+                buttons: [
+                    {extend: 'csv', text: '<i class="fas fa-download mr-1"></i>CSV', className: 'btn btn-light btn-sm',
+                     exportOptions: {columns: ':not(:last-child)'}},
+                    {extend: 'excel', text: 'Excel', className: 'btn btn-light btn-sm',
+                     exportOptions: {columns: ':not(:last-child)'}}
+                ]
+            });
+            table.buttons().container().appendTo('#usr-export');
+
+            $('.lbe-chip').on('click', function () {
+                $('.lbe-chip').removeClass('active');
+                $(this).addClass('active');
+                table.draw();
+            });
+            $('#usr-search').on('input', function () { table.search(this.value).draw(); });
+        }
+
+        $('#application-select').selectpicker();
+        $('#application-select').on('changed.bs.select', function () { loadUsersLabs(this.value); });
+        $('.ul-switch button').on('click', function () { showUsersView($(this).data('view')); });
+        $('#labs-search').on('input', filterUsersLabs);
+
+        // Delegated, so they keep working when the labs are reloaded
+        $('#users-labs').on('click', '.ul-nav-item', function () { selectUsersLab(String($(this).data('lab'))); })
+            .on('click', '.ul-card-foot', function () {
+                var card = $(this).closest('.ul-card').toggleClass('ul-expanded');
+                $(this).text(card.hasClass('ul-expanded') ? $(this).data('less') : $(this).data('more'));
+            });
+
+        // Extra JSON in a read-only ACE editor
+        var extraEditor = null;
+        $('#users-table').on('click', 'a.usr-extra', function (e) {
+            e.preventDefault();
+            var extra = JSON.parse(this.getAttribute('data-extra') || '{}');
+            $('#user-extra-title').text(this.getAttribute('data-name') + ' · extra');
+            if (!extraEditor) {
+                extraEditor = ace.edit('user-extra-editor');
+                extraEditor.setTheme('ace/theme/monokai');
+                extraEditor.session.setMode('ace/mode/json');
+                extraEditor.setReadOnly(true);
+                extraEditor.setShowPrintMargin(false);
+            }
+            extraEditor.setValue(JSON.stringify(extra, null, 4), -1);
+            $('#user-extra-modal').modal('show');
+        });
+        $('#user-extra-modal').on('shown.bs.modal', function () { if (extraEditor) extraEditor.resize(); });
+        $('#user-extra-copy').on('click', function () {
+            if (extraEditor && navigator.clipboard) navigator.clipboard.writeText(extraEditor.getValue());
+        });
+
+        initUsersLabs();
+        showUsersView(usersView.view);
+
+    })(window, document, window.jQuery);
+
+    // Refresh the row of a user (and the labs) after it is updated from the User form
     $(document).off('emhub:user-updated').on('emhub:user-updated', function (event, userId) {
         if ($('#users-table').length)
             refreshDataTableRow('#users-table', 'users_list', {user_id: userId},
                                 'user-row-' + userId);
+        if ($('#users-labs').length)
+            loadUsersLabs(usersView.application);
     });
 
     function switchUser(username, name) {
@@ -135,6 +440,5 @@
         });
 
     }
-
 
 </script>

@@ -35,100 +35,75 @@ import time
 
 def register_content(dc):
 
+    USERS_VIEWS = ('list', 'labs', 'cards')
+
     @dc.content
     def users_list(**kwargs):
-        if not dc.app.user.is_manager:
-            raise Exception('Invalid access: only managers can view the users list.')
-        ldap = int(kwargs.get('ldap', 0))
-        data = dc.get_users_list()
-        users = data['users']
+        """ Users page with three views (argument 'view'):
+            list: all users (managers only), labs: list of labs with the
+            members of the selected one, cards: one card per lab.
+        """
+        is_manager = dc.app.user.is_manager
+        view = kwargs.get('view') or 'list'
+        if view not in USERS_VIEWS:
+            view = 'list'
+        if view == 'list' and not is_manager:
+            view = 'labs'
+
         # Allow to render a single user (e.g. to refresh its row)
         if user_id := kwargs.get('user_id', None):
-            users = [u for u in users if u.id == int(user_id)]
-        # ldap_map_file = '/Users/jdela80/ldap_map.json'
-        # if ldap:
-        #     ldap_map = {}
-        #     for u in users:
-        #         ldap_map[u.email] = dc.app.get_ldap_username(u.email)
-        #         time.sleep(1) # wait 1 second to avoid rate limiting
-        #     with open(ldap_map_file, 'w') as f:
-        #         json.dump(ldap_map, f)
-        # else:
-        #     with open(ldap_map_file, 'r') as f:
-        #         ldap_map = json.load(f)
+            if not is_manager:
+                raise Exception('Invalid access: only managers can view the users list.')
+            users = [u for u in dc.get_users_list()['users'] if u.id == int(user_id)]
+            return {'users': users, 'view': 'list', 'labs': []}
 
-        # for u in users:
-        #     u.ldap_username = ldap_map.get(u.email, None)
-        return {'users': users}
+        data = users_labs(**kwargs)
+        data['view'] = view
+        data['lab_id'] = kwargs.get('lab', '')
+        data['users'] = dc.get_users_list()['users'] if is_manager else None
+        return data
 
     @dc.content
-    def users_independent(**kwargs):
-        """ Users that are independent for at least one of the instruments
-        listed in the 'independent' section of config:resources.
-        Only for managers (admins and heads are also managers). """
-        if not dc.app.user.is_manager:
-            raise Exception('Invalid access: only managers can view the '
-                            'independent users list.')
-        dm = dc.app.dm
-        independent = dm.get_config('resources').get('independent', {})
-        resources = {r.name: r for r in dm.get_resources()}
-        instruments = [{'id': resources[name].id, 'name': name, 'mode': mode}
-                       for name, mode in independent.items() if name in resources]
-        totals = {i['id']: 0 for i in instruments}
-        users = []
-
-        for u in dc.get_users_list(**kwargs)['users']:
-            u.independent_ids = [i['id'] for i in instruments
-                                 if u.is_independent_for(i['id'])]
-            if u.independent_ids:
-                users.append(u)
-                for rid in u.independent_ids:
-                    totals[rid] += 1
-
-        # Users independent on more instruments first, then by name
-        users.sort(key=lambda u: (-len(u.independent_ids), u.name.lower()))
-
-        return {'instruments': instruments, 'users': users, 'totals': totals}
-
-    @dc.content
-    def users_groups_cards(**kwargs):
-        # Retrieve all pi labs that belong to a given application
-
+    def users_labs(**kwargs):
+        """ Labs (PI and active members) of a given application,
+        by default the active application with more users. """
         appCode = kwargs.get('application', '').upper()
 
         def _userjson(u):
-            return {'id': u.id, 'name': u.name, 'email': u.email}
-
-        # Group users by PI
-        labs = []
+            return {'id': u.id, 'name': u.name, 'email': u.email,
+                    'username': u.username,
+                    'image': dc.user_profile_image(u)}
 
         apps = sorted(dc.app.dm.get_visible_applications(),
                       key=lambda a: len(a.users), reverse=True)
-        if len(apps) == 1:
-            appCode = apps[0].code
+        active = [a for a in apps if a.is_active] or apps
+        if not appCode and active:
+            appCode = active[0].code
 
+        labs = []
         if appCode:
-            piList = [u for u in dc.app.dm.get_users()
-                      if u.is_pi and u.has_application(appCode)]
-
-            for u in piList:
-                if u.is_pi:
-                    lab = [_userjson(u)] + [_userjson(u2) for u2 in u.get_lab_members()]
-                    labs.append(lab)
-
-            labs = sorted(labs, key=lambda lab: len(lab), reverse=True)
-
-        applications = [a.json() for a in apps if a.is_active]
+            for u in dc.app.dm.get_users():
+                if u.is_pi and u.status == 'active' and u.has_application(appCode):
+                    members = sorted((m for m in u.get_lab_members()
+                                      if m.status == 'active'),
+                                     key=lambda m: m.name.lower())
+                    labs.append({'pi': _userjson(u),
+                                 'members': [_userjson(m) for m in members]})
+            labs.sort(key=lambda lab: (-len(lab['members']), lab['pi']['name'].lower()))
 
         return {
             'labs': labs,
-            'applications': applications,
+            'applications': [a.json() for a in active if a.is_active],
             'application_code': appCode,
+            'view': kwargs.get('view', 'cards'),
+            'lab_id': kwargs.get('lab', ''),
         }
 
     @dc.content
     def users_groups(**kwargs):
-        return users_groups_cards(**kwargs)
+        """ Same page as users_list, opening in the Labs cards view. """
+        kwargs['view'] = kwargs.get('view') or 'cards'
+        return users_list(**kwargs)
 
     @dc.content
     def user_form(**kwargs):
