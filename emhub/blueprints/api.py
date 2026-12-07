@@ -435,6 +435,20 @@ def update_resource_categories():
     return _handle_item(_update, 'categories')
 
 
+@api_bp.route('/update_resource_dashboards', methods=['POST'])
+@flask_login.login_required
+@manager_required
+def update_resource_dashboards():
+    """ Store the ordered dashboards ('dashboards': list of {id, name, roles,
+    instruments, status}, resource ids in display order) in config:resources. """
+    from emhub.data.resource_dashboards import save_dashboards
+
+    def _update(**attrs):
+        return save_dashboards(app.dm, attrs['dashboards'])
+
+    return _handle_item(_update, 'dashboards')
+
+
 # ---------------------------- BOOKINGS ---------------------------------------
 @api_bp.route('/create_booking', methods=['POST'])
 @flask_login.login_required

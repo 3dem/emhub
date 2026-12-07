@@ -53,8 +53,16 @@ def register_content(dc):
         data.update({
             'groups': group_by_category(categories, resources),
             'categories': categories,
+            'dashboards': [],
+            'roles': [],
             'currency': dc.app.dm.get_config('resources').get('currency', '$'),
         })
+        if dc.app.user.is_manager:  # For the Dashboards dialog
+            from emhub.data.resource_dashboards import get_dashboards
+            dashboards = get_dashboards(dc.app.dm, resources)
+            roles = {r for u in dc.app.dm.get_users() for r in u.roles}
+            roles.update(r for d in dashboards for r in d['roles'])
+            data.update(dashboards=dashboards, roles=sorted(roles))
         return data
 
     @dc.content

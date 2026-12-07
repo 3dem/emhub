@@ -48,6 +48,13 @@
 .rc-chip img { width: 24px; height: 24px; object-fit: contain; background: #f5f6fb; border-radius: 5px; }
 .rc-moved { width: 6px; height: 6px; border-radius: 50%; background: #f59f00; }
 .rc-empty { font-size: 12px; color: #9a9db3; padding: 7px 0; }
+/* Dashboards dialog (same look, plus order and status) */
+#dashboards-modal .rc-row { grid-template-columns: 200px 170px minmax(0, 1fr) 70px; }
+.rc-pos { font-size: 11px; color: #9a9db3; min-width: 12px; text-align: right; }
+.rc-chip.rc-before { box-shadow: -3px 0 0 #5969ff; }
+.rc-status { border: 0; background: none; padding: 2px 3px; color: #c4c6d4; cursor: pointer; line-height: 1; }
+.rc-status.on { color: #2fb171; }
+.rc-hint { font-size: 12px; color: #9a9db3; margin-top: 4px; }
 </style>
 
 {% macro actions(r) -%}
@@ -105,6 +112,8 @@
         </div>
         <div class="ml-auto d-flex align-items-center" style="gap: 8px">
             {% if is_manager %}
+                <a class="btn btn-outline-secondary btn-sm" href="javascript:showDashboards()" title="Instruments and order of each dashboard">
+                    <i class="fas fa-th-large mr-1"></i> Dashboards</a>
                 <a class="btn btn-outline-secondary btn-sm" href="javascript:showCategories()" title="Group the resources in categories">
                     <i class="far fa-folder mr-1"></i> Categories</a>
             {% endif %}
@@ -214,6 +223,35 @@
                 <span class="lb-muted mr-auto" id="rc-summary" style="font-size: 13px"></span>
                 <button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Cancel</button>
                 <button type="button" class="btn btn-primary btn-sm" onclick="rcSave()">Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Dashboards Modal -->
+<div class="modal fade" id="dashboards-modal" tabindex="-1" role="dialog" aria-labelledby="dashboards-title" aria-hidden="true"
+     data-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered" role="document" style="max-width: 1100px">
+        <div class="modal-content" style="border-radius: 12px">
+            <div class="modal-header" style="border-bottom: 1px solid #f0f1f6">
+                <div>
+                    <h4 class="modal-title" id="dashboards-title">Dashboards</h4>
+                    <div class="lb-muted" style="font-size: 13px">Drag instruments between dashboards, or drop one on another to place it
+                        before it. <i class="fas fa-heartbeat" style="color: #2fb171"></i> shows the instrument in “Status today”.</div>
+                </div>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body" style="max-height: 70vh; overflow-y: auto">
+                <div class="d-flex lb-section" style="gap: 12px; padding: 0 10px">
+                    <span style="width: 200px">Dashboard</span><span style="width: 170px">Visible to</span><span>Instruments, in display order</span>
+                </div>
+                <div id="db-rows"></div>
+                <button type="button" class="btn btn-sm btn-outline-primary" style="border-style: dashed" onclick="dbAdd()">+ Add dashboard</button>
+            </div>
+            <div class="modal-footer" style="background: #fafbfd; border-top: 1px solid #f0f1f6">
+                <span class="lb-muted mr-auto" id="db-summary" style="font-size: 13px"></span>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="dbSave()">Save</button>
             </div>
         </div>
     </div>
@@ -367,6 +405,135 @@ function rcSave() {
         }
     });
 }
+
+/* ----------------------- Dashboards dialog ----------------------- */
+var DB_SAVED = {{ dashboards|tojson }};
+var DB_ROLES = {{ roles|tojson }};
+var db = {dash: [], initial: '', sel: null};
+
+function showDashboards() {
+    var n = 0;
+    db.dash = DB_SAVED.map(function (d) {
+        return {key: 'd' + (n++), id: d.id, name: d.name, roles: (d.roles || []).slice(),
+                instruments: d.instruments.slice(), status: d.status.slice()};
+    });
+    db.initial = JSON.stringify(db.dash);
+    db.sel = null;
+    dbRender();
+    $('#dashboards-modal').modal('show');
+}
+
+/* Move instrument 'rid' to dashboard 'key' ('' = none), before 'before' */
+function dbMove(rid, key, before) {
+    var wasIn = null;
+    db.dash.forEach(function (d) {
+        var i = d.instruments.indexOf(rid);
+        if (i >= 0) { d.instruments.splice(i, 1); wasIn = d; }
+    });
+    var target = db.dash.filter(function (d) { return d.key === key; })[0];
+    if (target) {
+        var j = before ? target.instruments.indexOf(before) : -1;
+        if (j < 0) target.instruments.push(rid); else target.instruments.splice(j, 0, rid);
+        // In 'Status today' when it comes from another dashboard (or none)
+        if (wasIn !== target && target.status.indexOf(rid) < 0) target.status.push(rid);
+    }
+    db.dash.forEach(function (d) {
+        d.status = d.instruments.filter(function (i) { return d.status.indexOf(i) >= 0; });
+    });
+    db.sel = null;
+    dbRender();
+}
+
+function dbChip(rid, d, pos) {
+    var chip = rcChip(rid).removeClass('rc-sel').toggleClass('rc-sel', db.sel === rid);
+    chip.find('.rc-moved').remove();
+    if (d) {
+        chip.prepend($('<span class="rc-pos">').text(pos + 1));
+        var on = d.status.indexOf(rid) >= 0;
+        chip.append($('<span class="rc-status" role="button" title="Show in Status today">')
+            .toggleClass('on', on).html('<i class="fas fa-heartbeat"></i>')
+            .on('click', function (e) {
+                e.stopPropagation();
+                if (on) d.status.splice(d.status.indexOf(rid), 1); else d.status.push(rid);
+                d.status = d.instruments.filter(function (i) { return d.status.indexOf(i) >= 0; });
+                dbRender();
+            }));
+    }
+    return chip;
+}
+
+function dbRow(d, idx) {
+    var key = d ? d.key : '';
+    var row = $('<div class="rc-row">').attr('data-key', key).toggleClass('rc-other', !d);
+    var name = $('<div>'), roles = $('<div>');
+    if (d) {
+        name.append($('<input type="text" class="form-control form-control-sm" aria-label="Dashboard name" style="font-weight: 600">')
+                        .val(d.name).on('input', function () { d.name = this.value; }),
+                    $('<div class="rc-hint">').text(d.instruments.length + ' instruments · ' + d.status.length + ' in status'));
+        var sel = $('<select multiple class="form-control form-control-sm" title="Everyone" data-width="100%" aria-label="Visible to">');
+        DB_ROLES.forEach(function (r) {
+            sel.append($('<option>').val(r).text(r).prop('selected', d.roles.indexOf(r) >= 0));
+        });
+        sel.on('changed.bs.select change', function () { d.roles = $(this).val() || []; });
+        roles.append(sel);
+    } else {
+        name.append('<div style="font-weight: 600; font-size: 13px; padding-top: 4px">Not on a dashboard</div>' +
+                    '<div class="rc-hint">Bookable, but not shown</div>');
+    }
+    var items = $('<div class="rc-items">');
+    if (d) {
+        d.instruments.forEach(function (rid, i) { items.append(dbChip(rid, d, i)); });
+    } else {
+        var used = {};
+        db.dash.forEach(function (x) { x.instruments.forEach(function (i) { used[i] = true; }); });
+        RC_RESOURCES.forEach(function (rid) { if (!used[rid]) items.append(dbChip(rid, null, 0)); });
+    }
+    if (!items.children().length) items.append('<span class="rc-empty">Drop instruments here</span>');
+    var tools = $('<div class="text-right lb-actions" style="justify-content: flex-end">');
+    if (d) {
+        if (idx > 0) tools.append($('<a href="#" title="Move up" aria-label="Move up"><i class="fas fa-chevron-up"></i></a>')
+            .on('click', function (e) {
+                e.preventDefault(); e.stopPropagation();
+                var x = db.dash.splice(idx, 1)[0]; db.dash.splice(idx - 1, 0, x); dbRender();
+            }));
+        tools.append($('<a href="#" title="Delete dashboard" aria-label="Delete dashboard"><i class="far fa-trash-alt"></i></a>')
+            .on('click', function (e) {
+                e.preventDefault(); e.stopPropagation();
+                db.dash.splice(idx, 1); dbRender();
+            }));
+    }
+    if (db.sel !== null) row.addClass('rc-target');
+    return row.append(name, roles, items, tools);
+}
+
+function dbRender() {
+    var box = $('#db-rows').empty();
+    db.dash.forEach(function (d, i) { box.append(dbRow(d, i)); });
+    box.append(dbRow(null, -1));
+    if ($.fn.selectpicker) box.find('select').selectpicker();
+    $('#db-summary').text(JSON.stringify(db.dash) !== db.initial ? 'Unsaved changes' : '');
+}
+
+function dbAdd() {
+    db.dash.push({key: 'd' + Date.now(), id: '', name: 'New dashboard', roles: [], instruments: [], status: []});
+    dbRender();
+    $('#db-rows .rc-row').eq(db.dash.length - 1).find('input').trigger('select');
+}
+
+function dbSave() {
+    var dash = db.dash.map(function (d) {
+        return {id: d.id, name: d.name.trim(), roles: d.roles, instruments: d.instruments, status: d.status};
+    });
+    send_ajax_json("{{ url_for('api.update_resource_dashboards') }}", {dashboards: dash}, function (response) {
+        if ('error' in response) {
+            showError(response.error);
+        } else {
+            DB_SAVED = response.dashboards;
+            $('#dashboards-modal').modal('hide');
+            showMessage('Dashboards', 'Dashboards saved.');
+        }
+    });
+}
 {% endif %}
 
 (function(window, document, $, undefined) {
@@ -410,6 +577,41 @@ function rcSave() {
         })
         .on('click', '.rc-row', function (e) {
             if (rc.sel !== null && !$(e.target).is('input, a, i')) rcMove(rc.sel, $(this).data('key'));
+        });
+
+    // Dashboards: drop on a row appends, drop on an instrument places it before
+    $('#db-rows')
+        .on('dragstart', '.rc-chip', function (e) {
+            e.originalEvent.dataTransfer.setData('text/plain', $(this).data('rid'));
+            e.originalEvent.dataTransfer.effectAllowed = 'move';
+        })
+        .on('dragover', '.rc-row', function (e) {
+            e.preventDefault();
+            $('#db-rows .rc-over, #db-rows .rc-before').removeClass('rc-over rc-before');
+            $(this).addClass('rc-over');
+            $(e.target).closest('.rc-chip').addClass('rc-before');
+        })
+        .on('dragend', function () {
+            $('#db-rows .rc-over, #db-rows .rc-before').removeClass('rc-over rc-before');
+        })
+        .on('drop', '.rc-row', function (e) {
+            e.preventDefault();
+            var rid = parseInt(e.originalEvent.dataTransfer.getData('text/plain'));
+            var before = $(e.target).closest('.rc-chip').data('rid');
+            if (rid && rid !== before) dbMove(rid, $(this).data('key'), before || null);
+        })
+        .on('click', '.rc-chip', function (e) {
+            e.stopPropagation();
+            var rid = $(this).data('rid');
+            if (db.sel !== null && db.sel !== rid) {  // place the selected one before this
+                return dbMove(db.sel, $(this).closest('.rc-row').data('key'), rid);
+            }
+            db.sel = db.sel === rid ? null : rid;
+            dbRender();
+        })
+        .on('click', '.rc-row', function (e) {
+            if (db.sel !== null && !$(e.target).closest('input, a, .bootstrap-select, select').length)
+                dbMove(db.sel, $(this).data('key'), null);
         });
     {% endif %}
 })(window, document, window.jQuery);

@@ -1638,9 +1638,25 @@ def register_content(dc):
 
     @dc.content
     def dashboard(**kwargs):
+        from emhub.data.resource_dashboards import (resolve_dashboard, dashboard_resources,
+                                                    dashboard_tabs, week_info, resource_ids,
+                                                    status_today)
         dm = app.dm  # shortcut
         user = app.user  # shortcut
         dataDict = dc.get_resources(image=True)
+        # Instruments of the selected dashboard (config:resources 'dashboards'),
+        # in its order; all resources when no dashboards are configured
+        all_resources = dataDict['resources']
+        dashboard, dashboards = resolve_dashboard(dm, user, kwargs.get('dashboard_id'),
+                                                  dm.get_resources())
+        if dashboard:
+            dataDict['resources'] = dashboard_resources(dashboard, all_resources)
+            status_resources = dashboard_resources(dashboard, all_resources, key='status')
+        elif status := (dm.get_config('resources') or {}).get('status'):
+            status_resources = dashboard_resources(
+                {'status': resource_ids(status, all_resources)}, all_resources, key='status')
+        else:
+            status_resources = dataDict['resources']
         resource_bookings = {}
 
         # Provide upcoming bookings sorted by proximity
@@ -1748,6 +1764,14 @@ def register_content(dc):
                 bookingValues.sort(key=lambda b: b.start)
 
         dataDict.update({'bookings': bookings,
+                         'dashboard': dashboard,
+                         'dashboard_id': dashboard['id'] if dashboard else None,
+                         'dashboard_tabs': dashboard_tabs(dashboards, all_resources),
+                         'week_info': week_info(this_week, week_start(dm.now())),
+                         'status_resources': status_resources,
+                         'resource_status': status_today(dm, [r['id'] for r in status_resources]),
+                         'view_issue_report': (dm.check_user_access('issue_report') and
+                                               dm.get_form_by(name='config:issues') is not None),
                          'resource_bookings': resource_bookings,
                          'resource_create_session': resource_create_session,
                          'local_resources': local_scopes,
