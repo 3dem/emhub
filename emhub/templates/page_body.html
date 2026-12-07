@@ -1,3 +1,15 @@
+<style>
+/* Table of contents of a page with a [TOC] marker (markdown 'toc' extension) */
+.page-content .toc { display: inline-block; min-width: 280px; background: #f8f9fc; border: 1px solid #e4e6ef;
+    border-radius: 6px; padding: 10px 20px 4px 4px; margin-bottom: 1rem; }
+.page-content .toc::before { content: 'Contents'; display: block; font-weight: 600; margin: 0 0 4px 16px; }
+.page-content .toc ul { list-style: none; padding-left: 16px; margin-bottom: 6px; }
+.page-content .toc ul ul { margin-bottom: 0; }
+.page-content .toc li { line-height: 1.7; }
+.page-content .toc > ul > li > a { font-weight: 500; }
+.page-content h2[id], .page-content h3[id] { scroll-margin-top: 80px; }  /* below the fixed header */
+</style>
+
 <div class="page-content">
 
 {% if page_updated %}

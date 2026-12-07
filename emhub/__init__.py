@@ -566,7 +566,10 @@ def create_app(test_config=None):
 
     @app.template_filter('markdown')
     def markdown_filter(text):
-        return Markup(markdown.markdown(text, extensions=['tables', 'fenced_code']))
+        # 'toc': a [TOC] marker in a page renders its table of contents
+        return Markup(markdown.markdown(
+            text, extensions=['tables', 'fenced_code', 'toc'],
+            extension_configs={'toc': {'toc_depth': '2-3'}}))
 
     app.jinja_env.filters['pretty_datetime'] = app.dm.local_datetime
 
