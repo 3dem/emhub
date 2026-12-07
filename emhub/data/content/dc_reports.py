@@ -819,30 +819,6 @@ def register_content(dc):
         return report_sessions_distribution(**kwargs)
 
     @dc.content
-    def report_projects_overview(**kwargs):
-        data = report_sessions_distribution(**kwargs)
-        projects_monthly = defaultdict(lambda : [0, set()])
-
-        for p in dc.app.dm.get_projects():
-            dkey = p.creation_date.strftime('%Y-%m-01')
-            projects_monthly[dkey][0] += 1
-
-        # Use project ids, instead of loading s.project for each session
-        sessions = data['sessions']
-        session_projects = dc.app.dm.get_session_project_ids(sessions)
-        for s in sessions:
-            if pid := session_projects[s.id]:
-                dkey = s.start.strftime('%Y-%m-01')
-                projects_monthly[dkey][1].add(pid)
-
-        data.update({
-            'projects_monthly': [(k, v[0], len(v[1]))
-                                 for k, v in sorted(projects_monthly.items(), key=lambda kv: kv[0])],
-        })
-        return data
-
-
-    @dc.content
     def report_microscopes_usage_entrylist(**kwargs):
         return report_microscopes_usage(**kwargs)
 
