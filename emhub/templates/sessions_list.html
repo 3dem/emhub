@@ -1,75 +1,117 @@
-{% import "entry_macros.html" as macros %}
+{# Sessions list: sessions grouped by month (newest first), with the same
+   rows as the sessions dialog of the Projects list. Sessions come as JSON
+   rows and are rendered with JS (all sessions can be listed); a month is
+   shown at a time ('Month' scope) or all of them ('All' scope, also used
+   while searching), always under their month labels. #}
+{% import "logbooks_macros.html" as lbm %}
 
-<div class="container-fluid dashboard-content">
+<div class="container-fluid dashboard-content lb-page">
     <!-- Header -->
-    {% set title = "Sessions List" %}
+    {% set title = "Sessions" %}
     {% set navigation = [('Sessions', '')] %}
     {% include 'include_header.html' %}
-    {% set is_manager = current_user.is_manager %}
-    {% set is_admin = current_user.is_admin %}
 
-    <!-- table row -->
-    <div class="row">
-        <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-            <div class="card">
-                <div class="card-header">
-                    <h5 class="mb-0">Sessions List{% if days %} (Last {{ days }} days){% endif %}</h5>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table id="sessions-table" class="table table-striped table-bordered" style="width:100%">
-                            <thead>
-                            <tr>
-                                {% if is_admin %}
-                                    <th>actions</th>
-                                {% endif %}
-                                <th>id</th>
-                                <th>name</th>
-                                <th>start</th>
-                                <th>microscope</th>
-                                <th>status</th>
-                                <th>OTF</th>
-                                <th>images</th>
-                                <th>size</th>
-                                <td>days</td>
-                                <td>size/per day</td>
-                                <th>booking_id</th>
-                                <th>project</th>
-                                <th>owner</th>
-                                <th>staff</th>
-                                <th>acq</th>
-                                {% if show_extra %}
-                                    <td>extra</td>
-                                {% endif %}
-                            </tr>
-                            </thead>
-                            <!-- Rows are rendered by DataTables from sessionsRows (see below) -->
-                            <tbody></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+    {{ lbm.style() }}
+
+<style>
+.lbe-chip { border: 1px solid #ced4da; border-radius: 999px; padding: .25rem .8rem; font-size: 13px; background: #fff;
+    color: #3d405c; cursor: pointer; }
+.lbe-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+.ses-chip-sep { width: 1px; align-self: stretch; background: #d5d8e3; margin: 2px 4px; }
+.lbe-search { border: 1px solid #d5d8e3; border-radius: 8px; background: #fff; padding: 4px 10px; color: #71748d; }
+.lbe-search input { border: 0; outline: 0; font-size: 13px; width: 190px; }
+.ses-step { display: inline-flex; align-items: center; border: 1px solid #d5d8e3; border-radius: 8px; background: #fff;
+    overflow: hidden; font-size: 13px; }
+.ses-step button { border: 0; background: none; color: #71748d; padding: 5px 11px; }
+.ses-step button:hover:not(:disabled) { background: #f5f6fa; color: #3d405c; }
+.ses-step button:disabled { color: #d0d2dd; }
+.ses-step span { padding: 5px 12px; border-left: 1px solid #d5d8e3; border-right: 1px solid #d5d8e3; font-weight: 600;
+    min-width: 130px; text-align: center; }
+.ses-panel { padding: 4px 18px 14px; font-size: 13px; }
+.prj-month { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: #71748d;
+    text-transform: uppercase; letter-spacing: .05em; margin: 14px 0 6px; }
+.prj-month-total { font-weight: 500; text-transform: none; letter-spacing: 0; }
+.prj-srow { display: flex; align-items: center; gap: 12px; padding: 4px 0 4px 12px; border-left: 2px solid #d9dcf9; }
+.prj-srow:hover { background: #f8f9fc; }
+.prj-sdate { font-size: 12px; color: #71748d; width: 48px; flex: none; }
+/* Session name and project/owner share the free width (3:2); long names are cut with an ellipsis
+   inside the pill, after the T / biohazard marks */
+.prj-spill { flex: 3 1 0; min-width: 220px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.prj-spill .badge { margin: 0 !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.prj-spill img { flex: none; }
+.prj-spill label { margin: 0; flex: none; }
+.prj-sres { font-size: 11px; width: 70px; flex: none; }
+.ses-proj { flex: 2 1 0; min-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ses-proj a { font-weight: 600; color: #3d405c; }
+.ses-proj a:hover { color: #5969ff; }
+.ses-proj a.ses-inactive { color: #9a9db2; }
+.ses-booking { font-size: 12px; font-weight: 500; color: #3f4fe0; border: 1px solid #c9cdfb; background: #f1f2ff;
+    border-radius: 999px; padding: 1px 9px; white-space: nowrap; flex: none; width: 136px; text-align: center; }
+.ses-booking:hover { background: #e4e7ff; color: #2d3cc4; text-decoration: none; }
+.ses-otf { font-size: 12px; width: 84px; flex: none; white-space: nowrap; }
+.ses-otf .lb-dot { margin-right: 4px; }
+.prj-sdata { display: flex; flex-direction: column; align-items: flex-end; width: 76px; flex: none; font-size: 12px; line-height: 1.25; }
+.prj-sdata .lb-muted { font-size: 11px; }
+.ses-extra { font-size: 11px; color: #71748d; padding: 0 0 4px 74px; border-left: 2px solid #d9dcf9; word-break: break-all; }
+.ses-empty { color: #71748d; padding: 18px 0 6px; }
+.ses-stats { display: flex; gap: 18px; font-size: 13px; flex: none; }
+.ses-stats div { display: flex; flex-direction: column; line-height: 1.3; }
+.ses-stats .lb-muted { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+.ses-chart { flex: 1 1 260px; min-width: 200px; max-width: 640px; }
+.ses-bars { display: flex; align-items: flex-end; gap: 2px; height: 34px; }
+.ses-bars button { flex: 1 1 0; max-width: 12px; min-width: 2px; padding: 0; border: 0; border-radius: 1px;
+    background: #b9bfe8; cursor: pointer; }
+.ses-bars button:hover:not(:disabled) { background: #8f98e6; }
+.ses-bars button.active { background: #5969ff; }
+.ses-bars button:disabled { background: #e1e2ee; cursor: default; }
+.ses-axis { display: flex; justify-content: space-between; font-size: 10px; color: #71748d; margin-top: 3px; }
+@media (max-width: 1280px) { .prj-sres, .ses-otf { display: none; } .prj-spill { min-width: 160px; } }
+</style>
+
+    <div class="lb-panel d-flex flex-wrap align-items-center mb-3" style="gap: 16px; padding: 14px 18px">
+        <span class="lb-icon"><i class="fas fa-clipboard-list"></i></span>
+        <div style="flex: 1 1 220px; min-width: 0">
+            <div style="font-size: 18px; font-weight: 700">Sessions{% if days %} · last {{ days }} days{% endif %}</div>
+            <div class="lb-muted" style="font-size: 13px">Grouped by month, newest first · sessions open in a new tab</div>
+        </div>
+        <div class="ses-stats" id="ses-stats"></div>
+        <div class="ses-chart">
+            <div class="ses-bars" id="ses-bars" role="group" aria-label="Sessions per month"></div>
+            <div class="ses-axis"><span id="ses-axis-first"></span><span id="ses-axis-last"></span></div>
+        </div>
+        <div class="ses-step" role="group" aria-label="Month">
+            <button type="button" id="ses-prev" aria-label="Previous month"><i class="fas fa-chevron-left"></i></button>
+            <span id="ses-month-label"></span>
+            <button type="button" id="ses-next" aria-label="Next month"><i class="fas fa-chevron-right"></i></button>
         </div>
     </div>
-    <!-- end table row -->
+
+    <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px">
+        <div id="ses-chips" class="d-flex flex-wrap" style="gap: 8px"></div>
+        <label class="lbe-search ml-auto mb-0"><i class="fas fa-search mr-1"></i>
+            <input type="search" id="ses-search" placeholder="Search sessions" aria-label="Search sessions"></label>
+    </div>
+
+    <div class="lb-panel ses-panel" id="ses-groups"></div>
 
 </div>
 
-<!-- ============================================================== -->
-<!-- Entry Modal -->
-<!-- ============================================================== -->
-<div class="modal fade" id="session-modal" tabindex="-1" role="dialog" aria-labelledby="entryModal" aria-hidden="true" >
-</div>
+<!-- Session edit modal (admins) -->
+<div class="modal fade" id="session-modal" tabindex="-1" role="dialog" aria-hidden="true"></div>
 
 
 <script>
 (function () {
-    // Sessions are passed as data and DataTables only renders the rows
-    // of the visible page (deferRender), so all sessions can be listed.
-    var sessionsRows = {{ rows|tojson }};
+    "use strict";
+
+    var rows = {{ rows|tojson }};
     var urls = {{ urls|tojson }};
     var isAdmin = {{ 'true' if is_admin else 'false' }};
-    var showExtra = {{ 'true' if show_extra else 'false' }};
+    var biohazard = {{ url_for('static', filename='images/biohazard.png')|tojson }};
+
+    // scope: 'month' (the selected month) or 'all'; searching switches to
+    // 'all' (back to 'month' when the search is cleared, if it was switched)
+    var state = {month: null, scope: 'month', resource: '', query: '', autoAll: false};
 
     function esc(value) {
         return String(value === null || value === undefined ? '' : value)
@@ -77,94 +119,272 @@
             .replace(/"/g, '&#34;').replace(/'/g, '&#39;');
     }
 
-    function url(name, id) {
-        return urls[name].replace('__ID__', id);
+    function url(name, id) { return urls[name].replace('__ID__', id); }
+    function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+    // Same as emtools Pretty.size (used by the Projects list)
+    function prettySize(bytes) {
+        var units = ['bytes', 'kB', 'MB', 'GB', 'TB', 'PB'], decimals = [0, 0, 1, 2, 2, 2];
+        var i = 0, v = bytes || 0;
+        if (v === 1) return '1 byte';
+        while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+        return v.toFixed(decimals[i]) + ' ' + units[i];
     }
 
-    function pad2(n) {
-        return n < 10 ? '0' + n : '' + n;
-    }
+    function images(n) { return (n || 0).toLocaleString('en-US') + ' img'; }
+    function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
 
-    // Column helper: 'display' gets the HTML, sorting/filtering get raw values
-    function col(display, sortValue, filterValue) {
-        return {
-            data: null,
-            render: function (data, type, row) {
-                if (type === 'display') return display(row);
-                if (type === 'filter') return filterValue ? filterValue(row) : sortValue(row);
-                return sortValue(row);
-            }
-        };
-    }
-
-    function text(key) {
-        return col(function (r) { return esc(r[key]); },
-                   function (r) { return r[key]; });
-    }
-
-    var columns = [];
-
-    if (isAdmin) {
-        columns.push(col(function (r) {
-            return '<button class="btn btn-sm btn-outline-light" onclick="showSession(' + r.id + ')">' +
-                   '<i class="far fa-edit"></i></button> ' +
-                   '<button class="btn btn-sm btn-outline-light" onclick="deleteSession(' + r.id + ')">' +
-                   '<i class="far fa-trash-alt"></i></button> ' +
-                   '<button class="btn btn-sm btn-outline-light" onclick="createSession(' + r.booking_id + ', 0)">' +
-                   '<i class="far fa-copy"></i></button>';
-        }, function (r) { return ''; }));
-    }
-
-    columns.push(
-        text('id'),
-        // name (same as macros.session)
-        col(function (r) {
-            var t = r.tomo ? '<label class="bg-dark text-light pl-1 pr-1" style="border-radius: 5px;">T</label> ' : '';
-            return t + '<a href="' + esc(url('session', r.id)) + '" class="badge badge-info mr-1 mt-1">' +
-                   esc(r.shortname) + '</a>';
-        }, function (r) { return r.shortname; }),
-        col(function (r) { return esc(r.start_str); },
-            function (r) { return r.start; }, function (r) { return r.start_str; }),
-        col(function (r) {
-            return "<span class='badge' style='background: " + esc(r.color) + "; color: #fff;'>" +
-                   esc(r.resource) + '</span>';
-        }, function (r) { return r.resource; }),
-        text('status'),
-        col(function (r) {
-            return '<a href="' + esc(url('session_live', r.id)) + '">' + esc(r.otf) + '</a>';
-        }, function (r) { return r.otf; }),
-        text('images'),
-        col(function (r) { return esc(r.size_str); },
-            function (r) { return r.size; }, function (r) { return r.size_str; }),
-        text('days'),
-        col(function (r) { return esc(r.per_day_str); },
-            function (r) { return r.per_day; }, function (r) { return r.per_day_str; }),
-        col(function (r) {
-            return '<a href="javascript:showBookingForm({booking_id: ' + r.booking_id + '})">' + r.booking_id + '</a>';
-        }, function (r) { return r.booking_id; }),
-        // project (same as macros.project)
-        col(function (r) {
-            if (!r.project_id) return '';
-            var badge = r.project_active ? 'success' : 'light';
-            return '<a href="' + esc(url('project', r.project_id)) + '" class="badge badge-' + badge +
-                   ' mr-1">Project ' + pad2(r.project_id) + '</a>';
-        }, function (r) { return r.project_id || 0; },
-           function (r) { return r.project_id ? 'Project ' + pad2(r.project_id) : ''; }),
-        text('owner'),
-        text('staff'),
-        text('acq')
-    );
-
-    if (showExtra) {
-        columns.push(text('extra'));
-    }
-
-    $('#sessions-table').DataTable({
-        data: sessionsRows,
-        columns: columns,
-        deferRender: true,
-        pageLength: 25,
-        order: [[isAdmin ? 1 : 0, "desc"]]
+    // Text matched by the search box
+    rows.forEach(function (r) {
+        r._text = [r.shortname, r.id, r.resource, r.owner, r.otf, r.day, r.month_label,
+                   'booking ' + r.booking_id,
+                   r.project_id ? 'project ' + r.project_id + ' project ' + pad2(r.project_id) : 'no project']
+            .join(' ').toLowerCase();
     });
+
+    function matches(r, withResource) {
+        if (withResource && state.resource && r.resource !== state.resource) return false;
+        if (!state.query) return true;
+        return state.query.split(/\s+/).every(function (w) { return r._text.indexOf(w) >= 0; });
+    }
+
+    // Months with sessions for the selected microscope, newest first
+    function months() {
+        var seen = {}, list = [];
+        rows.forEach(function (r) {
+            if ((!state.resource || r.resource === state.resource) && !seen[r.month]) {
+                seen[r.month] = true;
+                list.push({key: r.month, label: r.month_label});
+            }
+        });
+        return list;
+    }
+
+    // Sessions in scope: the selected month, or every month
+    function inScope(r) { return state.scope === 'all' || r.month === state.month; }
+
+    function otfDot(status) {
+        var color = status === 'running' ? '#5969ff' :
+                    (status === 'failed' || status === 'cancelled') ? '#d6202f' :
+                    status ? '#8a8ea3' : '#c9ccd8';
+        return '<span class="lb-dot" style="background:' + color + '"></span>' + esc(status || 'no OTF');
+    }
+
+    function sessionRow(r) {
+        var pill = (r.bsl2 ? '<img src="' + esc(biohazard) + '" height="20px" alt="BSL2"> ' : '') +
+                   (r.tomo ? '<label class="bg-dark text-light pl-1 pr-1" style="border-radius: 5px;">T</label> ' : '') +
+                   '<a href="' + esc(url('session', r.id)) + '" target="_blank" rel="noopener" ' +
+                   'class="badge badge-info mr-1" title="' + esc(r.shortname) + ' (session ' + r.id + ')">' + esc(r.shortname) + '</a>';
+        var project = r.project_id
+            ? '<a href="' + esc(url('project', r.project_id)) + '"' + (r.project_active ? '' : ' class="ses-inactive"') +
+              '>Project ' + pad2(r.project_id) + '</a>'
+            : '<span class="lb-muted">No project</span>';
+        var booking = '<a class="ses-booking" href="javascript:showBookingForm({booking_id: ' + r.booking_id + '})" ' +
+                      'title="Microscope days of this session (booking days split between its sessions)">' +
+                      'Booking ' + r.booking_id + ' · ' + r.days + ' d</a>';
+        var menu = '<a class="dropdown-item" href="' + esc(url('session', r.id)) + '" target="_blank" rel="noopener">Open</a>' +
+                   '<a class="dropdown-item" href="' + esc(url('session_live', r.id)) + '" target="_blank" rel="noopener">Live OTF</a>' +
+                   '<a class="dropdown-item" href="javascript:showBookingForm({booking_id: ' + r.booking_id + '})">Booking</a>';
+        if (isAdmin) {
+            menu += '<div class="dropdown-divider"></div>' +
+                    '<a class="dropdown-item" href="javascript:showSession(' + r.id + ')">Edit</a>' +
+                    '<a class="dropdown-item" href="javascript:createSession(' + r.booking_id + ', 0)">Copy</a>' +
+                    '<a class="dropdown-item" href="javascript:deleteSession(' + r.id + ')">Delete</a>';
+        }
+        var html = '<div class="prj-srow">' +
+            '<span class="prj-sdate" title="' + esc(r.time) + '">' + esc(r.day) + '</span>' +
+            '<span class="prj-spill">' + pill + '</span>' +
+            '<span class="lb-muted prj-sres">' + esc(r.resource) + '</span>' +
+            '<span class="ses-proj">' + project + '<span class="lb-muted"> · ' + esc(r.owner) + '</span></span>' +
+            booking +
+            '<span class="ses-otf">' + otfDot(r.otf) + '</span>' +
+            '<span class="prj-sdata"><span>' + prettySize(r.size) + '</span><span class="lb-muted">' + images(r.images) + '</span></span>' +
+            '<div class="dropdown lb-actions" style="margin-left: 0">' +
+            '<a href="#" role="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" title="Actions">' +
+            '<i class="fas fa-ellipsis-v"></i></a>' +
+            '<div class="dropdown-menu dropdown-menu-right">' + menu + '</div></div>' +
+            '</div>';
+        if (r.extra !== undefined) html += '<div class="ses-extra">' + esc(r.extra) + '</div>';
+        return html;
+    }
+
+    function renderChips() {
+        // Scope chips count the sessions of the month / all months (with the
+        // microscope and search filters); microscope chips count the scope
+        var nMonth = 0, nAll = 0, counts = {};
+        rows.forEach(function (r) {
+            if (!matches(r, false)) return;
+            if (inScope(r)) counts[r.resource] = (counts[r.resource] || 0) + 1;
+            if (state.resource && r.resource !== state.resource) return;
+            nAll++;
+            if (r.month === state.month) nMonth++;
+        });
+        var names = Object.keys(counts).sort();
+        if (state.resource && !counts[state.resource]) names.push(state.resource);
+        var html = '<button type="button" class="lbe-chip' + (state.scope === 'month' ? ' active' : '') +
+                   '" data-scope="month" title="Sessions of the selected month">Month · ' + nMonth + '</button>' +
+                   '<button type="button" class="lbe-chip' + (state.scope === 'all' ? ' active' : '') +
+                   '" data-scope="all" title="Sessions of all months">All · ' + nAll.toLocaleString('en-US') + '</button>' +
+                   '<span class="ses-chip-sep" aria-hidden="true"></span>';
+        names.forEach(function (n) {
+            var on = state.resource === n;
+            html += '<button type="button" class="lbe-chip' + (on ? ' active' : '') + '" data-resource="' + esc(n) +
+                    '" aria-pressed="' + on + '" title="' + (on ? 'Show all microscopes' : 'Only ' + esc(n)) + '">' +
+                    esc(n || 'No microscope') + ' · ' + (counts[n] || 0).toLocaleString('en-US') + '</button>';
+        });
+        $('#ses-chips').html(html);
+    }
+
+    function renderStepper(list) {
+        var i = list.findIndex(function (m) { return m.key === state.month; });
+        var all = state.scope === 'all';
+        $('#ses-month-label').text(all ? 'All months' : (i >= 0 ? list[i].label : '—'));
+        // List is newest first: "previous" is the next (older) item
+        // (no stepping while searching all months)
+        var locked = all && !!state.query;
+        $('#ses-prev').prop('disabled', locked || i < 0 || i >= list.length - 1);
+        $('#ses-next').prop('disabled', locked || i <= 0);
+    }
+
+    var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    function monthIndex(key) {  // 'YYYY-MM' -> months since year 0
+        return parseInt(key.slice(0, 4)) * 12 + parseInt(key.slice(5, 7)) - 1;
+    }
+
+    function shortMonth(mi) { return MONTHS[mi % 12] + ' ' + Math.floor(mi / 12); }
+
+    function longDate(iso) {  // 'YYYY-MM-DD...' (local) -> 'Sep 30, 2026'
+        return MONTHS[parseInt(iso.slice(5, 7)) - 1] + ' ' + iso.slice(8, 10) + ', ' + iso.slice(0, 4);
+    }
+
+    // Same labels as the Age column of the Projects list
+    function spanLabel(nMonths) {
+        if (nMonths < 24) return nMonths + ' mo';
+        return (nMonths / 12).toFixed(1).replace('.0', '') + ' yr';
+    }
+
+    // Header card: first / last session, span and sessions per month (all
+    // months, with the microscope and search filters); a bar selects its month
+    function renderSummary() {
+        var counts = {}, first = null, last = null;
+        rows.forEach(function (r) {
+            if (!r.month || !matches(r, true)) return;
+            counts[r.month] = (counts[r.month] || 0) + 1;
+            if (!first || r.date < first) first = r.date;
+            if (!last || r.date > last) last = r.date;
+        });
+        var keys = Object.keys(counts);
+        if (!keys.length) {
+            $('#ses-stats').html('<div><span class="lb-muted">Sessions</span><span>None</span></div>');
+            $('#ses-bars').empty();
+            $('#ses-axis-first, #ses-axis-last').text('');
+            return;
+        }
+        var mis = keys.map(monthIndex), m0 = Math.min.apply(null, mis), m1 = Math.max.apply(null, mis);
+        var n = m1 - m0 + 1, top = Math.max.apply(null, keys.map(function (k) { return counts[k]; }));
+        $('#ses-stats').html(
+            '<div><span class="lb-muted">First</span><span>' + longDate(first) + '</span></div>' +
+            '<div><span class="lb-muted">Last</span><span>' + longDate(last) + '</span></div>' +
+            '<div><span class="lb-muted">Span</span><span>' + spanLabel(n) + '</span></div>');
+        var bars = '';
+        for (var mi = m0; mi <= m1; mi++) {
+            var key = Math.floor(mi / 12) + '-' + pad2(mi % 12 + 1), c = counts[key] || 0;
+            var h = c ? 4 + Math.round(30 * c / top) : 2;
+            var on = state.scope === 'month' && key === state.month;
+            bars += '<button type="button" data-month="' + key + '"' + (c ? '' : ' disabled') +
+                    (on ? ' class="active"' : '') + ' style="height:' + h + 'px" title="' + shortMonth(mi) + ': ' +
+                    plural(c, 'session') + '" aria-label="' + shortMonth(mi) + ', ' + plural(c, 'session') + '"></button>';
+        }
+        $('#ses-bars').html(bars);
+        $('#ses-axis-first').text(shortMonth(m0));
+        $('#ses-axis-last').text(n > 1 ? shortMonth(m1) : '');
+    }
+
+    function render() {
+        var list = months();
+        if (!list.some(function (m) { return m.key === state.month; })) {
+            state.month = list.length ? list[0].key : null;
+        }
+        renderStepper(list);
+        renderChips();
+        renderSummary();
+
+        // Group the visible sessions by month, keeping the month label
+        // (and totals of the matches) when searching
+        var groups = [], current = null;
+        rows.forEach(function (r) {
+            if (!inScope(r) || !matches(r, true)) return;
+            if (!current || current.key !== r.month) {
+                current = {key: r.month, label: r.month_label, items: [], size: 0, images: 0, days: 0};
+                groups.push(current);
+            }
+            current.items.push(r);
+            current.size += r.size;
+            current.images += r.images;
+            current.days += r.days;
+        });
+
+        var html = '';
+        groups.forEach(function (g) {
+            var days = Math.round(g.days * 2) / 2;
+            html += '<div class="prj-month"><span>' + esc(g.label) + '</span>' +
+                    '<span class="prj-month-total">' + plural(g.items.length, 'session') + ' · ' + prettySize(g.size) +
+                    ' · ' + images(g.images) + (days ? ' · ' + days + ' microscope day' + (days === 1 ? '' : 's') : '') +
+                    '</span></div>';
+            g.items.forEach(function (r) { html += sessionRow(r); });
+        });
+        if (!groups.length) {
+            html = '<div class="ses-empty">' + (state.query ? 'No sessions match the search.' : 'No sessions.') + '</div>';
+        }
+        $('#ses-groups').html(html);
+    }
+
+    function step(delta) {
+        var list = months();
+        var i = list.findIndex(function (m) { return m.key === state.month; });
+        var j = i + delta;
+        if (j >= 0 && j < list.length) {
+            state.month = list[j].key;
+            // Stepping goes back to the month view
+            if (state.scope === 'all' && !state.query) state.scope = 'month';
+            render();
+        }
+    }
+
+    $('#ses-bars').on('click', 'button', function () {
+        // Same as selecting the month with the stepper
+        state.month = $(this).attr('data-month');
+        state.scope = 'month';
+        state.autoAll = false;
+        render();
+    });
+    $('#ses-prev').on('click', function () { step(1); });
+    $('#ses-next').on('click', function () { step(-1); });
+    $('#ses-chips').on('click', '.lbe-chip', function () {
+        var scope = $(this).attr('data-scope'), resource = $(this).attr('data-resource');
+        if (scope) {
+            state.scope = scope;
+            state.autoAll = false;
+        } else {
+            // Microscope chips toggle: click the active one to show all
+            state.resource = state.resource === resource ? '' : resource;
+        }
+        render();
+    });
+    $('#ses-search').on('input', function () {
+        var query = this.value.trim().toLowerCase();
+        if (query && !state.query && state.scope === 'month') {
+            state.scope = 'all';
+            state.autoAll = true;
+        } else if (!query && state.autoAll) {
+            state.scope = 'month';
+            state.autoAll = false;
+        }
+        state.query = query;
+        render();
+    });
+
+    render();
 })();
 </script>

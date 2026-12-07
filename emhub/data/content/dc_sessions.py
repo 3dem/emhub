@@ -43,6 +43,7 @@ from emtools.metadata import Bins, TsBins, EPU, StarFile
 from emtools.image import Thumbnail
 
 from .dc_tomo_otf import is_tomo_otf_session
+from .project_activity import split_days
 
 
 def register_content(dc):
@@ -228,8 +229,9 @@ def register_content(dc):
         last 'days' days if that parameter is given.
 
         Sessions are returned as a list of plain dicts ('rows'), that the
-        template passes as JSON to DataTables, which only renders the rows
-        of the visible page (HTML for each row was too slow with all sessions).
+        template groups by month and renders with JS (HTML for each row
+        was too slow with all sessions). Dates, data and microscope days
+        are computed as in the Projects list (and its sessions dialog).
         """
         user = dc.app.user
         show_extra = 'extra' in kwargs and user.is_admin
@@ -262,48 +264,58 @@ def register_content(dc):
         # Project of each session (same as s.project), resolved from ids
         projects = {p.id: p for p in dm.get_projects()}
         session_projects = dm.get_session_project_ids(sessions)
+        resources = {r.id: r for r in dm.get_resources()}
 
-        # Same filters and helpers used before in the template
-        filters = dc.app.jinja_env.filters
-        pretty_date = filters['pretty_date']
-        pretty_size = filters['pretty_size']
-        pairname = filters['pairname']
-        basename = filters['basename']
+        # Microscope days as in the Projects list: units of 24h of the
+        # booking (only resources with the days tag), split between all
+        # its sessions in half-day units, so the shares add up
+        display_table = dm.get_config('projects').get('display_table', {})
+        days_tag = display_table.get('resource_days_tag', 'instrument')
+        day_shares = {}
+        for b in {s.booking.id: s.booking for s in sessions}.values():
+            r = resources.get(b.resource_id)
+            b_days = (b.units(hours=24)
+                      if r is not None and days_tag in r.tags else 0)
+            day_shares.update(split_days(b_days, {bs.id: 1 for bs in b.session}))
+
+        pairname = dc.app.jinja_env.filters['pairname']
 
         rows = []
         for s in sessions:
             b = s.booking
             p = projects.get(session_projects[s.id])
+            r = resources.get(s.resource_id)
             extra = s.extra or {}
-            b_days = b.days
-            size = s.total_size
-            per_day = s.size / b_days if b_days > 0 else 0
+            exp = b.experiment or {}
+            date = s.start or b.start
+            local = dm.dt_as_local(date) if date else None
+            share = day_shares.get(s.id, 0)
             row = {
                 'id': s.id,
                 'shortname': s.shortname,
-                'tomo': extra.get('session_type', '') == 'Tomography',
-                'start': s.start.isoformat() if s.start else '',
-                'start_str': pretty_date(s.start),
-                'resource': s.resource.name if s.resource else '',
-                'color': s.resource.color if s.resource else '',
-                'status': s.status,
-                'otf': f"{s.otf_status}: {basename(s.data_path)}",
-                'images': s.images,
-                'size': size,
-                'size_str': pretty_size(size),
-                'days': b_days,
-                'per_day': per_day,
-                'per_day_str': f"{pretty_size(per_day)} per/day" if b_days > 0 else '',
-                'booking_id': b.id,
+                'tomo': 'Tomography' in (extra.get('session_type', ''),
+                                         exp.get('session_type', '')),
+                'bsl2': bool(exp.get('bsl2', False)),
+                'date': local.isoformat() if local else '',
+                'month': local.strftime('%Y-%m') if local else '',
+                'month_label': local.strftime('%B %Y') if local else 'No date',
+                'day': local.strftime('%b %d') if local else '',
+                'time': local.strftime('%H:%M') if local else '',
+                'resource': r.name if r else '',
                 'project_id': p.id if p else None,
                 'project_active': p.status == 'active' if p else False,
                 'owner': pairname(b.owner),
-                'staff': s.operator.name if s.operator else '',
-                'acq': str(s.acquisition),
+                'booking_id': b.id,
+                'days': int(share) if share == int(share) else share,
+                'otf': s.otf_status,
+                'images': s.images or 0,
+                'size': s.size or 0,
             }
             if show_extra:
                 row['extra'] = str(s.extra)
             rows.append(row)
+
+        rows.sort(key=lambda row: (row['date'], row['id']), reverse=True)
 
         # URL templates, the JS replaces __ID__ with the item id
         url_for_content = dc.app.jinja_env.globals['url_for_content']
@@ -317,7 +329,8 @@ def register_content(dc):
             'rows': rows,
             'urls': urls,
             'days': days,
-            'show_extra': show_extra
+            'show_extra': show_extra,
+            'is_admin': user.is_admin
         }
 
     @dc.content
