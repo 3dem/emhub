@@ -43,6 +43,10 @@ from werkzeug.security import generate_password_hash
 from werkzeug.security import check_password_hash as werkzeug_check_password_hash
 
 
+# User 'extra' keys never sent outside (see User.json)
+SECRET_EXTRA_KEYS = {'reset_token'}
+
+
 def check_password_hash(pwhash, password):
     """ Check the password, also accepting 'sha256$salt$hash' entries created
     with Werkzeug < 3.0 (that method was removed in Werkzeug 3.0). """
@@ -297,9 +301,13 @@ def create_data_models(dm):
             return '<User {}>'.format(self.username)
 
         def json(self):
-            # Never send the password hash outside
+            # Never send the password hash or a pending password reset
+            # token outside (anyone holding the token can set the password)
             d = dm.json_from_object(self)
             d.pop('password_hash', None)
+            if isinstance(d.get('extra'), dict):
+                d['extra'] = {k: v for k, v in d['extra'].items()
+                              if k not in SECRET_EXTRA_KEYS}
             return d
 
         @property

@@ -85,3 +85,29 @@ class TestUpdateUserPermissions(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestUserJson(unittest.TestCase):
+    """ User.json() (used by /api/get_users) never includes secrets. """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dm = DataManager(self._tmp.name, cleanDb=True)
+
+    def tearDown(self):
+        self.dm.close()
+        self._tmp.cleanup()
+
+    def test_no_password_hash_or_reset_token(self):
+        u = self.dm.create_user(username='u', email='u@example.org',
+                                name='u', password='u', roles=['user'],
+                                pi_id=None)
+        u.reset_token = 'secret-token'
+        u.extra = dict(u.extra, independent_resources=[4])
+        self.dm.commit()
+        for d in [u.json()] + self.dm.get_users(asJson=True):
+            self.assertNotIn('password_hash', d)
+            self.assertNotIn('reset_token', d['extra'])
+        self.assertEqual(u.json()['extra']['independent_resources'], [4])
+        # The token is still stored, so the reset link keeps working
+        self.assertEqual(u.reset_token, 'secret-token')

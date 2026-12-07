@@ -415,6 +415,10 @@ class TestMcpClientUtils(unittest.TestCase):
     def test_clean(self):
         self.assertEqual(clean([{'id': 1, 'password_hash': 'x'}]),
                          [{'id': 1}])
+        # Nested secrets too, e.g. a user's pending password reset token
+        self.assertEqual(
+            clean({'id': 1, 'extra': {'reset_token': 't', 'a': [1]}}),
+            {'id': 1, 'extra': {'a': [1]}})
 
     def test_short_error(self):
         self.assertEqual(
