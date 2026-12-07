@@ -1,109 +1,206 @@
+{# Projects table of the Projects list page, also loaded on demand
+   (content 'projects_list_table') when the PI or scope selection changes.
+   Each project with sessions has a hidden <template> with its sessions
+   grouped by month, shown in the sessions dialog. #}
 {% import "entry_macros.html" as macros %}
+{% set is_manager = current_user.is_manager %}
 
-    <table id="projects-table" class="table">
+{% set show_sessions = 'sessions' in extra_columns %}
+{% set show_images = 'images' in extra_columns %}
+{% set show_data = 'data' in extra_columns %}
+{% set show_days = 'days' in extra_columns %}
+{% set visible = [] %}
+{% for p in projects %}{% if is_manager or p.status != 'disabled' %}{% set _ = visible.append(p) %}{% endif %}{% endfor %}
+{% set n_with = visible|selectattr('sessions')|list|length %}
+
+{% macro images_label(n) -%}{{ '{:,}'.format(n) }} img{%- endmacro %}
+
+<div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px">
+    {% for key, label, n in [('all', 'All', visible|length), ('with', 'With sessions', n_with), ('without', 'No sessions', visible|length - n_with)] %}
+        <button type="button" class="lbe-chip{{ ' active' if key == 'all' }}" data-filter="{{ key }}">{{ label }} · {{ n }}</button>
+    {% endfor %}
+    <label class="lbe-search ml-auto mb-0"><i class="fas fa-search mr-1"></i>
+        <input type="search" id="prj-search" placeholder="Search projects" aria-label="Search projects"></label>
+</div>
+
+<div class="lb-panel lbe-table prj-table">
+    <table id="projects-table" class="table" style="width: 100%">
         <thead>
-            <tr>
-                <th>id</th>
-                <th>last updated</th>
-                <th>user/pi</th>
-                <th>title</th>
-                {% if show_samples %} <th>samples</th> {% endif %}
-                <th>{{ resource_days_tag }} days</th>
-                {% set show_sessions = 'sessions' in extra_columns %}
-                {% set show_images = 'images' in extra_columns %}
-                {% set show_data = 'data' in extra_columns %}
-
-                {% if show_sessions %} <th>sessions</th> {% endif %}
-                {% if show_images %} <th>images</th> {% endif %}
-                {% if show_data %} <th>data</th> {% endif %}
-
-                {% if show_extra %}
-                    <th>extra</th>
-                {% endif %}
-            </tr>
+        <tr>
+            <th style="min-width: 220px">Project</th>
+            <th style="width: 120px">Updated</th>
+            {% if stats %}
+                <th style="width: 110px" title="Last entry, or last booking/session in the past">Activity</th>
+                <th style="width: 130px" title="From the first to the last activity">Age</th>
+            {% endif %}
+            {% if show_samples %}<th style="width: 120px">Samples</th>{% endif %}
+            {% if show_days %}<th style="width: 50px" title="{{ resource_days_tag }} days">Days</th>{% endif %}
+            {% if show_sessions %}<th style="width: 110px">Sessions</th>{% endif %}
+            {% if show_data or show_images %}<th class="text-right" style="width: 90px">Data</th>{% endif %}
+            {% if show_extra %}<th>Extra</th>{% endif %}
+            {% if stats %}<th class="prj-age-sort">Age (days)</th>{% endif %}
+            <th style="width: 32px"><span class="sr-only">Actions</span></th>
+        </tr>
         </thead>
         <tbody>
-        {% for p in projects %}
-            {% set status = p['status'] %}
-            {% if is_manager or status != 'disabled' %}
-                {% set color = 'black' if status == 'active' else 'gray' %}
-                <tr style="color: {{ color }}">
-                    <td>
-                        {{ macros.project(p) }}
-                        {% if p.user_can_edit %}
-                             <a href="javascript:showProjectForm({{ p['id'] }})" class="btn btn-outline-light">
-                                 <i class="far fa-edit"></i></a>
-                        {% endif %}
-                        {% if  current_user.can_delete_project(p) %}
-                             <a href="javascript:deleteProject({{ p['id'] }})" class="btn btn-outline-light">
-                                 <i class="far fa-trash-alt"></i></a>
+        {% for p in visible %}
+            {% set st = p.stats if p.stats else {} %}
+            {% set n_sessions = p.sessions|length %}
+            {% set pi = p.user.get_pi() %}
+            {% set apps = pi.get_applications() if pi else [] %}
+            {% set app = ' / %s'|format(apps[0].code) if apps and show_application else '' %}
+            {% set url = url_for_content('project_details', project_id=p.id) %}
+            <tr class="{{ 'prj-inactive' if p.status != 'active' }}" data-sessions="{{ n_sessions }}">
+                <td>
+                    <a class="lbe-title" href="{{ url }}">{{ p.display_title or p.title }}</a>
+                    <div class="lb-muted" style="font-size: 12px">#{{ p.id }} · {{ p.user|pairname }}{{ app }}{% if p.status != 'active' %} · {{ p.status }}{% endif %}</div>
+                </td>
+                <td class="text-nowrap" data-order="{{ p.last_update_date.isoformat() if p.last_update_date else '' }}">
+                    {{ p.last_update_date|pretty_date if p.last_update_date else '–' }}
+                    {% if p.last_update_user %}<div class="lb-muted" style="font-size: 12px">by {{ p.last_update_user.name }}</div>{% endif %}
+                </td>
+                {% if stats %}
+                    {% set act = p.activity %}
+                    {% set last = act.last if act else p.last_update_date %}
+                    <td class="text-nowrap" data-order="{{ last.isoformat() if last else '' }}">
+                        {% if act %}
+                            <div class="prj-bars" role="img" aria-label="Activity {{ act.span }}">
+                                {% for b in act.bars %}
+                                    <span class="{{ 'prj-bar-s' if b.session else ('prj-bar' if b.count else 'prj-bar-0') }}"
+                                          style="height: {{ b.height }}px" title="{{ b.label }}"></span>
+                                {% endfor %}
+                            </div>
+                            <div class="lb-muted" style="font-size: 11px; margin-top: 3px">last {{ act.last|pretty_date }}</div>
+                        {% else %}
+                            <span class="prj-none">—</span>
                         {% endif %}
                     </td>
-                    <td>{{ p.last_update_date|pretty_datetime }} by {{ p.last_update_user.name }}</td>
-                    {% set pi = p.user.get_pi() %}
-                    {% set apps = pi.get_applications() if pi else [] %}
-                    {% set app = ' / %s'|format(apps[0].code) if apps and show_application else '' %}
-                    <td>{{ p.user|pairname }} {{ app }}</td>
-                    <td>{{ p.display_title }}</td>
-                    {% if show_samples %}
-                        {% set nsamples = p.samples|length %}
-                        <td data-order="{{ nsamples }}" style="max-width: 250px">
-                            {% if nsamples %}
-                                <span class="mr-1">{{ nsamples }}</span>
-                                {% for s in p.samples %}{{ macros.sample(s) }}{% endfor %}
-                            {% else %}
-                                <span class="badge badge-danger" title="No Sample Description in this project">0</span>
-                            {% endif %}
-                        </td>
-                    {% endif %}
-
-                        <td>
-                            {% if 'data' in extra_columns and p.stats %}
-                                {{ p.stats['days'] }}
-                            {% endif %}
-                        </td>
-
-
-                    {% if show_sessions %}
-                       <td style="max-width: 300px">
-                        {{ macros.session_list(p.sessions) }}
-                        </td>
-                    {% endif %}
-                    {% if show_images %}
-                        <td>
-                           {% if p.stats %} {{ p.stats['images'] }} {% endif %}
-                        </td>
-                    {% endif %}
-                    {% if show_data %}
-                        <td>
-                           {% if p.stats %}  {{ p.stats['size'] }} {% endif %}
-                        </td>
-                    {% endif %}
-
-                    {%  if show_extra %}
-                        <td> {{ p.extra }} </td>
-                    {% endif %}
-                </tr>
-            {% endif %}
+                    <td class="text-nowrap" style="font-size: 12px">
+                        {% if act %}
+                            <div>{{ act.length }}</div>
+                            <div class="lb-muted" style="font-size: 11px">{{ act.span }}</div>
+                        {% else %}
+                            <span class="prj-none">—</span>
+                        {% endif %}
+                    </td>
+                {% endif %}
+                {% if show_samples %}
+                    {% set nsamples = p.samples|length %}
+                    <td data-order="{{ nsamples }}" style="max-width: 220px">
+                        {% if nsamples %}
+                            {% for s in p.samples %}{{ macros.sample(s) }}{% endfor %}
+                        {% else %}
+                            <span class="prj-zero" title="No Sample Description in this project">0</span>
+                        {% endif %}
+                    </td>
+                {% endif %}
+                {% if show_days %}<td>{{ st.get('days', '') }}</td>{% endif %}
+                {% if show_sessions %}
+                    <td class="text-nowrap" data-order="{{ n_sessions }}">
+                        {% if n_sessions %}
+                            <a class="prj-count" href="javascript:showProjectSessions({{ p.id }})">{{ n_sessions }} session{{ 's' if n_sessions != 1 }}</a>
+                        {% else %}
+                            <span class="prj-none">—</span>
+                        {% endif %}
+                    </td>
+                {% endif %}
+                {% if show_data or show_images %}
+                    <td class="text-right text-nowrap" data-order="{{ st.get('size_bytes', 0) if show_data else st.get('images', 0) }}">
+                        {% if show_data %}<div>{{ st.get('size', '') }}</div>{% endif %}
+                        {% if show_images and st %}<div class="lb-muted" style="font-size: 11px">{{ images_label(st['images']) }}</div>{% endif %}
+                    </td>
+                {% endif %}
+                {% if show_extra %}<td>{{ p.extra }}</td>{% endif %}
+                {% if stats %}<td>{{ p.activity.days if p.activity else -1 }}</td>{% endif %}
+                <td class="text-right">
+                    <div class="dropdown lbe-actions">
+                        <a href="#" role="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" title="Actions"><i class="fas fa-ellipsis-v"></i></a>
+                        <div class="dropdown-menu dropdown-menu-right">
+                            <a class="dropdown-item" href="{{ url }}">Open</a>
+                            {% if n_sessions %}<a class="dropdown-item" href="javascript:showProjectSessions({{ p.id }})">Sessions</a>{% endif %}
+                            {% if p.user_can_edit %}<a class="dropdown-item" href="javascript:showProjectForm({{ p.id }})">Edit</a>{% endif %}
+                            {% if current_user.can_delete_project(p) %}<a class="dropdown-item" href="javascript:deleteProject({{ p.id }})">Delete</a>{% endif %}
+                        </div>
+                    </div>
+                </td>
+            </tr>
         {% endfor %}
-
         </tbody>
     </table>
+</div>
 
-
+{# Sessions of each project, grouped by month, for the sessions dialog #}
+{% for p in visible %}
+    {% if p.sessions and p.session_groups is defined %}
+        {% set st = p.stats if p.stats else {} %}
+        <template id="prj-sessions-{{ p.id }}">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title mb-0">{{ p.display_title or p.title }} · {{ p.sessions|length }} session{{ 's' if p.sessions|length != 1 }}</h5>
+                    <div class="lb-muted" style="font-size: 12px">Project {{ p.id }} · {{ p.user|pairname }}{% if st %} · {{ st['size'] }} · {{ images_label(st['images']) }}{% endif %}</div>
+                </div>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body prj-sessions">
+                {% for g in p.session_groups %}
+                    <div class="prj-month">
+                        <span>{{ g.month }}</span>
+                        <span class="prj-month-total">{{ g.count }} · {{ g.size|pretty_size }} · {{ images_label(g.images) }}</span>
+                    </div>
+                    {% for it in g['items'] %}
+                        <div class="prj-srow">
+                            <span class="prj-sdate">{{ it.date.strftime('%b %d') if it.date else '' }}</span>
+                            <span class="prj-spill">{{ macros.session(it.session) }}</span>
+                            <span class="lb-muted prj-sres">{{ it.resource }}</span>
+                            <span class="prj-sdata"><span>{{ it.size|pretty_size }}</span><span class="lb-muted">{{ images_label(it.images) }}</span></span>
+                        </div>
+                    {% endfor %}
+                {% endfor %}
+            </div>
+        </template>
+    {% endif %}
+{% endfor %}
 
 <script>
     (function(window, document, $, undefined) {
     "use strict";
 
-        $('#projects-table').DataTable({
-            sDom: 'lfrtip',
-            paging: true,
-            info: true,
-            order: [[ 1, "desc" ]], // sorted by 'last_updated' in reverse order
-            pageLength: 25
-            //ordering: false
+        // Filter chips: sessions / no sessions, with the active chip
+        if (!window.prjFilterAdded) {
+            window.prjFilterAdded = true;
+            $.fn.dataTable.ext.search.push(function (settings, data, index) {
+                if (settings.nTable.id !== 'projects-table') return true;
+                var f = $('.lbe-chip.active').data('filter') || 'all';
+                var n = parseInt($(settings.aoData[index].nTr).data('sessions')) || 0;
+                return f === 'all' || (f === 'with' && n > 0) || (f === 'without' && n === 0);
+            });
+        }
+
+        // Age column shows labels, sorted by a hidden column with days
+        function ageSortDefs() {
+            var ths = $('#projects-table thead th');
+            var hidden = ths.index(ths.filter('.prj-age-sort'));
+            if (hidden < 0) return [];
+            var age = ths.index(ths.filter(function () { return $(this).text().trim() === 'Age'; }));
+            return [{targets: hidden, visible: false, searchable: false},
+                    {targets: age, orderData: [hidden, age]}];
+        }
+
+        var table = $('#projects-table').DataTable({
+            // Most recent activity first (or last updated without activity)
+            order: [[{{ 2 if stats else 1 }}, "desc"]],
+            pageLength: 25,
+            autoWidth: false,
+            dom: 't<"lbe-foot d-flex justify-content-between align-items-center"ip>',
+            columnDefs: [{targets: -1, orderable: false}].concat(ageSortDefs())
         });
+
+        $('.lbe-chip').on('click', function () {
+            $('.lbe-chip').removeClass('active');
+            $(this).addClass('active');
+            table.draw();
+        });
+        $('#prj-search').on('input', function () { table.search(this.value).draw(); });
 
     })(window, document, window.jQuery);
 

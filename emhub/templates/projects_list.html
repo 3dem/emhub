@@ -1,61 +1,94 @@
 {% import "entry_macros.html" as macros %}
+{% import "logbooks_macros.html" as lbm %}
 
-<div class="container-fluid dashboard-content">
+<div class="container-fluid dashboard-content lb-page">
     <!-- Header -->
-    {% set title = "Projects List" %}
+    {% set title = "Projects" %}
     {% set navigation = [('Projects', '')] %}
     {% include 'include_header.html' %}
     {% set is_manager = current_user.is_manager %}
 
-    <!-- table row -->
     {{ macros.hidden_hour_id() }}
+    {{ lbm.style() }}
 
-    <div class="row">
-        <div class="col-12">
-            <div class="card">
-                <div class="card-body">
-                    {% if is_manager or user_can_create_projects %}
-                        <div class="row col-12 mb-5">
-                            <div class="col-6">
-                                <a href="javascript:showProjectForm(null)" class="btn btn-primary"><i class="fas fa-plus-circle"></i> Create Project</a>
-                            </div>
-                            <div class="col-6 align-items-end text-right">
-                                <span class="mr-3"><strong>Display</strong></span>
-                                {% if is_manager %}
+<style>
+.lbe-chip { border: 1px solid #ced4da; border-radius: 999px; padding: .25rem .8rem; font-size: 13px; background: #fff;
+    color: #3d405c; cursor: pointer; }
+.lbe-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+.lbe-search { border: 1px solid #d5d8e3; border-radius: 8px; background: #fff; padding: 4px 10px; color: #71748d; }
+.lbe-search input { border: 0; outline: 0; font-size: 13px; width: 190px; }
+.lbe-table { overflow-x: auto; }
+.lbe-table table.dataTable { margin: 0 !important; font-size: 13px; border-collapse: collapse !important; }
+.lbe-table th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    background: #fafbfd; border-top: 0 !important; border-bottom: 1px solid #e4e6ef !important; }
+.lbe-table td { vertical-align: middle; border-top: 1px solid #f0f1f6 !important; }
+.lbe-table tr:hover td { background: #f8f9fc; }
+.lbe-title { font-weight: 600; color: #3d405c; }
+.lbe-title:hover { color: #5969ff; }
+.lbe-actions > a { color: #71748d; padding: 2px 6px; border-radius: 6px; }
+.lbe-actions > a:hover { color: #3d405c; background: #f0f1f6; }
+.lbe-foot .dataTables_info { font-size: 12px; color: #71748d; padding: 10px 14px; }
+.lbe-foot .dataTables_paginate { padding: 6px 10px; }
+.prj-table tr.prj-inactive td, .prj-table tr.prj-inactive .lbe-title { color: #9a9db2; }
+.prj-none { color: #a3a6bb; }
+.prj-zero { display: inline-block; min-width: 20px; text-align: center; font-size: 11px; font-weight: 600;
+    border-radius: 999px; padding: 1px 7px; background: #fde8eb; color: #c0283d; }
+.prj-count { display: inline-block; font-size: 12px; font-weight: 500; color: #3f4fe0; border: 1px solid #c9cdfb;
+    background: #f1f2ff; border-radius: 999px; padding: 2px 10px; }
+.prj-count:hover { background: #e4e7ff; color: #2d3cc4; text-decoration: none; }
+.prj-bars { display: flex; align-items: flex-end; gap: 2px; height: 18px; }
+.prj-bars > span { display: block; width: 6px; border-radius: 1px; }
+.prj-bar-s { background: #5969ff; }
+.prj-bar { background: #b9bfe8; }
+.prj-bar-0 { background: #e1e2ee; }
+#project-sessions-modal .modal-header { align-items: flex-start; }
+.prj-sessions { max-height: 65vh; overflow-y: auto; padding-top: 4px; }
+.prj-month { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: #71748d;
+    text-transform: uppercase; letter-spacing: .05em; margin: 14px 0 6px; }
+.prj-month-total { font-weight: 500; text-transform: none; letter-spacing: 0; }
+.prj-srow { display: flex; align-items: center; gap: 10px; padding: 4px 0 4px 12px; border-left: 2px solid #d9dcf9; }
+.prj-sdate { font-size: 12px; color: #71748d; width: 48px; flex: none; }
+.prj-spill { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prj-spill .badge { margin-top: 0 !important; }
+.prj-spill label { margin: 0; }
+.prj-sres { font-size: 11px; margin-left: auto; flex: none; }
+.prj-sdata { display: flex; flex-direction: column; align-items: flex-end; width: 76px; flex: none; font-size: 12px; line-height: 1.25; }
+.prj-sdata .lb-muted { font-size: 11px; }
+</style>
 
-                                    <select id="project-pid-select" class="selectpicker" onchange="onPidChanged()">
-                                        {% set selected = 'selected' if pid == 0 else '' %}
-                                        <option value="0" {{ selected }}>All</option>
-                                        {% for k, pi in pi_select.items() %}
-                                            {% set selected = 'selected' if pid == k else '' %}
-                                            <option value="{{ k }}" {{ selected }}>{{ pi['name'] }} ({{ pi['count'] }} projects)</option>
-                                        {% endfor %}
-                                    </select>
-                                {% else %}
-                                    <select id="project-scope-select" class="selectpicker" onchange="onScopeChanged()">
-                                        {% for ps in possible_scopes %}
-                                            {% set selected = 'selected' if scope == ps['key'] else '' %}
-                                            <option value="{{ ps['key'] }}" {{ selected }}>{{ ps['label'] }}</option>
-                                        {% endfor %}
-                                    </select>
-                                {% endif %}
-                            </div>
-                        </div>
-                    {% endif %}
-
-
-                    <div class="table-responsive" id="table-content">
-
-                        {% include 'projects_list_table.html' %}
-
-                    </div>
-
-
-                </div>
-            </div>
+    {# Header card: scope (PI or lab) selection and create button #}
+    <div class="lb-panel d-flex flex-wrap align-items-center mb-3" style="gap: 16px; padding: 14px 18px">
+        <span class="lb-icon"><i class="far fa-folder-open"></i></span>
+        <div style="flex: 1 1 220px; min-width: 0">
+            <div style="font-size: 18px; font-weight: 700">Active projects</div>
+            <div class="lb-muted" style="font-size: 13px">Most recent activity first · click the number of sessions to list them</div>
         </div>
+        {% if is_manager %}
+            <label class="mb-0 d-flex align-items-center lb-muted" style="gap: 8px; font-size: 13px">PI
+                <select id="project-pid-select" class="selectpicker" data-width="260px" data-live-search="true" onchange="onPidChanged()">
+                    <option value="0" {{ 'selected' if pid == 0 }}>All</option>
+                    {% for k, pi in pi_select.items() %}
+                        <option value="{{ k }}" {{ 'selected' if pid == k }}>{{ pi['name'] }} ({{ pi['count'] }} projects)</option>
+                    {% endfor %}
+                </select>
+            </label>
+        {% elif possible_scopes %}
+            <label class="mb-0 d-flex align-items-center lb-muted" style="gap: 8px; font-size: 13px">Display
+                <select id="project-scope-select" class="selectpicker" data-width="180px" onchange="onScopeChanged()">
+                    {% for ps in possible_scopes %}
+                        <option value="{{ ps['key'] }}" {{ 'selected' if scope == ps['key'] }}>{{ ps['label'] }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+        {% endif %}
+        {% if is_manager or user_can_create_projects %}
+            <a href="javascript:showProjectForm(null)" class="btn btn-primary btn-sm"><i class="fas fa-plus mr-1"></i>Create project</a>
+        {% endif %}
     </div>
-    <!-- end table row -->
+
+    <div id="table-content">
+        {% include 'projects_list_table.html' %}
+    </div>
 
 </div>
 
@@ -63,6 +96,13 @@
 <!-- Project Modal -->
 <!-- ============================================================== -->
 <div class="modal fade" id="project-modal" tabindex="-1" role="dialog" aria-hidden="true" data-backdrop="static" data-keyboard="false">
+</div>
+
+<!-- Sessions of a project, grouped by month -->
+<div class="modal fade" id="project-sessions-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document" style="max-width: 560px">
+        <div class="modal-content"></div>
+    </div>
 </div>
 
 
@@ -82,6 +122,16 @@
     function onScopeChanged(){
         var scope = $('#project-scope-select').selectpicker('val');
         load_html_from_ajax('table-content', get_ajax_content('projects_list_table', {scope: scope}));
+    }
+
+    /* Show the sessions of a project (rendered with the table) */
+    function showProjectSessions(projectId) {
+        var tpl = document.getElementById('prj-sessions-' + projectId);
+        if (!tpl) return;
+        var content = $('#project-sessions-modal .modal-content').empty().append(tpl.content.cloneNode(true));
+        // Sessions open in a new window, keeping the projects list
+        content.find('.prj-sessions a[href]').attr({target: '_blank', rel: 'noopener'});
+        $('#project-sessions-modal').modal('show');
     }
 
 </script>

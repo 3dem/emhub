@@ -47,6 +47,9 @@ from emtools.utils import Pretty, Timer
 from emtools.image import Thumbnail
 from emtools.metadata import Bins, TsBins, EPU
 
+from .project_activity import (project_activity, group_sessions_by_month,
+                               split_days)
+
 # Colors for non-regular booking types (shown in calendar and dashboard)
 BOOKING_TYPES_COLORS = {
     'downtime': 'rgba(181,4,0,1.0)',
@@ -697,38 +700,94 @@ class DataContent:
             # per item (that was thousands of queries for all projects)
             resources = {r.id: r for r in dm.get_resources()}
             bookings_by_project = defaultdict(list)
+            bookings_by_id = {}
             for b in dm.get_bookings():
+                bookings_by_id[b.id] = b
                 if b.project_id in projects:
                     bookings_by_project[b.project_id].append(b)
 
             sessions = dm.get_sessions()
             session_projects = dm.get_session_project_ids(sessions)
-            sessions_by_booking = defaultdict(list)
             for s in sessions:
-                if s.booking_id:
-                    sessions_by_booking[s.booking_id].append(s)
                 if (s_pid := session_projects[s.id]) in projects:
                     projects[s_pid].sessions.append(s)
 
+            # Dates of the project entries for the activity span (one query)
+            entry_dates = defaultdict(list)
+            for e in dm.get_entries(condition="project_id IS NOT NULL"):
+                if e.project_id in projects:
+                    entry_dates[e.project_id].append(e.date)
+
+            def _microscope_days(b):
+                r = resources.get(b.resource_id)
+                # Only count days for microscopes
+                if r is None or resource_days_tag not in r.tags:
+                    return 0
+                return b.units(hours=24)
+
+            # Microscope days of each project: a booking counts for the
+            # projects of its sessions (each session belongs to a single
+            # project), split by number of sessions in half-day units, or
+            # for the booking's project when it has no sessions
+            booking_session_projects = defaultdict(lambda: defaultdict(int))
+            for s in sessions:
+                if s.booking_id and (s_pid := session_projects[s.id]):
+                    booking_session_projects[s.booking_id][s_pid] += 1
+            project_days = defaultdict(float)
+            for b in bookings_by_id.values():
+                owners = (booking_session_projects.get(b.id)
+                          or ({b.project_id: 1} if b.project_id else {}))
+                if not owners or not (b_days := _microscope_days(b)):
+                    continue
+                for pid, d in split_days(b_days, owners).items():
+                    if pid in projects:
+                        project_days[pid] += d
+
+            now = dm.now()
+
+            def _session_date(s):
+                if s.start:
+                    return s.start
+                b = bookings_by_id.get(s.booking_id)
+                return b.start if b else None
+
             # Update Sessions stats
             for p in projects.values():
-                days = sessions = images = size = 0
-                for b in bookings_by_project[p.id]:
-                    # Only count days for microscopes
-                    r = resources.get(b.resource_id)
-                    if r is None or resource_days_tag not in r.tags:
-                        continue
-                    days += b.units(hours=24)
-                    for s in sessions_by_booking[b.id]:
-                        sessions += 1
-                        images += s.images
-                        size += s.size
+                days = project_days[p.id]
+                days = int(days) if days == int(days) else days
 
+                # Images and size from all sessions of the project, the
+                # same ones listed in the sessions dialog
+                session_items = []
+                for s in p.sessions:
+                    r = resources.get(s.resource_id)
+                    session_items.append({
+                        'session': s,
+                        'date': _session_date(s),
+                        'resource': r.name if r else '',
+                        'images': s.images or 0,
+                        'size': s.size or 0
+                    })
+                images = sum(si['images'] for si in session_items)
+                size = sum(si['size'] for si in session_items)
+
+                # Activity: project entries plus bookings and sessions
+                # that already started (upcoming bookings are not counted)
+                events = [(d, False) for d in entry_dates[p.id]]
+                events.extend((b.start, False)
+                              for b in bookings_by_project[p.id]
+                              if b.start and b.start <= now)
+                events.extend((si['date'], True) for si in session_items
+                              if si['date'] and si['date'] <= now)
+
+                p.session_groups = group_sessions_by_month(session_items)
+                p.activity = project_activity(events)
                 p.stats = {
                     'days': days,
-                    'sessions': sessions,
+                    'sessions': len(session_items),
                     'images': images,
-                    'size': Pretty.size(size)
+                    'size': Pretty.size(size),
+                    'size_bytes': size
                 }
                 p.user_can_edit = user.can_edit_project(p)
                 p.display_title = 'Hidden title' if (p.is_confidential and not p.user_can_edit) else p.title
@@ -744,7 +803,8 @@ class DataContent:
                 'scope': scope,
                 'resource_days_tag': resource_days_tag,
                 'extra_columns': extra_columns,
-                'show_samples': show_samples
+                'show_samples': show_samples,
+                'stats': stats
                 }
 
     @staticmethod
