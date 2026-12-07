@@ -75,6 +75,12 @@
                                                 <a href="{{ url_for_content('session_live', session_id=session.id) }}">{{ session.data_path|basename }}</a>
                                             </div>
                                         </div>
+                                        <!-- Report a problem with the instrument (see issue_report_button.html) -->
+                                        <div class="row">
+                                            <div class="col-12 col-sm-8 col-lg-6 offset-sm-4">
+                                                {% with report_session = session %}{% include 'issue_report_button.html' %}{% endwith %}
+                                            </div>
+                                        </div>
                                     </form>
                                 </div>
 

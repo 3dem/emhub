@@ -114,6 +114,11 @@ function onLogbookOkButtonClick() {
     project.status = "special:logbook";
     project.extra = {entries_menu: entries}
 
+    if (entries.length < 1) {
+        showError("Please select at least one type of entry.")
+        return
+    }
+
     /* When it is not an Instrument Logbook, let's validate that it has
     a title and also entries are selected
      */
@@ -124,10 +129,6 @@ function onLogbookOkButtonClick() {
             return
         }
 
-        if (entries.length < 1 && !has_resource) {
-            showError("Please select at least one type of entry.")
-            return
-        }
     }
     else {
         project.title = $( "#project-select-resource option:selected" ).text(); // $('#project-select-resource').selectpicker('text');

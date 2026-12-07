@@ -199,6 +199,9 @@ def create_app(test_config=None):
             kwargs['view_usage_report'] = dm.check_user_access('usage_report')
             kwargs['view_pucks'] = dm.check_user_access('pucks')
             kwargs['view_inventories'] = dm.check_user_access('inventories')
+            # Instrument Help, only when 'config:issues' exists
+            kwargs['view_issue_report'] = (dm.check_user_access('issue_report') and
+                                           dm.get_form_by(name='config:issues') is not None)
         else:
             if not no_login_content(content_id, params):
                 kwargs = {'content_id': 'user_login',
@@ -496,6 +499,8 @@ def create_app(test_config=None):
 
     app.jinja_env.filters['booking_active_today'] = app.dc.booking_active_today
     app.jinja_env.filters['booking_to_event'] = app.dc.booking_to_event
+    # Report an instrument problem from a booking (dashboard, session pages)
+    app.jinja_env.filters['can_report_issue'] = app.dc.can_report_issue
 
     app.is_devel = (os.environ.get('FLASK_ENV', None) == 'development')
     app.version = __version__
@@ -561,7 +566,10 @@ def create_app(test_config=None):
 
     @app.template_filter('markdown')
     def markdown_filter(text):
-        return Markup(markdown.markdown(text, extensions=['tables', 'fenced_code']))
+        # 'toc': a [TOC] marker in a page renders its table of contents
+        return Markup(markdown.markdown(
+            text, extensions=['tables', 'fenced_code', 'toc'],
+            extension_configs={'toc': {'toc_depth': '2-3'}}))
 
     app.jinja_env.filters['pretty_datetime'] = app.dm.local_datetime
 

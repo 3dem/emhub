@@ -421,6 +421,34 @@ def delete_resource():
     return handle_resource(app.dm.delete_resource)
 
 
+@api_bp.route('/update_resource_categories', methods=['POST'])
+@flask_login.login_required
+@manager_required
+def update_resource_categories():
+    """ Store the ordered categories of the resources ('categories': list of
+    {id, label, icon, resources}) in config:resources. """
+    from emhub.data.resource_categories import save_categories
+
+    def _update(**attrs):
+        return save_categories(app.dm, attrs['categories'])
+
+    return _handle_item(_update, 'categories')
+
+
+@api_bp.route('/update_resource_dashboards', methods=['POST'])
+@flask_login.login_required
+@manager_required
+def update_resource_dashboards():
+    """ Store the ordered dashboards ('dashboards': list of {id, name, roles,
+    instruments, status}, resource ids in display order) in config:resources. """
+    from emhub.data.resource_dashboards import save_dashboards
+
+    def _update(**attrs):
+        return save_dashboards(app.dm, attrs['dashboards'])
+
+    return _handle_item(_update, 'dashboards')
+
+
 # ---------------------------- BOOKINGS ---------------------------------------
 @api_bp.route('/create_booking', methods=['POST'])
 @flask_login.login_required
@@ -2843,9 +2871,13 @@ def create_entry():
         load_validate_func(attrs)
         fix_dates(attrs, 'date')
         entry = app.dm.create_entry(**attrs)
-        save_entry_files(entry, entry.extra['data'])
-        entry = app.dm.update_entry(id=entry.id, extra=entry.extra,
+        # A copy of the data: changing the saved dict in place would not be
+        # seen as a change, and the names of the files would not be saved
+        data = copy.deepcopy(entry.extra['data'])
+        save_entry_files(entry, data)
+        entry = app.dm.update_entry(id=entry.id, extra={'data': data},
                                     validate=False)
+        notify_entry(entry)
         return entry.json()
 
     return _handle_item(handle, 'entry')
@@ -2856,17 +2888,23 @@ def create_entry():
 def update_entry():
     def handle(**attrs):
         entry = _get_editable_entry(attrs)
-        # The entry type can not be changed, it also selects the validation
-        attrs['type'] = entry.type
+        # The entry type selects the validation: only admins can change it
+        # (e.g. to merge entry types in release scripts)
+        new_type = attrs.get('type') or entry.type
+        if new_type != entry.type and not app.user.is_admin:
+            raise Exception("Only admins can change the type of an entry.")
+        attrs['type'] = new_type
         validate = attrs.pop('validate', True)
         if validate:
             load_validate_func(attrs)
         fix_dates(attrs, 'date', 'creation_date', 'last_update_date')
+        old_data = copy.deepcopy((entry.extra or {}).get('data') or {})
         old_files = set(app.dm.get_entry_files(entry))
         save_entry_files(entry, attrs['extra']['data'])
         entry = app.dm.update_entry(**attrs)
         new_files = set(app.dm.get_entry_files(entry))
         clean_files(old_files - new_files)
+        notify_entry(entry, old_data)
         return entry.json()
 
     return _handle_item(handle, 'entry')
@@ -2976,6 +3014,19 @@ def fix_dates(attrs, *date_keys):
                 attrs[date_key] = datetime_from_isoformat(attrs[date_key])
             except:
                 attrs[date_key] = None
+
+
+def notify_entry(entry, old_data=None):
+    """ Call the 'notify_func' of the entry form config (if any) after an
+    entry is created (old_data is None) or updated. It is used to send
+    notifications, so its errors are logged and not returned. """
+    config = app.dm.get_form_definition(entry.type).get('config', {})
+    if func_name := config.get('notify_func', None):
+        try:
+            app.dc.get_content_func(func_name)(entry, old_data)
+        except Exception as e:
+            app.logger.error(f"Error in {func_name} for entry {entry.id}: {e}\n"
+                             f"{traceback.format_exc()}")
 
 
 def load_validate_func(attrs):

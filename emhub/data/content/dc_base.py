@@ -47,6 +47,9 @@ from emtools.utils import Pretty, Timer
 from emtools.image import Thumbnail
 from emtools.metadata import Bins, TsBins, EPU
 
+from .project_activity import (project_activity, group_sessions_by_month,
+                               split_days)
+
 # Colors for non-regular booking types (shown in calendar and dashboard)
 BOOKING_TYPES_COLORS = {
     'downtime': 'rgba(181,4,0,1.0)',
@@ -381,7 +384,10 @@ class DataContent:
         def _local(dt):
             return dm.dt_as_local(dt).date()
 
-        return _local(b.start) <= now <= _local(b.end) or dm.now() - dm.dt_as_local(b.end) < grace
+        # Started (today or before) and not ended, or ended within the grace
+        # time; future bookings are not active
+        started = _local(b.start) <= now
+        return started and (now <= _local(b.end) or dm.now() - dm.dt_as_local(b.end) < grace)
 
     def user_profile_image(self, user):
         if getattr(user, 'profile_image', None):
@@ -694,38 +700,94 @@ class DataContent:
             # per item (that was thousands of queries for all projects)
             resources = {r.id: r for r in dm.get_resources()}
             bookings_by_project = defaultdict(list)
+            bookings_by_id = {}
             for b in dm.get_bookings():
+                bookings_by_id[b.id] = b
                 if b.project_id in projects:
                     bookings_by_project[b.project_id].append(b)
 
             sessions = dm.get_sessions()
             session_projects = dm.get_session_project_ids(sessions)
-            sessions_by_booking = defaultdict(list)
             for s in sessions:
-                if s.booking_id:
-                    sessions_by_booking[s.booking_id].append(s)
                 if (s_pid := session_projects[s.id]) in projects:
                     projects[s_pid].sessions.append(s)
 
+            # Dates of the project entries for the activity span (one query)
+            entry_dates = defaultdict(list)
+            for e in dm.get_entries(condition="project_id IS NOT NULL"):
+                if e.project_id in projects:
+                    entry_dates[e.project_id].append(e.date)
+
+            def _microscope_days(b):
+                r = resources.get(b.resource_id)
+                # Only count days for microscopes
+                if r is None or resource_days_tag not in r.tags:
+                    return 0
+                return b.units(hours=24)
+
+            # Microscope days of each project: a booking counts for the
+            # projects of its sessions (each session belongs to a single
+            # project), split by number of sessions in half-day units, or
+            # for the booking's project when it has no sessions
+            booking_session_projects = defaultdict(lambda: defaultdict(int))
+            for s in sessions:
+                if s.booking_id and (s_pid := session_projects[s.id]):
+                    booking_session_projects[s.booking_id][s_pid] += 1
+            project_days = defaultdict(float)
+            for b in bookings_by_id.values():
+                owners = (booking_session_projects.get(b.id)
+                          or ({b.project_id: 1} if b.project_id else {}))
+                if not owners or not (b_days := _microscope_days(b)):
+                    continue
+                for pid, d in split_days(b_days, owners).items():
+                    if pid in projects:
+                        project_days[pid] += d
+
+            now = dm.now()
+
+            def _session_date(s):
+                if s.start:
+                    return s.start
+                b = bookings_by_id.get(s.booking_id)
+                return b.start if b else None
+
             # Update Sessions stats
             for p in projects.values():
-                days = sessions = images = size = 0
-                for b in bookings_by_project[p.id]:
-                    # Only count days for microscopes
-                    r = resources.get(b.resource_id)
-                    if r is None or resource_days_tag not in r.tags:
-                        continue
-                    days += b.units(hours=24)
-                    for s in sessions_by_booking[b.id]:
-                        sessions += 1
-                        images += s.images
-                        size += s.size
+                days = project_days[p.id]
+                days = int(days) if days == int(days) else days
 
+                # Images and size from all sessions of the project, the
+                # same ones listed in the sessions dialog
+                session_items = []
+                for s in p.sessions:
+                    r = resources.get(s.resource_id)
+                    session_items.append({
+                        'session': s,
+                        'date': _session_date(s),
+                        'resource': r.name if r else '',
+                        'images': s.images or 0,
+                        'size': s.size or 0
+                    })
+                images = sum(si['images'] for si in session_items)
+                size = sum(si['size'] for si in session_items)
+
+                # Activity: project entries plus bookings and sessions
+                # that already started (upcoming bookings are not counted)
+                events = [(d, False) for d in entry_dates[p.id]]
+                events.extend((b.start, False)
+                              for b in bookings_by_project[p.id]
+                              if b.start and b.start <= now)
+                events.extend((si['date'], True) for si in session_items
+                              if si['date'] and si['date'] <= now)
+
+                p.session_groups = group_sessions_by_month(session_items)
+                p.activity = project_activity(events)
                 p.stats = {
                     'days': days,
-                    'sessions': sessions,
+                    'sessions': len(session_items),
                     'images': images,
-                    'size': Pretty.size(size)
+                    'size': Pretty.size(size),
+                    'size_bytes': size
                 }
                 p.user_can_edit = user.can_edit_project(p)
                 p.display_title = 'Hidden title' if (p.is_confidential and not p.user_can_edit) else p.title
@@ -741,7 +803,8 @@ class DataContent:
                 'scope': scope,
                 'resource_days_tag': resource_days_tag,
                 'extra_columns': extra_columns,
-                'show_samples': show_samples
+                'show_samples': show_samples,
+                'stats': stats
                 }
 
     @staticmethod
@@ -1635,9 +1698,25 @@ def register_content(dc):
 
     @dc.content
     def dashboard(**kwargs):
+        from emhub.data.resource_dashboards import (resolve_dashboard, dashboard_resources,
+                                                    dashboard_tabs, week_info, resource_ids,
+                                                    status_today)
         dm = app.dm  # shortcut
         user = app.user  # shortcut
         dataDict = dc.get_resources(image=True)
+        # Instruments of the selected dashboard (config:resources 'dashboards'),
+        # in its order; all resources when no dashboards are configured
+        all_resources = dataDict['resources']
+        dashboard, dashboards = resolve_dashboard(dm, user, kwargs.get('dashboard_id'),
+                                                  dm.get_resources())
+        if dashboard:
+            dataDict['resources'] = dashboard_resources(dashboard, all_resources)
+            status_resources = dashboard_resources(dashboard, all_resources, key='status')
+        elif status := (dm.get_config('resources') or {}).get('status'):
+            status_resources = dashboard_resources(
+                {'status': resource_ids(status, all_resources)}, all_resources, key='status')
+        else:
+            status_resources = dataDict['resources']
         resource_bookings = {}
 
         # Provide upcoming bookings sorted by proximity
@@ -1745,6 +1824,14 @@ def register_content(dc):
                 bookingValues.sort(key=lambda b: b.start)
 
         dataDict.update({'bookings': bookings,
+                         'dashboard': dashboard,
+                         'dashboard_id': dashboard['id'] if dashboard else None,
+                         'dashboard_tabs': dashboard_tabs(dashboards, all_resources),
+                         'week_info': week_info(this_week, week_start(dm.now())),
+                         'status_resources': status_resources,
+                         'resource_status': status_today(dm, [r['id'] for r in status_resources]),
+                         'view_issue_report': (dm.check_user_access('issue_report') and
+                                               dm.get_form_by(name='config:issues') is not None),
                          'resource_bookings': resource_bookings,
                          'resource_create_session': resource_create_session,
                          'local_resources': local_scopes,

@@ -1,0 +1,12 @@
+Hello {{ reporter.name }},
+
+The staff updated your issue report #{{ entry.id }} on {{ resource_name }}:
+{{ entry.title }}
+{% for r in rows %}
+{{ r.date }} - {{ r.status }}{% if r.user_name %} - {{ r.user_name }}{% endif %}
+{% if r.action %}{{ r.action }}
+{% endif %}{% endfor %}
+Current status: {{ issue.status }}
+
+Your recent reports are in Instrument Help:
+{{ report_url }}

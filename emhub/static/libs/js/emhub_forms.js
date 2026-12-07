@@ -75,6 +75,19 @@ function showEntryForm(entry_id, project_id, entry_type, copy_entry, read_only, 
     show_modal_from_ajax('entry-modal', get_ajax_content("entry_form", params));
 }  // function showEntryForm
 
+/**
+ * Show the dialog of an entry: the one of its entry type when its form
+ * config has a 'dialog' (e.g. issues), otherwise the generic entry form, or
+ * the entry report in 'view' mode (see entry_dialog in dc_projects.py).
+ * @param entry_id: the entry, or null for a new entry of entry_type
+ * @param mode: 'edit' (default) or 'view'
+ */
+function showEntryDialog(entry_id, project_id, entry_type, mode) {
+    show_modal_from_ajax('entry-modal', get_ajax_content("entry_dialog", {
+        entry_id: entry_id || '', entry_project_id: project_id,
+        entry_type: entry_type || '', mode: mode || 'edit'}));
+}  // function showEntryDialog
+
 function deleteEntry(entry_id, entry_title) {
     confirm("Delete Entry",
             "Do you want to DELETE Entry '" + entry_title + "' ?",
@@ -167,6 +180,16 @@ function showEntryReport(entry_id) {
     show_modal_from_ajax('entry-modal',
         get_ajax_content("entry_report", {entry_id: entry_id}));
 }  // function showEntryReport
+
+/**
+ * Show the dialog to report an instrument problem (Instrument Help).
+ * @param args: optional {booking_id} or {session_id} (its instrument is
+ *     fixed), or {resource_id} to preselect an instrument.
+ */
+function showIssueReport(args) {
+    show_modal_from_ajax('issue-report-modal',
+        get_ajax_content("issue_report_dialog", args || {}));
+}  // function showIssueReport
 
 function showEntryHistory(item_id, inventory_id) {
     window.inventoryHistoryContext = {item_id: item_id, inventory_id: inventory_id};
