@@ -97,13 +97,13 @@ def register_tools(mcp, client, allow_admin=False):
                 full booking records instead of calendar events).
         """
         if owner_id is not None:
-            cond = ("owner_id=%d AND end>='%s' AND start<='%s'"
-                    % (owner_id, to_utc_iso(start + ' 00:00'),
-                       to_utc_iso(end + ' 23:59')))
-            if resource_id is not None:
-                cond += " AND resource_id=%d" % resource_id
-            return client.call('get_bookings', condition=cond,
-                               orderBy='start')
+            # Full records of the same date range: a condition with dates
+            # would compare them as text with the stored values
+            bookings = client.call('get_bookings_range',
+                                   data={'start': start, 'end': end,
+                                         'func': 'to_json'})
+            return [b for b in bookings if b.get('owner_id') == owner_id and
+                    (resource_id is None or b.get('resource_id') == resource_id)]
 
         events = client.call('get_bookings_range',
                              data={'start': start, 'end': end})

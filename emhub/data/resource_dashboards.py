@@ -237,14 +237,11 @@ def day_status(dm, bookings, now=None):
 
 def status_today(dm, resource_ids, now=None):
     """ Status today (see day_status) of each resource id: {id: status}. """
-    import datetime as dt
     now = now or dm.now()
     local = dm.dt_as_local(now)
     today = local.date()
     by_resource = {rid: [] for rid in resource_ids}
-    # A wider range: get_bookings_range may miss bookings of a single day
-    day = dt.timedelta(days=1)
-    for b in dm.get_bookings_range(local - day, local + day):
+    for b in dm.get_bookings_range(local, local):
         if (b.resource_id in by_resource and
                 dm.dt_as_local(b.start).date() <= today <= dm.dt_as_local(b.end).date()):
             by_resource[b.resource_id].append(b)

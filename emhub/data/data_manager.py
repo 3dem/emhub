@@ -695,14 +695,17 @@ class DataManager(DbManager):
         # JMRT: We need to convert the start and end to UTC before getting the range
         newStart = self.date(start.date()).astimezone(dt.timezone.utc)
         newEnd = self.date(end.date()).astimezone(dt.timezone.utc) + dt.timedelta(days=1)
-        rangeStr = datetime_to_isoformat(newStart), datetime_to_isoformat(newEnd)
-        startBetween = "(start>='%s' AND start<='%s')" % rangeStr
-        endBetween = "(end>='%s' AND end<='%s')" % rangeStr
-        rangeOver = "(start<='%s' AND end>='%s')" % rangeStr
-        condStr = "(%s OR %s OR %s)" % (startBetween, endBetween, rangeOver)
+        # Compare with the columns and bound datetimes: the database stores
+        # 'YYYY-MM-DD HH:MM:SS.ffffff' and text comparisons with ISO strings
+        # ('YYYY-MM-DDTHH:MM:SSZ') are wrong within the same day
+        Model = self.Booking if funcName == 'get_bookings' else self.Session
+        cond = sqlalchemy.or_(
+            sqlalchemy.and_(Model.start >= newStart, Model.start <= newEnd),
+            sqlalchemy.and_(Model.end >= newStart, Model.end <= newEnd),
+            sqlalchemy.and_(Model.start <= newStart, Model.end >= newEnd))
 
         if resource is not None:
-            condStr += " AND resource_id=%s" % resource.id
+            cond = sqlalchemy.and_(cond, Model.resource_id == resource.id)
 
         def in_range(b):
             s, e = b.start, b.end
@@ -711,7 +714,7 @@ class DataManager(DbManager):
                     (s <= newStart and e >= newEnd))
 
         func = getattr(self, funcName)
-        items = [b for b in func(condition=condStr, orderBy='start') if in_range(b)]
+        items = [b for b in func(condition=cond, orderBy='start') if in_range(b)]
 
         return items
 
@@ -728,11 +731,11 @@ class DataManager(DbManager):
 
     def get_next_bookings(self, user):
         """ Retrieve upcoming (from now) bookings for this user. """
-        conditionStr = "start>='%s'" % datetime_to_isoformat(self.now())
+        cond = self.Booking.start >= self.now()
         if user:
-            conditionStr += " AND owner_id=%s" % user.id
+            cond = sqlalchemy.and_(cond, self.Booking.owner_id == user.id)
 
-        return self.get_bookings(condition=conditionStr, orderBy='start')
+        return self.get_bookings(condition=cond, orderBy='start')
 
     def delete_booking(self, **attrs):
         """ Delete one or many bookings (in case of repeating events).
@@ -1993,10 +1996,10 @@ class DataManager(DbManager):
             lab_ids.add(pi.id)
             lab_ids.update(u.id for u in pi.lab_members)
 
-        conditionStr = ("start>='%s' AND type='booking' AND owner_id IN (%s)"
-                        % (datetime_to_isoformat(self.now()),
-                           ','.join(str(i) for i in lab_ids)))
-        nextBookings = [b for b in self.get_bookings(condition=conditionStr)
+        cond = sqlalchemy.and_(self.Booking.start >= self.now(),
+                               self.Booking.type == 'booking',
+                               self.Booking.owner_id.in_(lab_ids))
+        nextBookings = [b for b in self.get_bookings(condition=cond)
                         if b.id != booking.id]
 
         for key, m in limits.items():

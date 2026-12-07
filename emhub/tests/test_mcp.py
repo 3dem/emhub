@@ -130,6 +130,21 @@ class TestMcpServer(unittest.TestCase):
         self.assertEqual(c['data'], {'start': '2026-10-20',
                                      'end': '2026-10-26'})
 
+    def test_list_bookings_owner(self):
+        bookings = [{'id': 1, 'owner_id': 7, 'resource_id': 3},
+                    {'id': 2, 'owner_id': 7, 'resource_id': 4},
+                    {'id': 3, 'owner_id': 8, 'resource_id': 4}]
+        mcp, client = self._server(['booking'],
+                                   results={'get_bookings_range': bookings})
+        result = _call_tool(mcp, 'booking_list_bookings', start='2026-10-20',
+                            end='2026-10-26', owner_id=7, resource_id=4)
+        c = client.calls[-1]
+        self.assertEqual(c['data'], {'start': '2026-10-20', 'end': '2026-10-26',
+                                     'func': 'to_json'})
+        content = result[0] if isinstance(result, tuple) else result
+        content = content if isinstance(content, list) else content.content
+        self.assertEqual([json.loads(c.text)['id'] for c in content], [2])
+
     def test_launch_job(self):
         mcp, client = self._server(['processing'])
         _call_tool(mcp, 'processing_launch_job', session_id=12,
