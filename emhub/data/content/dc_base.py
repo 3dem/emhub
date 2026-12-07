@@ -794,7 +794,11 @@ class DataContent:
 
 
         can_create = self.app.dm.user_can_create_projects(self.app.user)
+        # Local creation date of each project (month bars of the header)
+        created = {p.id: dm.dt_as_local(p.date).isoformat()
+                   for p in projects.values() if p.date}
         return {'projects': projects.values(),
+                'created': created,
                 'user_can_create_projects': can_create,
                 'show_extra': extra and user.is_admin,
                 'pi_select': pi_select,

@@ -54,6 +54,18 @@
 .prj-sres { font-size: 11px; margin-left: auto; flex: none; }
 .prj-sdata { display: flex; flex-direction: column; align-items: flex-end; width: 76px; flex: none; font-size: 12px; line-height: 1.25; }
 .prj-sdata .lb-muted { font-size: 11px; }
+.prj-stats { display: flex; gap: 18px; font-size: 13px; flex: none; }
+.prj-stats div { display: flex; flex-direction: column; line-height: 1.3; }
+.prj-stats .lb-muted { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+.prj-chart { flex: 1 1 260px; min-width: 200px; max-width: 560px; }
+.prj-mbars { display: flex; align-items: flex-end; gap: 2px; height: 34px; }
+.prj-mbars button { flex: 1 1 0; max-width: 12px; min-width: 2px; padding: 0; border: 0; border-radius: 1px;
+    background: #b9bfe8; cursor: pointer; }
+.prj-mbars button:hover:not(:disabled) { background: #8f98e6; }
+.prj-mbars button.active { background: #5969ff; }
+.prj-mbars button:disabled { background: #e1e2ee; cursor: default; }
+.prj-axis { display: flex; justify-content: space-between; font-size: 10px; color: #71748d; margin-top: 3px; }
+.prj-month-chip i { margin-left: 6px; }
 </style>
 
     {# Header card: scope (PI or lab) selection and create button #}
@@ -62,6 +74,12 @@
         <div style="flex: 1 1 220px; min-width: 0">
             <div style="font-size: 18px; font-weight: 700">Active projects</div>
             <div class="lb-muted" style="font-size: 13px">Most recent activity first · click the number of sessions to list them</div>
+        </div>
+        {# Projects created per month, filled from the table rows; a bar shows only the projects created that month #}
+        <div class="prj-stats" id="prj-created-stats"></div>
+        <div class="prj-chart">
+            <div class="prj-mbars" id="prj-created-bars" role="group" aria-label="Projects created per month"></div>
+            <div class="prj-axis"><span id="prj-axis-first"></span><span id="prj-axis-last"></span></div>
         </div>
         {% if is_manager %}
             <label class="mb-0 d-flex align-items-center lb-muted" style="gap: 8px; font-size: 13px">PI

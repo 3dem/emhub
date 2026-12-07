@@ -19,6 +19,8 @@
     {% for key, label, n in [('all', 'All', visible|length), ('with', 'With sessions', n_with), ('without', 'No sessions', visible|length - n_with)] %}
         <button type="button" class="lbe-chip{{ ' active' if key == 'all' }}" data-filter="{{ key }}">{{ label }} · {{ n }}</button>
     {% endfor %}
+    <button type="button" class="lbe-chip active prj-month-chip" id="prj-month-chip" style="display: none"
+            title="Show the projects of all months"></button>
     <label class="lbe-search ml-auto mb-0"><i class="fas fa-search mr-1"></i>
         <input type="search" id="prj-search" placeholder="Search projects" aria-label="Search projects"></label>
 </div>
@@ -50,7 +52,8 @@
             {% set apps = pi.get_applications() if pi else [] %}
             {% set app = ' / %s'|format(apps[0].code) if apps and show_application else '' %}
             {% set url = url_for_content('project_details', project_id=p.id) %}
-            <tr class="{{ 'prj-inactive' if p.status != 'active' }}" data-sessions="{{ n_sessions }}">
+            {% set c_date = created.get(p.id, '') if created is defined else '' %}
+            <tr class="{{ 'prj-inactive' if p.status != 'active' }}" data-sessions="{{ n_sessions }}" data-created="{{ c_date }}">
                 <td>
                     <a class="lbe-title" href="{{ url }}">{{ p.display_title or p.title }}</a>
                     <div class="lb-muted" style="font-size: 12px">#{{ p.id }} · {{ p.user|pairname }}{{ app }}{% if p.status != 'active' %} · {{ p.status }}{% endif %}</div>
@@ -170,8 +173,11 @@
             window.prjFilterAdded = true;
             $.fn.dataTable.ext.search.push(function (settings, data, index) {
                 if (settings.nTable.id !== 'projects-table') return true;
-                var f = $('.lbe-chip.active').data('filter') || 'all';
-                var n = parseInt($(settings.aoData[index].nTr).data('sessions')) || 0;
+                var f = $('.lbe-chip[data-filter].active').data('filter') || 'all';
+                var tr = $(settings.aoData[index].nTr);
+                var n = parseInt(tr.data('sessions')) || 0;
+                // Month selected in the 'created per month' bars
+                if (window.prjMonth && String(tr.attr('data-created')).slice(0, 7) !== window.prjMonth) return false;
                 return f === 'all' || (f === 'with' && n > 0) || (f === 'without' && n === 0);
             });
         }
@@ -195,8 +201,78 @@
             columnDefs: [{targets: -1, orderable: false}].concat(ageSortDefs())
         });
 
-        $('.lbe-chip').on('click', function () {
-            $('.lbe-chip').removeClass('active');
+        // Header: first / last project created, span and projects created
+        // per month (all projects of the table); a bar shows only the
+        // projects created in that month, clicking it again shows all
+        var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+        function monthIndex(key) { return parseInt(key.slice(0, 4)) * 12 + parseInt(key.slice(5, 7)) - 1; }
+        function shortMonth(mi) { return MONTHS[mi % 12] + ' ' + Math.floor(mi / 12); }
+        function longDate(iso) { return MONTHS[parseInt(iso.slice(5, 7)) - 1] + ' ' + iso.slice(8, 10) + ', ' + iso.slice(0, 4); }
+        function spanLabel(n) { return n < 24 ? n + ' mo' : (n / 12).toFixed(1).replace('.0', '') + ' yr'; }
+        function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+
+        window.prjMonth = null;
+        // All rows (DataTables only keeps the current page in the DOM)
+        var created = $(table.rows().nodes()).map(function () { return $(this).attr('data-created'); })
+            .get().filter(function (d) { return d; });
+
+        function renderCreated() {
+            if (!$('#prj-created-bars').length) return;
+            if (!created.length) {
+                $('#prj-created-stats').html('<div><span class="lb-muted">Created</span><span>None</span></div>');
+                $('#prj-created-bars').empty();
+                $('#prj-axis-first, #prj-axis-last').text('');
+                return;
+            }
+            var counts = {}, first = created[0], last = created[0];
+            created.forEach(function (d) {
+                var k = d.slice(0, 7);
+                counts[k] = (counts[k] || 0) + 1;
+                if (d < first) first = d;
+                if (d > last) last = d;
+            });
+            var m0 = monthIndex(first), m1 = monthIndex(last), n = m1 - m0 + 1;
+            var top = Math.max.apply(null, Object.keys(counts).map(function (k) { return counts[k]; }));
+            $('#prj-created-stats').html(
+                '<div><span class="lb-muted">First created</span><span>' + longDate(first) + '</span></div>' +
+                '<div><span class="lb-muted">Last created</span><span>' + longDate(last) + '</span></div>' +
+                '<div><span class="lb-muted">Span</span><span>' + spanLabel(n) + '</span></div>');
+            var bars = '';
+            for (var mi = m0; mi <= m1; mi++) {
+                var key = Math.floor(mi / 12) + '-' + pad2(mi % 12 + 1), c = counts[key] || 0;
+                var h = c ? 4 + Math.round(30 * c / top) : 2;
+                var label = shortMonth(mi) + ': ' + plural(c, 'project') + ' created';
+                bars += '<button type="button" data-month="' + key + '"' + (c ? '' : ' disabled') +
+                        (key === window.prjMonth ? ' class="active"' : '') + ' style="height:' + h + 'px" title="' +
+                        label + '" aria-label="' + label + '"></button>';
+            }
+            $('#prj-created-bars').html(bars);
+            $('#prj-axis-first').text(shortMonth(m0));
+            $('#prj-axis-last').text(n > 1 ? shortMonth(m1) : '');
+        }
+
+        function setMonth(key) {
+            window.prjMonth = key;
+            var chip = $('#prj-month-chip');
+            if (key) {
+                chip.html('Created in ' + shortMonth(monthIndex(key)) + '<i class="fas fa-times"></i>').show();
+            } else {
+                chip.hide();
+            }
+            renderCreated();
+            table.draw();
+        }
+
+        renderCreated();
+        $('#prj-created-bars').off('click').on('click', 'button', function () {
+            var key = $(this).attr('data-month');
+            setMonth(window.prjMonth === key ? null : key);
+        });
+        $('#prj-month-chip').on('click', function () { setMonth(null); });
+
+        $('.lbe-chip[data-filter]').on('click', function () {
+            $('.lbe-chip[data-filter]').removeClass('active');
             $(this).addClass('active');
             table.draw();
         });
