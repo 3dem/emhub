@@ -38,6 +38,7 @@ from flask import current_app as app
 
 from emhub.utils import send_json_data
 from emhub.data.processing import resolve_processing_path
+from .api import get_processing_project, _readable_file
 from emtools.image import Thumbnail
 
 
@@ -82,6 +83,7 @@ def extra():
 
 
 @images_bp.route("/entry", methods=['GET', 'POST'])
+@flask_login.login_required
 def entry():
     """ Allow to access images in the 'extra' folder as an extension
     to the existing images in EMhub. """
@@ -137,6 +139,7 @@ def tomo_otf_thumbnail():
 
 
 @images_bp.route("/get_mic_data", methods=['POST'])
+@flask_login.login_required
 def get_mic_data():
     """ Load micrograph data from a given micId.
     There are two ways where to retrieve micrograph data:
@@ -147,7 +150,7 @@ def get_mic_data():
     """
     kwargs = request.form.to_dict()
     micId = int(kwargs['mic_id'])
-    run = app.dm.get_processing_project(**kwargs)['run']
+    run = get_processing_project(**kwargs)['run']
     mic = run.get_micrograph_data(micId)
 
     if 'coordinates' in mic:
@@ -160,14 +163,16 @@ def get_mic_data():
 
 
 @images_bp.route("/get_micrograph_gridsquare", methods=['POST'])
+@flask_login.login_required
 def get_micrograph_gridsquare():
     kwargs = request.form.to_dict()
-    project = app.dm.get_processing_project(**kwargs)['project']
+    project = get_processing_project(**kwargs)['project']
     data = project.get_micrograph_gridsquare(**kwargs)
     return send_json_data(data)
 
 
 @images_bp.route("/get_volume_data", methods=['POST'])
+@flask_login.login_required
 def get_volume_data():
     """ Load volume data from a given run and output name.
     Input: projectId, runId, volName
@@ -176,19 +181,21 @@ def get_volume_data():
     kwargs = request.form.to_dict()
     volName = kwargs['volName']
     axis = kwargs.get('axis', 'z')
-    run = dm.get_processing_project(**kwargs)['run']
+    run = get_processing_project(**kwargs)['run']
     vol = run.get_volume_data(volName, volume_data='slices', axis=axis)
 
     return send_json_data(vol)
 
 
 @images_bp.route("/get_image", methods=['POST'])
+@flask_login.login_required
 def get_image():
     """ Load volume data from a given run and output name.
     Input: projectId, runId, volName
     """
     kwargs = request.form.to_dict()
-    filepath = kwargs['file_path']
+    # Only images inside processing folders (any file for managers)
+    filepath = _readable_file(kwargs['file_path'])
     max_size = int(kwargs.get('max_size', 1024))
     thumb = Thumbnail(output_format='base64', max_size=(max_size, max_size))
     image = {'src': 'data:image/%s;base64, ' + thumb.from_path(filepath)}

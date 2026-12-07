@@ -297,7 +297,10 @@ def create_data_models(dm):
             return '<User {}>'.format(self.username)
 
         def json(self):
-            return dm.json_from_object(self)
+            # Never send the password hash outside
+            d = dm.json_from_object(self)
+            d.pop('password_hash', None)
+            return d
 
         @property
         def is_developer(self):
