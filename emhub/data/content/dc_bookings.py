@@ -37,9 +37,25 @@ def register_content(dc):
 
     @dc.content
     def resources_list(**kwargs):
+        """ Resources grouped by category (cards or list view). """
+        from emhub.data.resource_categories import (get_categories,
+                                                    group_by_category)
+        from .dc_issues import resource_type
         kwargs['all'] = True  # show all resources despite status
         kwargs['image'] = True  # load resource image
-        return dc.get_resources(**kwargs)
+        data = dc.get_resources(**kwargs)
+        resources = data['resources']
+        issues = dc.app.dm.get_config('issues', default={}) or {}
+        type_labels = issues.get('instrument_types') or {}
+        for r in resources:
+            r['type_label'] = type_labels.get(resource_type(issues, r), '')
+        categories = get_categories(dc.app.dm, resources)
+        data.update({
+            'groups': group_by_category(categories, resources),
+            'categories': categories,
+            'currency': dc.app.dm.get_config('resources').get('currency', '$'),
+        })
+        return data
 
     @dc.content
     def resource_form(**kwargs):

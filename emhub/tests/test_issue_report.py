@@ -721,18 +721,6 @@ class TestIssueReport(unittest.TestCase):
         html = self.content(self.reporter, content_id='logbooks_entries_content', view='insights')
         self.assertIn('not authorized', html)
 
-    def test_group_instruments(self):
-        from emhub.data.content.dc_issues import group_instruments
-        items = [{'name': n, 'type': t} for n, t in
-                 [('K1', 'tem'), ('V1', 'plunge'), ('X', 'unknown'), ('K2', 'tem')]]
-        config = {'instrument_groups': [{'label': 'EM', 'types': ['tem']},
-                                        {'label': 'Prep', 'types': ['plunge']},
-                                        {'label': 'Empty', 'types': ['fib']}]}
-        groups = group_instruments(config, items)
-        self.assertEqual([(g['label'], [i['name'] for i in g['items']]) for g in groups],
-                         [('EM', ['K1', 'K2']), ('Prep', ['V1']), ('Other', ['X'])])
-        self.assertEqual([g['label'] for g in group_instruments({}, items)], ['Instruments'])
-
 
 if __name__ == '__main__':
     unittest.main()

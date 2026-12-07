@@ -241,10 +241,10 @@
 
     function renderInstruments() {
         var box = $('#ir-instruments').empty(), used = {};
-        var groups = (CFG.instrument_groups || []).concat([{id: '_other', label: 'Other', types: null}]);
+        var groups = (CFG.instrument_groups || []).concat([{id: '_other', label: 'Other', resources: null}]);
         groups.forEach(function (g) {
             var items = INSTRUMENTS.filter(function (i) {
-                return !used[i.id] && (!g.types || g.types.indexOf(i.type) >= 0);
+                return !used[i.id] && (!g.resources || g.resources.indexOf(i.id) >= 0);
             });
             if (!items.length) return;
             var row = $('<div class="d-flex flex-wrap">');

@@ -37,7 +37,8 @@ from emtools.utils import Path
 from emtools.image import Thumbnail
 
 
-from .dc_issues import issue_pending, resource_type, group_instruments
+from .dc_issues import issue_pending, resource_type
+from emhub.data.resource_categories import get_categories, group_by_category
 from . import issue_insights
 
 
@@ -508,14 +509,16 @@ def register_content(dc):
         for c in logbook_count.values():
             c['open'] = sum(c[s] for s in ['critical', 'high', 'medium', 'low'])
 
-        def _item(lb_id, name, menu=None, image=None, itype='', type_label=''):
+        def _item(lb_id, name, menu=None, image=None, itype='', type_label='',
+                  resource_id=None):
             return {'id': lb_id, 'name': name, 'image': image,
                     'type': itype, 'type_label': type_label,
+                    'resource_id': resource_id,
                     'entries_menu': menu or [],
                     'count': logbook_count.get(lb_id) or _count_dict()}
 
-        # Instruments are shown with their image and type, grouped as in
-        # the issue report page (config:issues), in the resources order
+        # Instruments are shown with their image and type, grouped by the
+        # categories of config:resources, in the resources order
         config = dm.get_config('issues', default={}) or {}
         type_labels = config.get('instrument_types') or {}
         resources = dc.get_resources(image=True, all=True)['resources']
@@ -529,7 +532,7 @@ def register_content(dc):
             instruments.append(_item(
                 lb.id, r['name'] if r else lb.title,
                 lb.extra.get('entries_menu'), r['image'] if r else None,
-                itype, type_labels.get(itype, '')))
+                itype, type_labels.get(itype, ''), int(lb.extra['resource_id'])))
 
         data.update({
             'logbooks': logbooks,
@@ -538,7 +541,9 @@ def register_content(dc):
             'general_logbooks': [_item(0, 'All entries')] + [
                 _item(lb.id, lb.title, lb.extra.get('entries_menu'))
                 for lb in logbooks],
-            'instrument_groups': group_instruments(config, instruments)
+            'instrument_groups': group_by_category(
+                get_categories(dm, list(resources.values())), instruments,
+                key='resource_id')
         })
 
         return data

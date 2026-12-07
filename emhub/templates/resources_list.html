@@ -1,115 +1,416 @@
+<!-- ============================================================== -->
+<!-- Resources page: cards (default) or list view, grouped by category -->
+<!-- ============================================================== -->
 
-<!-- Modal -->
-<div class="modal" id="deleteModal" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered" role="document">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3 class="modal-title" id="exampleModalLongTitle">Delete Resource</h3>
-        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-          <span aria-hidden="true">&times;</span>
-        </button>
-      </div>
-      <div class="modal-body">
+{% set is_manager = current_user.is_manager %}
+{% from 'logbooks_macros.html' import style as lb_style %}
+{{ lb_style() }}
 
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
-        <button type="button" class="btn btn-primary">Delete</button>
-      </div>
+<style>
+.rs-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); column-gap: 12px; }
+.rs-group { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; row-gap: 12px; margin-bottom: 1.2rem; align-content: start; }
+.rs-group > .lb-section { grid-column: 1 / -1; margin: 0; }
+.rs-card { background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; }
+.rs-card:hover { border-color: #b9bdd0; }
+.rs-inactive { opacity: .62; }
+.rs-head { display: flex; align-items: center; gap: 10px; }
+.rs-img { width: 42px; height: 42px; flex: 0 0 42px; border-radius: 8px; background: #f5f6fb; position: relative;
+    display: flex; align-items: center; justify-content: center; }
+.rs-img img { max-width: 36px; max-height: 36px; }
+.rs-img .rs-color { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border: 2px solid #fff; }
+.rs-color { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+.rs-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-top: 1px solid #f0f1f6; padding-top: 8px; font-size: 12px; }
+.rs-pill { border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; background: #f0f1f6; color: #71748d; }
+.rs-pill.active { background: #e3f6ec; color: #1f7a4d; }
+.rs-chip { border-radius: 10px; padding: 1px 8px; background: #f3f4f9; color: #5b5e78; white-space: nowrap; }
+.rs-chip.slot { background: #eef0ff; color: #4453d6; }
+.rs-filter .btn { border-radius: 14px !important; margin-right: 4px; border: 1px solid #dcdde8; background: #fff; color: #5b5e78; }
+.rs-filter .btn.active { border-color: #5969ff; background: #eef0ff; color: #4453d6; }
+.rs-search { max-width: 240px; }
+.lb-table .rs-img { width: 30px; height: 30px; flex: 0 0 30px; border-radius: 6px; }
+.lb-table .rs-img img { max-width: 26px; max-height: 26px; }
+.lb-table td { padding-top: 6px; padding-bottom: 6px; }
+.lb-table td.lb-group { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; padding-top: 12px; }
+.lb-table th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; background: #fafbfd; border-top: 0; }
+.lb-table table { margin: 0; font-size: 13px; }
+.lb-view .btn.active { background: #e4e6ef; }
+/* Categories dialog */
+.rc-row { display: grid; grid-template-columns: 220px minmax(0, 1fr) 70px; gap: 12px; align-items: start; padding: 10px;
+    border: 1px solid #eceef5; border-radius: 10px; margin-bottom: 8px; }
+.rc-row.rc-other { background: #fafbfd; }
+.rc-row.rc-target { border-color: #c9cefc; background: #f7f8ff; cursor: pointer; }
+.rc-row.rc-over { border-color: #5969ff; background: #eef0ff; }
+.rc-items { display: flex; flex-wrap: wrap; gap: 6px; min-height: 34px; align-content: flex-start; }
+.rc-chip { display: inline-flex; align-items: center; gap: 7px; background: #fff; border: 1px solid #e4e6ef; border-radius: 8px;
+    padding: 3px 10px 3px 4px; font-size: 13px; color: #3d405c; cursor: grab; }
+.rc-chip:hover { border-color: #b9bdd0; }
+.rc-chip.rc-sel { border-color: #5969ff; box-shadow: 0 0 0 2px #dfe3ff; }
+.rc-chip img { width: 24px; height: 24px; object-fit: contain; background: #f5f6fb; border-radius: 5px; }
+.rc-moved { width: 6px; height: 6px; border-radius: 50%; background: #f59f00; }
+.rc-empty { font-size: 12px; color: #9a9db3; padding: 7px 0; }
+</style>
+
+{% macro actions(r) -%}
+    <div class="dropdown lb-actions">
+        <a href="#" role="button" id="rs-menu-{{ r.id }}" data-toggle="dropdown" aria-haspopup="true"
+           aria-expanded="false" title="More actions" aria-label="More actions"><i class="fas fa-ellipsis-v"></i></a>
+        <div class="dropdown-menu dropdown-menu-right" aria-labelledby="rs-menu-{{ r.id }}">
+            <a class="dropdown-item" href="{{ url_for_content('booking_calendar', r=r.id) }}">Booking calendar</a>
+            {% if is_manager %}
+                <a class="dropdown-item" href="javascript:showResource({{ r.id|tojson }})">Edit</a>
+                <a class="dropdown-item" href="javascript:showResource({{ r.id|tojson }}, true)">Copy</a>
+                <div class="dropdown-divider"></div>
+                <a class="dropdown-item text-danger" href="javascript:deleteResource({{ r.id }})">Delete</a>
+            {% endif %}
+        </div>
     </div>
-  </div>
-</div>
+{%- endmacro %}
 
+{% macro rules(r, empty) -%}
+    {% if r.requires_slot %}<span class="rs-chip slot">Slots</span>{% endif %}
+    {% if r.max_booking %}<span class="rs-chip">{{ r.min_booking }}–{{ r.max_booking }} h</span>{% endif %}
+    {% if r.latest_cancellation %}<span class="rs-chip">{{ r.latest_cancellation }} h cancel</span>{% endif %}
+    {% if not (r.requires_slot or r.max_booking or r.latest_cancellation) %}<span class="lb-muted">{{ empty }}</span>{% endif %}
+{%- endmacro %}
 
-<div class="container-fluid  dashboard-content">
+{% macro image(r) -%}
+    <div class="rs-img">
+        {% if r.image %}<img src="{{ r.image }}" alt="" onerror="this.remove()">{% endif %}
+        <span class="rs-color" style="background: {{ r.color }}"></span>
+    </div>
+{%- endmacro %}
+
+{% macro filter_attrs(r) -%}
+    data-status="{{ r.status }}" data-search="{{ (r.name ~ ' ' ~ r.tags ~ ' ' ~ r.type_label)|lower }}"
+{%- endmacro %}
+
+<div class="container-fluid dashboard-content lb-page">
     <!-- Header -->
-    {% set title = "Resource Management" %}
-    {% set about = "Here you can operate with resources. " %}
+    {% set title = "Resources" %}
     {% set navigation = [('Admin', ''), ('Resources', '')] %}
     {% include 'include_header.html' %}
 
-    <!-- ============================================================== -->
-    <!-- pagehader  -->
-    <!-- ============================================================== -->
-
-    <div class="row">
-        <!-- ============================================================== -->
-        <!--  resources table  -->
-        <!-- ============================================================== -->
-        <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-
-            {% if current_user.is_manager %}
-                <div class="col-12 mb-3 ml-0 pl-0">
-                    <a href="javascript:showResource(null)" class="btn btn-primary"><i class="fas fa-plus-circle"></i> Create Resource</a>
-                </div>
+    {% set n_active = resources|selectattr('status', 'equalto', 'active')|list|length %}
+    <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px">
+        {% if is_manager %}
+            <a class="btn btn-primary btn-sm" href="javascript:showResource(null)">
+                <i class="fas fa-plus-circle mr-1"></i> Create resource</a>
+        {% endif %}
+        <input type="search" id="rs-search" class="form-control form-control-sm rs-search" placeholder="Search name or tag"
+               aria-label="Search resources">
+        <div class="btn-group btn-group-sm rs-filter" role="group" aria-label="Status">
+            <button type="button" class="btn active" data-status="">All <span class="ml-1" style="opacity: .7">{{ resources|length }}</span></button>
+            <button type="button" class="btn" data-status="active">Active <span class="ml-1" style="opacity: .7">{{ n_active }}</span></button>
+            <button type="button" class="btn" data-status="inactive">Inactive <span class="ml-1" style="opacity: .7">{{ resources|length - n_active }}</span></button>
+        </div>
+        <div class="ml-auto d-flex align-items-center" style="gap: 8px">
+            {% if is_manager %}
+                <a class="btn btn-outline-secondary btn-sm" href="javascript:showCategories()" title="Group the resources in categories">
+                    <i class="far fa-folder mr-1"></i> Categories</a>
             {% endif %}
-
-            <div class="card">
-                <h5 class="card-header">Resources List</h5>
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-
-                        <table class="table">
-                            <thead class="bg-light">
-                                <tr class="border-0">
-                                    <th class="border-0">Id</th>
-                                    <th class="border-0">Image</th>
-                                    <th class="border-0">Color</th>
-                                    <th class="border-0">Resource Name</th>
-                                    <th class="border-0">Status</th>
-                                    <th class="border-0">Tags</th>
-                                    <th class="border-0">Requires Slot</th>
-                                    <th class="border-0">Latest cancel (h)</th>
-                                    <th class="border-0">Min/Max  booking (h)</th>
-                                    <th class="border-0">Daily Cost ({{ currency }})</th>
-                                    {% if current_user.is_manager %}
-                                    <th class="border-0">Actions</th>
-                                    {% endif %}
-                                </tr>
-                            </thead>
-                            <tbody>
-                            {% for r in resources %}
-                                <tr>
-                                    <td> {{ r['id'] }} </td>
-                                    <td>
-                                        {% if r['image'] %}
-                                            <div class="m-r-10"><img src="{{ r['image'] }}" alt="user" class="rounded" width="75"></div>
-                                        {% endif %}
-                                    </td>
-                                    <td><div style="background-color: {{ r['color'] }}; width: 30px; height: 30px"> &nbsp;</div></td>
-                                    <td> {{ r['name'] }} </td>
-                                {% set badge_type = 'success' if r['status'] == 'active' else 'light' %}
-                                    <td><span class="badge badge-pill badge-{{ badge_type }}">{{ r['status'] }}</span> </td>
-                                    <td> {{ r['tags'] }}</td>
-                                    <td> {{ r['requires_slot'] }}</td>
-                                    <td> {{ r['latest_cancellation'] }}</td>
-                                    <td> {{ r['min_booking'] }} / {{ r['max_booking'] }}</td>
-                                    <td> {{ r['daily_cost'] }}</td>
-                                    {% if current_user.is_manager %}
-                                    <td>
-                                        <button class="btn btn-sm btn-outline-light" onclick="javascript:showResource({{ r['id']|tojson }})"><i class="far fa-edit"></i></button>
-                                        <button class="btn btn-sm btn-outline-light" onclick="javascript:showResource({{ r['id']|tojson }}, true)"><i class="far fa-copy"></i></button>
-                                        <button class="btn btn-sm btn-outline-light" onclick="javascript:deleteResource({{ r['id'] }})"
-                                                data-id="{{ r['id'] }}" data-name="{{ r['name'] }}"><i class="far fa-trash-alt"></i></button>
-                                    </td>
-                                    {% endif %}
-                                </tr>
-                            {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+            <div class="btn-group btn-group-sm lb-view" role="group" aria-label="View">
+                <button type="button" class="btn btn-light border active" data-view="cards" title="Cards" aria-label="Cards view"><i class="fas fa-th-large"></i></button>
+                <button type="button" class="btn btn-light border" data-view="list" title="List" aria-label="List view"><i class="fas fa-list"></i></button>
             </div>
         </div>
-        <!-- ============================================================== -->
-        <!-- end resources table  -->
-        <!-- ============================================================== -->
     </div>
+
+    <!-- Cards view (default) -->
+    <div class="rs-groups" id="rs-cards">
+        {% for g in groups %}
+            <div class="rs-group">
+                <h5 class="lb-section">{{ g.label }} <span class="lb-muted" style="font-weight: 400">{{ g['items']|length }}</span></h5>
+                {% for r in g['items'] %}
+                    <div class="rs-card rs-item{{ ' rs-inactive' if r.status != 'active' }}" {{ filter_attrs(r) }}>
+                        <div class="rs-head">
+                            {{ image(r) }}
+                            <div style="flex: 1; min-width: 0">
+                                <a class="lb-name d-block text-truncate" style="font-size: 14px"
+                                   href="{{ url_for_content('booking_calendar', r=r.id) }}" title="{{ r.name }}">{{ r.name }}</a>
+                                <div class="lb-sub">{{ r.type_label or r.tags }}</div>
+                            </div>
+                            {{ actions(r) }}
+                        </div>
+                        <div class="rs-foot">
+                            <span class="rs-pill{{ ' active' if r.status == 'active' }}">{{ r.status }}</span>
+                            {{ rules(r, 'No booking limits') }}
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="lb-muted">No resources yet.</p>
+        {% endfor %}
+    </div>
+
+    <!-- List view -->
+    <div class="lb-table mb-4 d-none" id="rs-list">
+        <table class="table table-sm">
+            <thead>
+                <tr>
+                    <th class="pl-3">Resource</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Booking rules</th>
+                    <th class="text-right">Daily cost ({{ currency }})</th>
+                    <th>Tags</th>
+                    <th style="width: 50px"><span class="sr-only">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for g in groups %}
+                    <tr class="rs-grow"><td class="lb-group pl-3" colspan="7">{{ g.label }} <span style="font-weight: 400; color: #9a9db3">· {{ g['items']|length }}</span></td></tr>
+                    {% for r in g['items'] %}
+                        <tr class="rs-item{{ ' rs-inactive' if r.status != 'active' }}" {{ filter_attrs(r) }}>
+                            <td class="pl-3">
+                                <div class="d-flex align-items-center" style="gap: 10px">
+                                    {{ image(r) }}
+                                    <a class="lb-name text-nowrap" style="font-size: 13px" href="{{ url_for_content('booking_calendar', r=r.id) }}">{{ r.name }}</a>
+                                    <span style="color: #b4b7c9; font-size: 12px">#{{ r.id }}</span>
+                                </div>
+                            </td>
+                            <td class="lb-muted text-nowrap">{{ r.type_label }}</td>
+                            <td><span class="rs-pill{{ ' active' if r.status == 'active' }}">{{ r.status }}</span></td>
+                            <td><div class="d-flex flex-wrap" style="gap: 6px; font-size: 12px">{{ rules(r, '–') }}</div></td>
+                            <td class="text-right lb-muted">{{ r.daily_cost }}</td>
+                            <td class="lb-muted" style="font-size: 12px">{{ r.tags }}</td>
+                            <td>{{ actions(r) }}</td>
+                        </tr>
+                    {% endfor %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="lb-muted d-none" id="rs-none">No resources match the filter.</p>
 </div>
 
 
-<!-- ============================================================== -->
 <!-- Resource Modal -->
-<!-- ============================================================== -->
 <div class="modal fade" id="resource-modal" tabindex="-1" role="dialog" aria-labelledby="resourceModal" aria-hidden="true">
 </div>
+
+{% if is_manager %}
+<!-- Categories Modal -->
+<div class="modal fade" id="categories-modal" tabindex="-1" role="dialog" aria-labelledby="categories-title" aria-hidden="true"
+     data-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered" role="document" style="max-width: 1040px">
+        <div class="modal-content" style="border-radius: 12px">
+            <div class="modal-header" style="border-bottom: 1px solid #f0f1f6">
+                <div>
+                    <h4 class="modal-title" id="categories-title">Resource categories</h4>
+                    <div class="lb-muted" style="font-size: 13px">Each resource belongs to one category. Drag a resource to another category,
+                        or click it and then click the target row.</div>
+                </div>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body" style="max-height: 70vh; overflow-y: auto">
+                <div class="d-flex lb-section" style="gap: 12px; padding: 0 10px">
+                    <span style="width: 220px">Category</span><span>Resources</span>
+                </div>
+                <div id="rc-rows"></div>
+                <button type="button" class="btn btn-sm btn-outline-primary" style="border-style: dashed" onclick="rcAdd()">+ Add category</button>
+            </div>
+            <div class="modal-footer" style="background: #fafbfd; border-top: 1px solid #f0f1f6">
+                <span class="lb-muted mr-auto" id="rc-summary" style="font-size: 13px"></span>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="rcSave()">Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+
+<script>
+/* Cards (default) or list view, remembered in this browser */
+function setResourcesView(view) {
+    view = view === 'list' ? 'list' : 'cards';
+    $('#rs-cards').toggleClass('d-none', view !== 'cards');
+    $('#rs-list').toggleClass('d-none', view !== 'list');
+    $('.lb-view .btn').each(function () {
+        $(this).toggleClass('active', $(this).data('view') === view);
+    });
+    try { localStorage.setItem('emhub.resources.view', view); } catch (e) {}
+}
+
+/* Status pills and search box, in both views; empty groups are hidden */
+function filterResources() {
+    var status = $('.rs-filter .btn.active').data('status') || '';
+    var text = ($('#rs-search').val() || '').trim().toLowerCase();
+    var shown = 0;
+    $('.rs-item').each(function () {
+        var el = $(this);
+        var ok = (!status || el.data('status') === status) &&
+                 (!text || String(el.data('search')).indexOf(text) >= 0);
+        el.toggleClass('d-none', !ok);
+        if (ok) shown++;
+    });
+    $('.rs-group').each(function () {
+        $(this).toggleClass('d-none', !$(this).find('.rs-item:not(.d-none)').length);
+    });
+    $('.rs-grow').each(function () {
+        var rows = $(this).nextUntil('.rs-grow');
+        $(this).toggleClass('d-none', !rows.filter(':not(.d-none)').length);
+    });
+    $('#rs-none').toggleClass('d-none', shown > 0);
+}
+
+{% if is_manager %}
+/* ----------------------- Categories dialog ----------------------- */
+var RC_RESOURCES = {{ resources|map(attribute='id')|list|tojson }};
+var RC_INFO = {
+    {% for r in resources %}{{ r.id }}: {name: {{ r.name|tojson }}, image: {{ (r.image or '')|tojson }}, active: {{ (r.status == 'active')|tojson }}}{{ ',' if not loop.last }}
+    {% endfor %}
+};
+var RC_SAVED = {{ categories|tojson }};
+var rc = {cats: [], where: {}, initial: {}, sel: null};
+
+function rcIndex(cats) {
+    var where = {};
+    cats.forEach(function (c) {
+        c.resources.forEach(function (rid) { if (!(rid in where)) where[rid] = c.key; });
+    });
+    return where;
+}
+
+function showCategories() {
+    var n = 0;
+    rc.cats = RC_SAVED.map(function (c) {
+        return {key: 'k' + (n++), id: c.id, label: c.label, icon: c.icon || '', resources: c.resources.slice()};
+    });
+    rc.where = rcIndex(rc.cats);
+    rc.initial = $.extend({}, rc.where);
+    rc.sel = null;
+    rcRender();
+    $('#categories-modal').modal('show');
+}
+
+function rcMove(rid, key) {
+    if (key) rc.where[rid] = key; else delete rc.where[rid];
+    rc.sel = null;
+    rcRender();
+}
+
+function rcChip(rid) {
+    var info = RC_INFO[rid] || {name: '#' + rid};
+    var chip = $('<button type="button" class="rc-chip" draggable="true">').attr('data-rid', rid)
+        .toggleClass('rc-sel', rc.sel === rid).css('opacity', info.active === false ? .6 : 1);
+    if (info.image) chip.append($('<img alt="">').attr('src', info.image));
+    chip.append($('<span>').text(info.name));
+    if ((rc.initial[rid] || '') !== (rc.where[rid] || ''))
+        chip.append($('<span class="rc-moved" title="Moved">'));
+    return chip;
+}
+
+function rcRow(cat, idx) {
+    var key = cat ? cat.key : '';
+    var row = $('<div class="rc-row">').attr('data-key', key).toggleClass('rc-other', !cat);
+    var name = $('<div>');
+    if (cat) {
+        name.append($('<input type="text" class="form-control form-control-sm" aria-label="Category name" style="font-weight: 600">')
+            .val(cat.label).on('input', function () { cat.label = this.value; }));
+    } else {
+        name.append('<div style="font-weight: 600; font-size: 13px; padding-top: 4px">Other</div>' +
+                    '<div class="lb-muted" style="font-size: 12px">Resources without a category</div>');
+    }
+    var items = $('<div class="rc-items">');
+    RC_RESOURCES.forEach(function (rid) {
+        if ((rc.where[rid] || '') === key) items.append(rcChip(rid));
+    });
+    if (!items.children().length) items.append('<span class="rc-empty">Drop resources here</span>');
+    var tools = $('<div class="text-right lb-actions" style="justify-content: flex-end">');
+    if (cat) {
+        if (idx > 0) tools.append($('<a href="#" title="Move up" aria-label="Move up"><i class="fas fa-chevron-up"></i></a>')
+            .on('click', function (e) {
+                e.preventDefault(); e.stopPropagation();
+                var c = rc.cats.splice(idx, 1)[0]; rc.cats.splice(idx - 1, 0, c); rcRender();
+            }));
+        tools.append($('<a href="#" title="Delete category" aria-label="Delete category"><i class="far fa-trash-alt"></i></a>')
+            .on('click', function (e) {
+                e.preventDefault(); e.stopPropagation();
+                rc.cats.splice(idx, 1);
+                Object.keys(rc.where).forEach(function (rid) { if (rc.where[rid] === key) delete rc.where[rid]; });
+                rcRender();
+            }));
+    }
+    if (rc.sel !== null && (rc.where[rc.sel] || '') !== key) row.addClass('rc-target');
+    return row.append(name, items, tools);
+}
+
+function rcRender() {
+    var box = $('#rc-rows').empty();
+    rc.cats.forEach(function (c, i) { box.append(rcRow(c, i)); });
+    box.append(rcRow(null, -1));
+    var moved = RC_RESOURCES.filter(function (rid) {
+        return (rc.initial[rid] || '') !== (rc.where[rid] || '');
+    }).length;
+    $('#rc-summary').text(moved ? moved + (moved > 1 ? ' resources' : ' resource') + ' moved' : '');
+}
+
+function rcAdd() {
+    rc.cats.push({key: 'k' + Date.now(), id: '', label: 'New category', icon: '', resources: []});
+    rcRender();
+    $('#rc-rows .rc-row').eq(rc.cats.length - 1).find('input').trigger('select');
+}
+
+function rcSave() {
+    var cats = rc.cats.map(function (c) {
+        return {id: c.id, label: c.label.trim(), icon: c.icon,
+                resources: RC_RESOURCES.filter(function (rid) { return rc.where[rid] === c.key; })};
+    });
+    send_ajax_json("{{ url_for('api.update_resource_categories') }}", {categories: cats}, function (response) {
+        if ('error' in response) {
+            showError(response.error);
+        } else {
+            $('#categories-modal').modal('hide');
+            window.location.reload();
+        }
+    });
+}
+{% endif %}
+
+(function(window, document, $, undefined) {
+    "use strict";
+    $('.lb-view .btn').on('click', function () { setResourcesView($(this).data('view')); });
+    var view = null;
+    try { view = localStorage.getItem('emhub.resources.view'); } catch (e) {}
+    if (view) setResourcesView(view);
+
+    $('.rs-filter .btn').on('click', function () {
+        $('.rs-filter .btn').removeClass('active');
+        $(this).addClass('active');
+        filterResources();
+    });
+    $('#rs-search').on('input', filterResources);
+
+    {% if is_manager %}
+    // Drag and drop, or click a resource and then the target row
+    $('#rc-rows')
+        .on('dragstart', '.rc-chip', function (e) {
+            e.originalEvent.dataTransfer.setData('text/plain', $(this).data('rid'));
+            e.originalEvent.dataTransfer.effectAllowed = 'move';
+        })
+        .on('dragover', '.rc-row', function (e) {
+            e.preventDefault();
+            $(this).addClass('rc-over');
+        })
+        .on('dragleave', '.rc-row', function (e) {
+            if (!$(this).has(e.relatedTarget).length) $(this).removeClass('rc-over');
+        })
+        .on('drop', '.rc-row', function (e) {
+            e.preventDefault();
+            var rid = parseInt(e.originalEvent.dataTransfer.getData('text/plain'));
+            if (rid) rcMove(rid, $(this).data('key'));
+        })
+        .on('click', '.rc-chip', function (e) {
+            e.stopPropagation();
+            var rid = $(this).data('rid');
+            rc.sel = rc.sel === rid ? null : rid;
+            rcRender();
+        })
+        .on('click', '.rc-row', function (e) {
+            if (rc.sel !== null && !$(e.target).is('input, a, i')) rcMove(rc.sel, $(this).data('key'));
+        });
+    {% endif %}
+})(window, document, window.jQuery);
+</script>

@@ -39,6 +39,7 @@ import os
 import flask
 from emtools.utils import Path
 from emtools.image import Thumbnail
+from emhub.data.resource_categories import get_categories
 
 ISSUE_TYPE = 'issue_report'
 LOGBOOK_STATUS = 'special:logbook'
@@ -93,27 +94,6 @@ def resource_type(config, resource):
     is_mic = (resource['is_microscope'] if isinstance(resource, dict)
               else resource.is_microscope)
     return types.get(name) or ('tem' if is_mic else 'other')
-
-
-def group_instruments(config, items, default_label='Instruments'):
-    """ Group items (dicts with a 'type') as the 'instrument_groups' of
-    config:issues, in that order. Items of no group go to a last group
-    ('Other', or default_label when there are no groups). Returns a list of
-    {'label', 'items'} without empty groups. """
-    groups, used = [], set()
-    for g in config.get('instrument_groups') or []:
-        types = g.get('types')
-        idx = [n for n, i in enumerate(items)
-               if n not in used and (not types or i['type'] in types)]
-        used.update(idx)
-        if idx:
-            groups.append({'label': g.get('label', ''),
-                           'items': [items[n] for n in idx]})
-    rest = [i for n, i in enumerate(items) if n not in used]
-    if rest:
-        groups.append({'label': 'Other' if groups else default_label,
-                       'items': rest})
-    return groups
 
 
 def in_report_window(dm, booking):
@@ -333,7 +313,8 @@ def register_content(dc):
             'issues_config': {
                 'severities': config.get('severities', []),
                 'problem_areas': config.get('problem_areas', []),
-                'instrument_groups': config.get('instrument_groups', []),
+                # Categories of config:resources: {id, label, icon, resources}
+                'instrument_groups': get_categories(_dm()),
             },
             'severities': _severities(config),
         }

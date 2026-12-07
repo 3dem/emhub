@@ -421,6 +421,20 @@ def delete_resource():
     return handle_resource(app.dm.delete_resource)
 
 
+@api_bp.route('/update_resource_categories', methods=['POST'])
+@flask_login.login_required
+@manager_required
+def update_resource_categories():
+    """ Store the ordered categories of the resources ('categories': list of
+    {id, label, icon, resources}) in config:resources. """
+    from emhub.data.resource_categories import save_categories
+
+    def _update(**attrs):
+        return save_categories(app.dm, attrs['categories'])
+
+    return _handle_item(_update, 'categories')
+
+
 # ---------------------------- BOOKINGS ---------------------------------------
 @api_bp.route('/create_booking', methods=['POST'])
 @flask_login.login_required
