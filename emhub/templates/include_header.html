@@ -1,21 +1,30 @@
-
 <!-- breadcrumb row -->
+{# The breadcrumb is not shown when it is only the page title again #}
+{% set _crumbs = navigation if navigation is defined and navigation else [] %}
+{% set _title = (title if title is defined and title else '')|string|trim %}
+{% if _crumbs|length == 1 and _crumbs[0][0]|string|trim|lower == _title|lower %}
+    {% set _crumbs = [] %}
+{% endif %}
+{% set _about = about if about is defined and about else '' %}
+{% if _title or _about or _crumbs %}
 <div class="row">
     <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-        <div class="page-header">
-            <h2 class="pageheader-title"> {{ title }} </h2>
-            {% if about is defined and about %}
-                <p class="pageheader-text"> {{ about }} </p>
+        <div class="page-header{{ '' if _crumbs else ' no-crumbs' }}">
+            {% if _title %}
+                <h2 class="pageheader-title"> {{ title }} </h2>
+            {% endif %}
+            {% if _about %}
+                <p class="pageheader-text"> {{ _about }} </p>
             {% endif %}
 
-            {% if navigation is defined and navigation %}
+            {% if _crumbs %}
                 <div class="page-breadcrumb">
                     <nav aria-label="breadcrumb">
                         <ol class="breadcrumb">
-                            {% for item_title, item_url in navigation[:-1] %}
+                            {% for item_title, item_url in _crumbs[:-1] %}
                                 <li class="breadcrumb-item"><a href="{{ item_url }}" class="breadcrumb-link"> {{ item_title }} </a></li>
                             {% endfor %}
-                            <li class="breadcrumb-item active" aria-current="page"> {{ navigation[-1][0] }} </li>
+                            <li class="breadcrumb-item active" aria-current="page"> {{ _crumbs[-1][0] }} </li>
                         </ol>
                     </nav>
                 </div>
@@ -23,5 +32,5 @@
         </div>
     </div>
 </div>
+{% endif %}
 <!-- end of breadcrumb row -->
-

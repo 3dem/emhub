@@ -207,3 +207,29 @@ a:active {
   position: relative;
   top: 0.5em;
 }
+
+/* ---------- Page header (include_header.html): compact title and breadcrumb ----------
+   Overrides the Concept theme values in style.css (30px top, 24px title,
+   30px to the content) to match the 16px rhythm of the content cards. */
+:root {
+    --emh-page-top: 18px;     /* top bar -> title */
+    --emh-title-size: 20px;
+    --emh-title-lh: 26px;
+    --emh-title-gap: 4px;     /* title -> breadcrumb rule */
+    --emh-crumb-pt: 5px;      /* breadcrumb rule -> breadcrumb text */
+    --emh-header-gap: 16px;   /* header -> first content card */
+}
+@media only screen and (max-width: 768px) {
+    :root { --emh-page-top: 14px; }
+}
+.dashboard-content { padding-top: var(--emh-page-top); }
+.page-header { margin-bottom: var(--emh-header-gap); }
+.pageheader-title {
+    font-size: var(--emh-title-size);
+    line-height: var(--emh-title-lh);
+    margin-bottom: var(--emh-title-gap);
+}
+.pageheader-text { margin-bottom: 8px; }
+.page-breadcrumb .breadcrumb { padding-top: var(--emh-crumb-pt); line-height: 16px; }
+/* Without a breadcrumb, keep its rule as a line under the title */
+.page-header.no-crumbs { border-bottom: 1px solid #e0e4ef; }
