@@ -1,189 +1,126 @@
+{# Microscopes Usage report: filters (period, instruments and the year,
+   quarter and month shortcuts, applied when they change) and one card per
+   selected instrument, each loaded with 'report_microscopes_usage_content'. #}
+{% import "logbooks_macros.html" as lbm %}
+{% import "sessions_dialog_macros.html" as sdl %}
 
-<div class="container-fluid dashboard-content">
+<div class="container-fluid dashboard-content lb-page">
     <!-- Header -->
     {% set title = "Microscopes Usage" %}
-    {% set navigation = [('Reports', ''), ('Microscopes Usage', '')] %}
     {% include 'include_header.html' %}
 
-    <div class="card card-body">
-        <div class="row">
-            <div class="row col-8 text-left">
+    {{ lbm.style() }}
+    {{ sdl.style() }}
 
-                <div class="col-2">
+<style>
+.mu-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 16px; }
+.mu-fields { display: flex; flex-direction: column; gap: 6px; }
+.mu-label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: #71748d; }
+.mu-label > span { width: 76px; text-align: right; }
+.mu-shortcuts { display: grid; grid-template-columns: 70px repeat(12, 36px); grid-template-rows: 24px 24px; gap: 6px 4px; margin-left: auto; }
+#mu-year { grid-row: 1; grid-column: 1; height: 24px; padding: 0 4px; font-size: 12px; }
+.mu-chip.mu-y { grid-row: 2; grid-column: 1; font-weight: 600; background: #f4f5fa; }
+.mu-chip { border: 1px solid #ced4da; border-radius: 999px; padding: 0; font-size: 12px; background: #fff; color: #3d405c;
+    cursor: pointer; text-align: center; line-height: 22px; }
+.mu-chip.mu-q { font-weight: 600; background: #f4f5fa; }
+.mu-chip:hover { border-color: #5969ff; color: #3f4fe0; }
+.mu-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+.mu-chip:focus-visible { outline: 2px solid #5969ff; outline-offset: 1px; }
+.mu-card { padding: 12px 16px; margin-top: 10px; }
+.mu-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 6px; }
+.mu-name { font-size: 15px; font-weight: 600; color: #3d405c; }
+.mu-sub { font-size: 12px; color: #71748d; }
+.mu-used { margin-left: auto; font-size: 13px; color: #71748d; }
+.mu-used b { font-size: 18px; color: #3d405c; font-variant-numeric: tabular-nums; }
+.mu-grid { display: grid; grid-template-columns: 250px minmax(0, 1fr) minmax(0, 300px); gap: 16px; align-items: start; }
+@media (max-width: 1300px) { .mu-grid { grid-template-columns: 250px minmax(0, 1fr); } .mu-bars { grid-column: 1 / -1; } }
+@media (min-width: 1600px) { .mu-grid { grid-template-columns: 280px minmax(0, 1fr) minmax(0, 420px); } }
+.mu-col-title { font-size: 11px; font-weight: 600; color: #71748d; letter-spacing: .06em; text-transform: uppercase; }
+.mu-days { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; font-size: 11.5px; margin-top: 2px; }
+.mu-days > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mu-days b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.mu-table { width: 100%; font-size: 12px; margin-top: 2px; }
+.mu-table th { font-size: 11px; font-weight: 600; color: #71748d; padding: 3px 4px; border-bottom: 1px solid #e4e6ef; white-space: nowrap; }
+.mu-table td { padding: 3px 4px; border-top: 1px solid #f0f1f6; white-space: nowrap; line-height: 1.35; }
+.mu-table td.mu-pi { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.mu-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.mu-table tr.mu-total td { font-weight: 700; border-top: 1px solid #e4e6ef; }
+.mu-table .mu-zero { color: #c2c4d2; }
+.mu-eye { border: 0; background: none; color: #71748d; padding: 0 4px; border-radius: 4px; cursor: pointer; }
+.mu-eye:hover { color: #3f4fe0; background: #f1f2ff; }
+.mu-eye:disabled { color: #d5d7e3; cursor: default; background: none; }
+.mu-eye:focus-visible { outline: 2px solid #5969ff; outline-offset: 1px; }
+.mu-loading { min-height: 120px; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #71748d; }
+</style>
 
-        {#            <div class="col-12 text-left" style="margin-top: 7px;">#}
-                        <h5>Application</h5>
-                            {% if applications|length == 1 %}
-                                {% set a = applications[0] %}
-                                <span class="mt-1 ml-1">{{ a.code }}</span>
-                                <input type="hidden" value="{{ a.id }}" id="application-id">
-                            {% else %}
-                                <select id="selectpicker-app" class="selectpicker" data-live-search="true" data-width="auto">
-                                    {% set selected = 'selected' if app_id == 'all' else '' %}
-                                    <option value="all" {{ selected }}>All</option>
-                                    {% for a in applications %}
-                                        {% set selected = 'selected' if a['id'] == app_id|int else '' %}
-                                        {% set alias = '(%s)'|format(a['alias']) if a['alias'] and a['alias'] != None and a['alias'] != 'None' else '' %}
-                                        <option value="{{ a['id'] }}" {{selected}}>{{ a['code'] }} {{ alias }}</option>
-                                    {% endfor %}
-                                </select>
-                            {%  endif %}
-        {#            </div>#}
-
-                </div>
-
-                <div class="col-2">
-                    <h5> Date Range </h5>
-                    <input class="form-control" type="text" id="daterange" value="{{ start }} - {{ end }}" />
-                </div>
-
-                <div class="col-3">
-                    <h5>Resources</h5>
-                    <select id="selectpicker-resource" class="selectpicker show-tick" data-width="100%" data-key="resource_id" title="Select Resources..." multiple style="color: white">
-                        {% for r in resources %}
-                          {% set selected = 'selected' if r['id'] in selected_resources else '' %}
-                            <option {{ selected }} value="{{r['id']}}" data-content="<span class='badge' style='background: {{ r['color'] }}; color: #fff;'>{{r['name']}}</span>">{{r['name']}}</option>
+    <div class="lb-panel mu-filters">
+        <span class="lb-icon" style="width: 36px; height: 36px; flex-basis: 36px; font-size: 15px"><i class="fas fa-chart-pie"></i></span>
+        <div class="mu-fields">
+            <label class="mu-label"><span>Period</span>
+                <input class="form-control form-control-sm" type="text" id="daterange" style="width: 240px" value="{{ start }} - {{ end }}" />
+            </label>
+            {# Instruments of the selected dashboard (config:resources), or the
+               ones of config:reports when there are no dashboards #}
+            {% set shown = dashboard['instruments'] if dashboard else resources|map(attribute='id')|list %}
+            {% if dashboards %}
+                <label class="mu-label"><span>Dashboard</span>
+                    <select id="mu-dashboard" class="selectpicker" data-width="240px" title="Select a dashboard...">
+                        {% for d in dashboards %}
+                            <option value="{{ d.id }}" {{ 'selected' if d.id == dashboard.id }}>{{ d.name }}</option>
                         {% endfor %}
                     </select>
-                </div>
-
-                <div class="col-2 text-right" style="margin-top: 7px;">
-                    <a href="javascript:updateReport()" class="btn btn-primary"> Update Plots</a>
-
-    <!--                <a href="javascript:generatePdf()" class="btn btn-primary"> Generate PDF</a>-->
-                </div>
-
-            </div>
-            <div class="col-4">
-                <h5>Shortcuts</h5>
-                <div class="row mt-1 mb-2 ml-1">
-                    <label class="m-1 mt-2">Year: </label>
-                    <select id="selectpicker-year" class="selectpicker" data-width="auto">
-                        {% set selected = 'selected' if app_id == 'all' else '' %}
-                        <option value="2024">2024</option>
-                        <option value="2025">2025</option>
-                        <option value="2026" selected>2026</option>
-                    </select>
-                </div>
-
-                <div class="row">
-                    {% set monthList = [['Jan', 'Feb', 'Mar'], ['Apr', 'May', 'Jun'],['Jul', 'Aug', 'Sep'], ['Oct', 'Nov', 'Dic']] %}
-                    {% for months in monthList %}
-                        <div class="row col-12 mt-1">
-                            <div class="col-auto" >
-                                {% set key = "Q%s"|format(loop.index) %}
-                                <a href="javascript:reportShortcut('{{ key }}')" class="badge badge-dark mr-1" style="width: 50px">{{ key }}</a>
-                            </div>
-                            {% for m in months %}
-                                <div class="col-auto">
-                                    <a href="javascript:reportShortcut('{{ m }}')" class="badge badge-light mr-1" style="width: 50px">{{ m }}</a>
-                                </div>
-                            {% endfor %}
-                        </div>
+                </label>
+            {% endif %}
+            <label class="mu-label"><span>Instruments</span>
+                <select id="selectpicker-resource" class="selectpicker show-tick" data-width="240px" data-key="resource_id"
+                        title="Select instruments..." multiple data-actions-box="true"
+                        data-selected-text-format="count > 3" data-count-selected-text="{0} instruments">
+                    {% for rid in shown %}
+                        {% set r = resources_dict[rid] %}
+                        <option selected value="{{ r['id'] }}" title="{{ r['name'] }}" data-content="<span class='lb-dot' style='background: {{ r['color'] }}'></span>{{ r['name'] }}">{{ r['name'] }}</option>
                     {% endfor %}
-                </div>
-            </div>
+                </select>
+            </label>
+        </div>
+
+        <div class="mu-shortcuts" role="group" aria-label="Period shortcuts">
+            <select id="mu-year" class="form-control form-control-sm" aria-label="Year"></select>
+            <button type="button" class="mu-chip mu-y" data-key="Year" onclick="reportShortcut('Year')" title="The whole year">Year</button>
+            {% for q in ['Q1', 'Q2', 'Q3', 'Q4'] %}
+                <button type="button" class="mu-chip mu-q" style="grid-column: {{ 3 * loop.index0 + 2 }} / span 3" data-key="{{ q }}" onclick="reportShortcut('{{ q }}')">{{ q }}</button>
+            {% endfor %}
+            {% for m in ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] %}
+                <button type="button" class="mu-chip" style="grid-row: 2; grid-column: {{ loop.index + 1 }}" data-key="{{ m }}" onclick="reportShortcut('{{ m }}')">{{ m }}</button>
+            {% endfor %}
         </div>
     </div>
 
-    <div id="report-content">
-    </div>
+    <div id="report-content"></div>
 </div>
 
-
-<script>
-
-    function getArgs() {
-        var app_id = $('#application-id').val();
-
-        if (!app_id)
-            app_id = $('#selectpicker-app').selectpicker('val');
-
-        return {
-            key: last_key,
-            start: start_date,
-            end: end_date,
-            selected_resources: $('#selectpicker-resource').selectpicker('val'),
-            metric: 'all',
-            application: app_id
-        }
-    }
-    function reportShortcut(key) {
-        var ranges = {
-            Q1: [0, 1, 2, 31],
-            Q2: [3, 1, 5, 30],
-            Q3: [6, 1, 8, 30],
-            Q4: [9, 1, 11, 31],
-            Jan: [0, 1, 0, 31],
-            Feb: [1, 1, 1, 29],
-            Mar: [2, 1, 2, 31],
-            Abr: [3, 1, 3, 30],
-            May: [4, 1, 4, 31],
-            Jun: [5, 1, 5, 30],
-            Jul: [6, 1, 6, 31],
-            Aug: [7, 1, 7, 31],
-            Sep: [8, 1, 8, 30],
-            Oct: [9, 1, 9, 31],
-            Nov: [10, 1, 10, 30],
-            Dec: [11, 1, 11, 31],
-        }
-
-        var r = ranges[key];
-        var year = $('#selectpicker-year').selectpicker('val');
-        var start = new Date(year, r[0], r[1]);
-        var end = new Date(year, r[2], r[3]);
-        start_date = dateStr(start);
-        end_date = dateStr(end);
-
-        $('#daterange').data('daterangepicker').setStartDate(start);
-        $('#daterange').data('daterangepicker').setEndDate(end);
-        updateReport();
-    }
-
-    function updateReport() {
-        var args = getArgs();
-        let selected_resources = args.selected_resources;
-
-         $("#report-content").empty();
-
-        const element = document.getElementById('report-content');
-        // element.innerHTML = '';
-
-         for (let i = 0; i < selected_resources.length; ++i){
-             let resource_id = selected_resources[i];
-             let idStr = "content-resource-" + resource_id;
-
-             // Create a new element
-            const child = document.createElement('div');
-            child.id = idStr
-            child.className = "card card-body";
-            child.textContent = idStr;
-            element.appendChild(child);
-            args.selected_resources = JSON.stringify([resource_id]);
-            load_html_from_ajax(idStr, get_ajax_content('report_microscopes_usage_content', args));
-         }
-    }
-
-    function selectEntryList(key, resource_id) {
-        last_key = key;
-        var args = getArgs();
-        args.selected_resources = JSON.stringify([resource_id]);
-        show_modal_from_ajax('show-entries-modal',
-            get_ajax_content('report_microscopes_usage_entrylist', args));
-    }
-
-    function generatePdf(){
-        savePdf('report-content');
-    }
-
-</script>
+<div class="modal fade" id="mu-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document" style="max-width: {{ sdl.dialog_width }}">
+        <div class="modal-content"></div>
+    </div>
+</div>
 
 <script>
     var start_date = dateStr(new Date({{ start|tojson }}));
     var end_date = dateStr(new Date({{ end|tojson }}));
-    var last_key = null;
+    var MU_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-    $('select').selectpicker();
+    $('#selectpicker-resource').selectpicker();
+
+    // Years for the shortcuts: this year and the four before, plus the one shown
+    (function () {
+        var shown = new Date(start_date).getFullYear(), now = new Date().getFullYear();
+        var years = [];
+        for (var y = now; y >= now - 4; --y) years.push(y);
+        if (years.indexOf(shown) < 0) years.push(shown);
+        years.sort().reverse().forEach(function (y) {
+            $('#mu-year').append($('<option>').val(y).text(y).prop('selected', y === shown));
+        });
+    })();
 
     $('#daterange').daterangepicker({
         "locale": {
@@ -192,16 +129,130 @@
         },
         opens: 'left',
         ranges: {
-           'Last 30 Days': [moment().subtract(29, 'days'), moment()],
-           'Last 6 Months': [moment().subtract(6, 'months'), moment()],
-           'This Year': [moment().startOf('year'), moment().endOf('year')],
-           'Last Year': [moment().subtract(1, 'year').startOf('year'), moment().subtract(1, 'year').endOf('year')]
+            'Last 30 Days': [moment().subtract(29, 'days'), moment()],
+            'Last 6 Months': [moment().subtract(6, 'months'), moment()],
+            'This Year': [moment().startOf('year'), moment().endOf('year')],
+            'Last Year': [moment().subtract(1, 'year').startOf('year'), moment().subtract(1, 'year').endOf('year')]
         }
     }, function(start, end, label) {
         start_date = start.format('YYYY/MM/DD');
         end_date = end.format('YYYY/MM/DD');
+        updateReport();
     });
 
-    updateReport();
+    // Instruments: reload when the dropdown closes with a different selection
+    var muResources = JSON.stringify($('#selectpicker-resource').selectpicker('val'));
+    $('#selectpicker-resource').on('hidden.bs.select', function () {
+        var val = JSON.stringify($(this).selectpicker('val'));
+        if (val !== muResources) {
+            muResources = val;
+            updateReport();
+        }
+    });
 
+    // Dashboard: show its instruments, all selected, and reload
+    var MU_DASHBOARDS = {{ dashboards|tojson }};
+    var MU_RESOURCES = {
+        {% for d in dashboards %}{% for rid in d.instruments %}{% set r = resources_dict[rid] %}
+        "{{ rid }}": {name: {{ r['name']|tojson }}, color: {{ r['color']|tojson }}},{% endfor %}{% endfor %}
+    };
+    $('#mu-dashboard').selectpicker();
+    $('#mu-dashboard').on('changed.bs.select', function () {
+        var did = $(this).selectpicker('val');
+        var d = MU_DASHBOARDS.find(function (x) { return String(x.id) === did; });
+        var select = $('#selectpicker-resource').empty();
+        (d ? d.instruments : []).forEach(function (rid) {
+            var r = MU_RESOURCES[rid];
+            if (!r) return;
+            var dot = "<span class='lb-dot' style='background: " + r.color + "'></span>";
+            select.append($('<option>').val(rid).text(r.name).attr('title', r.name).attr('data-content', dot + $('<span>').text(r.name).html())
+                .prop('selected', true));
+        });
+        select.selectpicker('refresh');
+        muResources = JSON.stringify(select.selectpicker('val'));
+        updateReport();
+    });
+
+    // Another year: same quarter or month in that year
+    $('#mu-year').on('change', function () {
+        var active = $('.mu-chip.active').data('key');
+        if (active) reportShortcut(active);
+    });
+
+    /* [first month, last month] of a shortcut key (Year, Q1..Q4, Jan..Dec) */
+    function shortcutMonths(key) {
+        if (key === 'Year')
+            return [0, 11];
+        if (key[0] === 'Q') {
+            var q = parseInt(key[1]) - 1;
+            return [3 * q, 3 * q + 2];
+        }
+        var m = MU_MONTHS.indexOf(key);
+        return [m, m];
+    }
+
+    function reportShortcut(key) {
+        var months = shortcutMonths(key);
+        var year = parseInt($('#mu-year').val());
+        var start = new Date(year, months[0], 1);
+        var end = new Date(year, months[1] + 1, 0);  // last day of the month
+        start_date = dateStr(start);
+        end_date = dateStr(end);
+        $('#daterange').data('daterangepicker').setStartDate(start);
+        $('#daterange').data('daterangepicker').setEndDate(end);
+        updateReport();
+    }
+
+    /* Highlight the shortcut that matches the period, if any */
+    function markShortcut() {
+        $('.mu-chip').removeClass('active').attr('aria-pressed', 'false');
+        var year = parseInt($('#mu-year').val());
+        $('.mu-chip').each(function () {
+            var months = shortcutMonths($(this).data('key'));
+            if (dateStr(new Date(year, months[0], 1)) === start_date &&
+                dateStr(new Date(year, months[1] + 1, 0)) === end_date)
+                $(this).addClass('active').attr('aria-pressed', 'true');
+        });
+    }
+
+    function getArgs() {
+        return {
+            start: start_date,
+            end: end_date,
+            metric: 'all'
+        }
+    }
+
+    /* One card per selected instrument, in the order of the dropdown */
+    function updateReport() {
+        markShortcut();
+        var selected = ($('#selectpicker-resource').selectpicker('val') || []).map(String);
+        var content = $('#report-content').empty();
+        if (!selected.length) {
+            content.append('<div class="lb-panel mu-card mu-loading">Select one or more instruments</div>');
+            return;
+        }
+        $('#selectpicker-resource option').each(function () {
+            var rid = this.value;
+            if (selected.indexOf(rid) < 0) return;
+            var id = 'content-resource-' + rid;
+            content.append($('<div class="lb-panel mu-card">').attr('id', id)
+                .append($('<div class="mu-loading">').text('Loading ' + $(this).text() + '…')));
+            var args = getArgs();
+            args.selected_resources = JSON.stringify([parseInt(rid)]);
+            load_html_from_ajax(id, get_ajax_content('report_microscopes_usage_content', args));
+        });
+    }
+
+    /* Show a <template> of a card (the sessions of a PI) in the dialog */
+    function showMuDialog(templateId) {
+        var tpl = document.getElementById(templateId);
+        if (!tpl) return;
+        var content = $('#mu-modal .modal-content').empty().append(tpl.content.cloneNode(true));
+        // Sessions open in a new window, keeping the report
+        content.find('.sdl-body a[href]').attr({target: '_blank', rel: 'noopener'});
+        $('#mu-modal').modal('show');
+    }
+
+    updateReport();
 </script>

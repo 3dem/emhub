@@ -115,3 +115,21 @@ def session_people(booking):
         return None, None
     op = booking.operator
     return booking.owner, (op if is_staff_user(op) else None)
+
+
+def usage_drilldown(entries):
+    """ Drilldown series of the 'Bookings per PI' chart (Microscopes Usage):
+    for each PI entry (with 'label' and 'bookings'), its bookings counted
+    per user (booking owner), most bookings first. """
+    series = []
+    for e in entries:
+        counts = {}
+        for b in e['bookings']:
+            name = b.owner.name
+            counts[name] = counts.get(name, 0) + 1
+        series.append({
+            'id': e['label'],
+            'name': e['label'],
+            'data': sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        })
+    return series

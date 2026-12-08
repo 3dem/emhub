@@ -417,9 +417,10 @@ def register_content(dc):
         resources_data_usage = defaultdict(lambda: list())
 
         report_resources = dm.get_config('reports')['resources']
-        resources = [r for r in dc.get_resources()['resources']
-                     if r['name'] in report_resources]
-        resources_dict = {r['id']: r for r in resources}
+        all_resources = dc.get_resources()['resources']
+        resources = [r for r in all_resources if r['name'] in report_resources]
+        # All resources, an instrument of a dashboard may not be in the list
+        resources_dict = {r['id']: r for r in all_resources}
 
         if 'r' in kwargs:
             selected_resources = [int(v) for v in kwargs['r'].split(',')]
@@ -666,11 +667,92 @@ def register_content(dc):
             'types_colors': types_colors
         }
         data.update(range_dict)
+        # Dashboard selector of the Microscopes Usage page
+        dashboards, dashboard = _report_dashboards(kwargs.get('dashboard_id'),
+                                                   resources_dict)
+        data.update({'dashboards': dashboards, 'dashboard': dashboard})
         return data
+
+    def _report_dashboards(dashboard_id, resources_dict):
+        """ Dashboards (config:resources) the user can see, each with its
+        instruments as resource dicts, and the selected one (dashboard_id,
+        or the first). ([], None) when no dashboards are configured. """
+        from emhub.data.resource_dashboards import resolve_dashboard
+
+        dm = dc.app.dm
+        try:
+            dashboard, visible = resolve_dashboard(dm, dc.app.user,
+                                                   dashboard_id or None,
+                                                   dm.get_resources())
+        except Exception:
+            # No access to that dashboard (or to any): the first visible one
+            dashboard, visible = None, []
+            if dashboard_id:
+                return _report_dashboards(None, resources_dict)
+        result = [{'id': d['id'], 'name': d.get('name') or d['id'],
+                   'instruments': [i for i in d['instruments']
+                                   if i in resources_dict]}
+                  for d in visible]
+        result = [d for d in result if d['instruments']]
+        selected = next((d for d in result
+                         if dashboard and d['id'] == dashboard['id']),
+                        result[0] if result else None)
+        return result, selected
 
     @dc.content
     def report_microscopes_usage_content(**kwargs):
-        return report_microscopes_usage(**kwargs)
+        """ Usage of one instrument (the first selected one): days used
+        (pie), bookings per PI (table and bars, drilldown to the users of
+        each lab) and the sessions of each PI for the sessions dialog. """
+        from .report_sessions import session_people, usage_drilldown
+        from .project_activity import group_sessions_by_month
+
+        data = report_microscopes_usage(**kwargs)
+        dm = dc.app.dm
+        resources_dict = data['resources_dict']
+        rid = data['selected_resources'][0] if data['selected_resources'] else None
+        resource = resources_dict.get(rid, {})
+
+        def _items(bookings):
+            items = []
+            for b in bookings:
+                owner, staff = session_people(b)
+                for s in b.session:
+                    items.append({
+                        'session': s,
+                        'owner': owner,
+                        'staff': staff,
+                        'date': dm.dt_as_local(s.start),
+                        'resource': resource.get('name', ''),
+                        'images': s.total_movies,
+                        'size': s.total_size
+                    })
+            return items
+
+        total = data['entries'][0]
+        pis = data['entries'][1:]
+        all_items = []
+        for e in pis:
+            items = _items(e['bookings'])
+            all_items.extend(items)
+            e['groups'] = group_sessions_by_month(items)
+            e['n_sessions'] = len(items)
+        # The total entry has no bookings of its own
+        total['groups'] = group_sessions_by_month(all_items)
+        total['n_sessions'] = len(all_items)
+
+        # Days of each pie slice ('days' there is in half-day units)
+        for p in data['pie_data']:
+            p['days'] = round(p['y'] * data['period_days'] / 100, 1)
+
+        data.update({
+            'resource': resource,
+            'total_entry': total,
+            'pi_entries': pis,
+            'has_data': total['values']['data'] > 0,
+            'drilldown_data': usage_drilldown(pis)
+        })
+        return data
 
     @dc.content
     def report_sessions_distribution(**kwargs):
@@ -825,10 +907,6 @@ def register_content(dc):
     @dc.content
     def report_sessions_distribution_content(**kwargs):
         return report_sessions_distribution(**kwargs)
-
-    @dc.content
-    def report_microscopes_usage_entrylist(**kwargs):
-        return report_microscopes_usage(**kwargs)
 
     @dc.content
     def report_pis_usage(**kwargs):

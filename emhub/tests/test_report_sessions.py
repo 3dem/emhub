@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 from emhub.data.content.report_sessions import (image_bins, month_keys,
                                                 label_every, is_staff_user,
-                                                session_runner, session_people)
+                                                session_runner, session_people,
+                                                usage_drilldown)
 
 
 def _user(name, roles=()):
@@ -72,6 +73,17 @@ class TestReportSessions(unittest.TestCase):
         self.assertEqual(session_people(_b(user, staff)), (user, staff))
         self.assertEqual(session_people(_b(user, other)), (user, None))
         self.assertEqual(session_people(_b(manager)), (manager, None))
+
+    def test_usage_drilldown(self):
+        """ Bookings of each PI entry counted per booking owner. """
+        a, b = SimpleNamespace(name='Ann'), SimpleNamespace(name='Bob')
+        bk = lambda u: SimpleNamespace(owner=u)
+        entries = [{'label': 'Lab X', 'bookings': [bk(b), bk(a), bk(b)]},
+                   {'label': 'Lab Y', 'bookings': []}]
+        series = usage_drilldown(entries)
+        self.assertEqual(series[0], {'id': 'Lab X', 'name': 'Lab X',
+                                     'data': [('Bob', 2), ('Ann', 1)]})
+        self.assertEqual(series[1]['data'], [])
 
 
 if __name__ == '__main__':
