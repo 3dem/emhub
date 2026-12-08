@@ -33,6 +33,33 @@ from emtools.utils import Timer
 from emhub.utils import datetime_from_isoformat
 
 
+EXPERIMENT_DISPLAYS = ('embedded', 'modal')
+
+
+def experiment_forms_config(bconfig):
+    """ Experiment form of each resource (by name) from config:bookings.
+
+    'experiment_forms' values are either the form name, shown with the
+    global 'display.show_experiment' mode ('embedded' or 'modal'), or a dict
+    {"form": <name>, "display": "embedded" | "modal"} to set the mode of
+    that resource. Resources with no form or with an unknown mode are left out.
+
+    Returns:
+         {resource_name: {'form': <form name>, 'display': <mode>}}
+    """
+    default = (bconfig.get('display') or {}).get('show_experiment', None)
+    result = {}
+    for name, value in (bconfig.get('experiment_forms') or {}).items():
+        if isinstance(value, dict):
+            form = value.get('form', None)
+            display = value.get('display', default)
+        else:
+            form, display = value, default
+        if form and display in EXPERIMENT_DISPLAYS:
+            result[name.strip()] = {'form': form, 'display': display}
+    return result
+
+
 def register_content(dc):
 
     @dc.content
@@ -172,12 +199,19 @@ def register_content(dc):
                 args['extra'] = json.loads(kwargs['extra'])
             booking = dm.create_basic_booking(args)
 
-        display = dm.get_config('bookings')['display']
+        bconfig = dm.get_config('bookings')
         applications = [a for a in dm.get_visible_applications() if a.is_active]
+
+        # Experiment display mode by resource id: 'embedded', 'modal' or
+        # missing (no experiment form for that resource)
+        exp_forms = experiment_forms_config(bconfig)
+        experiment_modes = {r.id: exp_forms[r.name.strip()]['display']
+                            for r in dm.get_resources()
+                            if (r.name or '').strip() in exp_forms}
 
         data = {'booking': booking,
                 'applications': applications,
-                'show_experiment': display['show_experiment'],
+                'experiment_modes': experiment_modes,
                 'read_only': read_only,
                 'select_resource': select_resource
                 }
@@ -199,11 +233,8 @@ def register_content(dc):
         if 'form_values' not in kwargs and booking:
             kwargs['form_values'] = json.dumps(booking.experiment)
 
-        bconfig = dm.get_config('bookings')
-        if experiments := bconfig.get('experiment_forms', None):
-            formName = experiments.get(resource.name, None)
-        else:
-            formName = None
+        exp_forms = experiment_forms_config(dm.get_config('bookings'))
+        formName = exp_forms.get((resource.name or '').strip(), {}).get('form', None)
 
         if not formName:
             raise Exception("There is no Experiment form defined for this Instrument.")
