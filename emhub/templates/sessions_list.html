@@ -36,17 +36,21 @@
 .prj-sdate { font-size: 12px; color: #71748d; width: 48px; flex: none; }
 /* Session name and project/owner share the free width (3:2); long names are cut with an ellipsis
    inside the pill, after the T / biohazard marks */
-.prj-spill { flex: 3 1 0; min-width: 220px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.prj-spill { flex: 3 1 0; min-width: 190px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .prj-spill .badge { margin: 0 !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .prj-spill img { flex: none; }
 .prj-spill label { margin: 0; flex: none; }
 .prj-sres { font-size: 11px; width: 70px; flex: none; }
-.ses-proj { flex: 2 1 0; min-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ses-proj { width: 84px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* User / PI and Staff: the same columns as the sessions dialogs (sessions_dialog_macros.html) */
+.ses-user { width: 150px; flex: none; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ses-staff { width: 96px; flex: none; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ses-nostaff { color: #a3a6bb; }
 .ses-proj a { font-weight: 600; color: #3d405c; }
 .ses-proj a:hover { color: #5969ff; }
 .ses-proj a.ses-inactive { color: #9a9db2; }
 .ses-booking { font-size: 12px; font-weight: 500; color: #3f4fe0; border: 1px solid #c9cdfb; background: #f1f2ff;
-    border-radius: 999px; padding: 1px 9px; white-space: nowrap; flex: none; width: 136px; text-align: center; }
+    border-radius: 999px; padding: 1px 9px; white-space: nowrap; flex: none; width: 104px; text-align: center; }
 .ses-booking:hover { background: #e4e7ff; color: #2d3cc4; text-decoration: none; }
 .ses-otf { font-size: 12px; width: 84px; flex: none; white-space: nowrap; }
 .ses-otf .lb-dot { margin-right: 4px; }
@@ -147,7 +151,7 @@
 
     // Text matched by the search box
     rows.forEach(function (r) {
-        r._text = [r.shortname, r.id, r.resource, r.owner, r.otf, r.day, r.month_label,
+        r._text = [r.shortname, r.id, r.resource, r.owner, r.owner_title, r.staff_title || 'no staff', r.otf, r.day, r.month_label,
                    'booking ' + r.booking_id,
                    r.project_id ? 'project ' + r.project_id + ' project ' + pad2(r.project_id) : 'no project']
             .join(' ').toLowerCase();
@@ -193,8 +197,8 @@
               '>Project ' + pad2(r.project_id) + '</a>'
             : '<span class="lb-muted">No project</span>';
         var booking = '<a class="ses-booking" href="javascript:showBookingForm({booking_id: ' + r.booking_id + '})" ' +
-                      'title="Microscope days of this session (booking days split between its sessions)">' +
-                      'Booking ' + r.booking_id + ' · ' + r.days + ' d</a>';
+                      'title="Booking ' + r.booking_id + ': microscope days of this session (booking days split between its sessions)">' +
+                      '#' + r.booking_id + ' · ' + r.days + ' d</a>';
         var menu = '<a class="dropdown-item" href="' + esc(url('session', r.id)) + '" target="_blank" rel="noopener">Open</a>' +
                    '<a class="dropdown-item" href="' + esc(url('session_live', r.id)) + '" target="_blank" rel="noopener">Live OTF</a>' +
                    '<a class="dropdown-item" href="javascript:showBookingForm({booking_id: ' + r.booking_id + '})">Booking</a>';
@@ -208,7 +212,10 @@
             '<span class="prj-sdate" title="' + esc(r.time) + '">' + esc(r.day) + '</span>' +
             '<span class="prj-spill">' + pill + '</span>' +
             '<span class="lb-muted prj-sres">' + esc(r.resource) + '</span>' +
-            '<span class="ses-proj">' + project + '<span class="lb-muted"> · ' + esc(r.owner) + '</span></span>' +
+            '<span class="ses-proj">' + project + '</span>' +
+            '<span class="ses-user" title="' + esc(r.owner_title) + '">' + esc(r.owner) + '</span>' +
+            (r.staff ? '<span class="ses-staff" title="Staff: ' + esc(r.staff_title) + '">' + esc(r.staff) + '</span>'
+                     : '<span class="ses-staff ses-nostaff">No staff</span>') +
             booking +
             '<span class="ses-otf">' + otfDot(r.otf) + '</span>' +
             '<span class="prj-sdata"><span>' + prettySize(r.size) + '</span><span class="lb-muted">' + images(r.images) + '</span></span>' +

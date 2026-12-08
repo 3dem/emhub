@@ -44,6 +44,8 @@ from emtools.image import Thumbnail
 
 from .dc_tomo_otf import is_tomo_otf_session
 from .project_activity import split_days
+from .report_sessions import session_people
+from emhub.utils import shortname
 
 
 def register_content(dc):
@@ -293,6 +295,7 @@ def register_content(dc):
             local = dm.dt_as_local(date) if date else None
             share = day_shares.get(s.id, 0)
             pi = b.owner.get_pi() if b.owner else None
+            owner, staff = session_people(b)
             if pi is not None and is_manager:
                 labs.setdefault(pi.id, {'name': pi.name, 'count': 0})
                 labs[pi.id]['count'] += 1
@@ -310,7 +313,10 @@ def register_content(dc):
                 'resource': r.name if r else '',
                 'project_id': p.id if p else None,
                 'project_active': p.status == 'active' if p else False,
-                'owner': pairname(b.owner),
+                'owner': pairname(owner),
+                'owner_title': (owner.name + (f" · PI: {pi.name}" if pi and pi != owner else '')) if owner else '',
+                'staff': shortname(staff) if staff else '',
+                'staff_title': staff.name if staff else '',
                 'pi_id': pi.id if pi else None,
                 'booking_id': b.id,
                 'days': int(share) if share == int(share) else share,

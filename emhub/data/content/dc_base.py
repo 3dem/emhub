@@ -47,6 +47,7 @@ from emtools.utils import Pretty, Timer
 from emtools.image import Thumbnail
 from emtools.metadata import Bins, TsBins, EPU
 
+from .report_sessions import session_people
 from .project_activity import (project_activity, group_sessions_by_month,
                                split_days)
 
@@ -761,8 +762,11 @@ class DataContent:
                 session_items = []
                 for s in p.sessions:
                     r = resources.get(s.resource_id)
+                    owner, staff = session_people(bookings_by_id.get(s.booking_id))
                     session_items.append({
                         'session': s,
+                        'owner': owner,
+                        'staff': staff,
                         'date': _session_date(s),
                         'resource': r.name if r else '',
                         'images': s.images or 0,

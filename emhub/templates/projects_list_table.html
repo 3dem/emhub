@@ -3,6 +3,7 @@
    Each project with sessions has a hidden <template> with its sessions
    grouped by month, shown in the sessions dialog. #}
 {% import "entry_macros.html" as macros %}
+{% import "sessions_dialog_macros.html" as sdl %}
 {% set is_manager = current_user.is_manager %}
 
 {% set show_sessions = 'sessions' in extra_columns %}
@@ -144,21 +145,8 @@
                 </div>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
             </div>
-            <div class="modal-body prj-sessions">
-                {% for g in p.session_groups %}
-                    <div class="prj-month">
-                        <span>{{ g.month }}</span>
-                        <span class="prj-month-total">{{ g.count }} · {{ g.size|pretty_size }} · {{ images_label(g.images) }}</span>
-                    </div>
-                    {% for it in g['items'] %}
-                        <div class="prj-srow">
-                            <span class="prj-sdate">{{ it.date.strftime('%b %d') if it.date else '' }}</span>
-                            <span class="prj-spill">{{ macros.session(it.session) }}</span>
-                            <span class="lb-muted prj-sres">{{ it.resource }}</span>
-                            <span class="prj-sdata"><span>{{ it.size|pretty_size }}</span><span class="lb-muted">{{ images_label(it.images) }}</span></span>
-                        </div>
-                    {% endfor %}
-                {% endfor %}
+            <div class="modal-body prj-sessions sdl-body">
+                {{ sdl.rows(p.session_groups) }}
             </div>
         </template>
     {% endif %}

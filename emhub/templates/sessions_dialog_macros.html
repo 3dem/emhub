@@ -1,0 +1,88 @@
+{# Sessions dialogs: sessions grouped by month, one row per session with
+   date, session, User/PI, staff operator, instrument and data. Shared by
+   the Projects list (sessions of a project) and the Sessions Overview
+   report (sessions of a bar of 'Images per session').
+
+   Items (see group_sessions_by_month): session, date, resource, images,
+   size, owner (who booked it) and staff (staff operator, or None); an
+   optional 'data' dict goes in data-* attributes of the row, with its
+   date, size and images, so other dialogs can be built from the rows. #}
+{% import "entry_macros.html" as macros %}
+
+{# Dialog width that fits all the columns #}
+{% set dialog_width = '880px' %}
+
+{% macro images_label(n) -%}{{ '{:,}'.format(n) }} img{%- endmacro %}
+
+{% macro style() -%}
+<style>
+.sdl-body { max-height: 65vh; overflow-y: auto; padding-top: 4px; }
+.sdl-head, .sdl-row { display: flex; align-items: center; gap: 10px; padding: 4px 0 4px 12px; }
+.sdl-head { font-size: 11px; font-weight: 600; color: #71748d; text-transform: uppercase; letter-spacing: .05em;
+    border-bottom: 1px solid #e4e6ef; padding-bottom: 6px; position: sticky; top: -4px; background: #fff; z-index: 1; }
+.sdl-row { border-left: 2px solid #d9dcf9; }
+.sdl-row:hover { background: #f8f9fc; }
+.sdl-month { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: #71748d;
+    text-transform: uppercase; letter-spacing: .05em; margin: 14px 0 6px; }
+.sdl-month-total { font-weight: 500; text-transform: none; letter-spacing: 0; }
+.sdl-date { font-size: 12px; color: #71748d; width: 48px; flex: none; }
+.sdl-session { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.sdl-session .badge { margin: 0 !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sdl-session img, .sdl-session label { flex: none; margin: 0; }
+.sdl-user { width: 180px; flex: none; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sdl-staff { width: 120px; flex: none; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sdl-nostaff { color: #a3a6bb; }
+.sdl-res { width: 86px; flex: none; font-size: 11px; color: #71748d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sdl-data { display: flex; flex-direction: column; align-items: flex-end; width: 76px; flex: none; font-size: 12px; line-height: 1.25; }
+.sdl-data .lb-muted { font-size: 11px; }
+.sdl-head .sdl-data { flex-direction: row; font-size: 11px; }
+</style>
+{%- endmacro %}
+
+{# Full names in the tooltip, the short 'PI / User' pair in the cell #}
+{% macro user_cell(u) -%}
+    {% if u %}
+        {% set pi = u.get_pi() %}
+        <span class="sdl-user" title="{{ u.name }}{% if pi and pi != u %} · PI: {{ pi.name }}{% endif %}">{{ u|pairname }}</span>
+    {% else %}
+        <span class="sdl-user sdl-nostaff">Unknown</span>
+    {% endif %}
+{%- endmacro %}
+
+{% macro staff_cell(u) -%}
+    {% if u %}
+        <span class="sdl-staff" title="Staff: {{ u.name }}">{{ u.name|shortname }}</span>
+    {% else %}
+        <span class="sdl-staff sdl-nostaff">No staff</span>
+    {% endif %}
+{%- endmacro %}
+
+{# The month groups and rows, for a dialog's modal-body.sdl-body #}
+{% macro rows(groups) -%}
+    <div class="sdl-head">
+        <span class="sdl-date">Date</span>
+        <span class="sdl-session">Session</span>
+        <span class="sdl-user">User / PI</span>
+        <span class="sdl-staff">Staff</span>
+        <span class="sdl-res">Instrument</span>
+        <span class="sdl-data">Data</span>
+    </div>
+    {% for g in groups %}
+        <div class="sdl-month">
+            <span>{{ g.month }}</span>
+            <span class="sdl-month-total">{{ g.count }} · {{ g.size|pretty_size }} · {{ images_label(g.images) }}</span>
+        </div>
+        {% for it in g['items'] %}
+            <div class="sdl-row" data-ts="{{ it.date.timestamp()|int if it.date else 0 }}" data-month="{{ g.month }}"
+                 data-size="{{ it.size or 0 }}" data-images="{{ it.images or 0 }}"
+                 {%- for k, v in (it.data or {}).items() %} data-{{ k }}="{{ v }}"{% endfor %}>
+                <span class="sdl-date">{{ it.date.strftime('%b %d') if it.date else '' }}</span>
+                <span class="sdl-session">{{ macros.session(it.session) }}</span>
+                {{ user_cell(it.owner) }}
+                {{ staff_cell(it.staff) }}
+                <span class="sdl-res" title="{{ it.resource }}">{{ it.resource }}</span>
+                <span class="sdl-data"><span>{{ it.size|pretty_size }}</span><span class="lb-muted">{{ images_label(it.images) }}</span></span>
+            </div>
+        {% endfor %}
+    {% endfor %}
+{%- endmacro %}

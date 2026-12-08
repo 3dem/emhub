@@ -150,13 +150,11 @@ def register_content(dc):
             app_id = b.application.code
 
             if app_id not in apps_dict:
-                print(">>> Missing app: ", app_id)
                 continue
 
             pi = b.owner.get_pi()
 
             if pi is None:
-                print(">>>  None pi, user: ", b.owner.name)
                 continue
 
             # Only take into account booking type (i.e no slot, downtime, etc)
@@ -166,14 +164,8 @@ def register_content(dc):
             try:
                 update_pi_info(apps_dict[app_id][pi.id], b)
                 update_pi_info(pi_dict[pi.id], b)
-
-                if dc.app.booking_cost(b) == 0:
-                    print(">>> 0 cost booking!!!")
-                    print(b.json())
-
             except KeyError:
-                print("Got KeyError, app_id: %s, pi_id: %s"
-                      % (app_id, pi.id))
+                pass  # PI not in the application (or the PI list)
 
         result = {
             'apps_dict': apps_dict,
@@ -417,7 +409,6 @@ def register_content(dc):
         # 'data' and 'images' metrics (b.total_size / b.total_images)
         dm.preload_bookings_sessions(bookings)
         entries_usage = {}
-        entries_operators = {}
         entries_down = {}
         total_down = 0
         total_days = 0
@@ -475,12 +466,10 @@ def register_content(dc):
             start = dm.dt_as_local(b.start)
             end = dm.dt_as_local(b.end)
             d = start.date()
-            # print(f"{category}: booking: {b}")
             while d <= end.date():
                 dkey = Pretty.date(d)
                 calendar_days[dkey][category] += b.hours
                 calendar_dates[dkey] = d
-                # print(f"       - day: {Pretty.date(d)}")
                 d += timedelta(days=1)
 
         for b in bookings:
@@ -522,16 +511,6 @@ def register_content(dc):
                 _register(b, "used")
                 ts = dt.datetime.timestamp(b.end)
                 resources_data_usage[rid].append((ts * 1000, b_values['data']))
-
-                # Store entries by operator
-                if op := b.operator:
-                    if op.is_staff:
-                        opKey = op.name if op else 'Unknown'
-                        if opKey not in entries_operators:
-                            entries_operators[opKey] = _entry(opKey, opKey)
-                        entry_op = entries_operators[opKey]
-                        entry_op['days'][rid] += 1
-                        entry_op['total_days'] += 1
 
             if entry_key not in entries:
                 entries[entry_key] = _entry(entry_key, entry_label,
@@ -584,8 +563,6 @@ def register_content(dc):
             range_dict['end'].replace('/', '-'))
         start = dm.date(range_start.date())
         end = dm.date(range_end.date())
-        print(f">>>> start: {Pretty.datetime(start)}:", flush=True)
-        print(f">>>> end: {Pretty.datetime(end)}:", flush=True)
 
         period_days = (end.date() - start.date()).days + 1
         period_units = period_days * 2
@@ -594,7 +571,6 @@ def register_content(dc):
 
         for k in sorted(calendar_days):
             data = calendar_days[k]
-            print(f">>>> {k}:", flush=True)
             max_k = None
             max_v = 0
             for k2, v2 in data.items():
@@ -602,16 +578,10 @@ def register_content(dc):
                     max_v = v2
                     max_k = k2
             if max_k:
-                all_str = ','.join(f'{k2}: {v2}' for k2, v2 in data.items())
-                print(f"       - ALL: {all_str}", flush=True)
-                print(f"       - MAX: {max_k}: {max_v}", flush=True)
                 d = calendar_dates[k]
                 # Only update stats when the date is in range
                 if not (d < start.date() or d > end.date()):
                     calendar_max[max_k] += 1
-
-        # for k, v in calendar_max.items():
-        #     print(f">>>> MAX: {k}: {v}", flush=True)
 
         for k, v in entries_down.items():
             v['total_days'] = calendar_max.get(k, 0) * 2
@@ -619,10 +589,6 @@ def register_content(dc):
 
         other_total = sum(e['total_days'] for e in entries_down.values())
         unused_total = period_units - total_usage - other_total
-        #
-        print(">>>> period_days: ", period_days, flush=True)
-        print(">>>> other_total: ", other_total, flush=True)
-        print(">>>> unused_total: ", unused_total, flush=True)
 
         used_entry = _entry(key='used', label='Used', total_days=total_usage,
                             color='#3CB371')
@@ -674,7 +640,6 @@ def register_content(dc):
             'entries': entries_sorted,
             'entries_down': overall_values,
             # 'entries_overall': entries_overall,
-            'entries_operators': list(_sorted_entries(entries_operators.values())),
             'total_days': total_days,
             'total_usage': total_usage,
             'resources_dict': resources_dict,
@@ -709,55 +674,100 @@ def register_content(dc):
 
     @dc.content
     def report_sessions_distribution(**kwargs):
+        """ Sessions Overview report: sessions (more than 100 images) of
+        bookings within the period, on the selected instruments. """
+        from .report_sessions import (image_bins, month_keys, label_every,
+                                      session_runner, session_people)
+        from .project_activity import group_sessions_by_month
+
         data = report_microscopes_usage(**kwargs)
         dm = dc.app.dm  # shortcut
         sessions = dm.get_sessions()
         # Set s.booking for all sessions at once (instead of a query each)
         dm.preload_bookings_sessions(dm.get_bookings(), sessions)
         selected_resources = data['selected_resources']
+        resources_dict = data['resources_dict']
         start_date = data['start_date']
         end_date = data['end_date']
-        sessions_images = []
-        sessions_size = []
-        active_users = {}
-        biggest = [0, 0]
 
         all_users = {u.email: u for u in dm.get_users()}
         active_emails = set()
-
         for e in data['entries']:
             for u in e.get('users', []):
                 active_emails.add(u)
 
-        # Create monthly histogram for plotting (Highcharts)
-        sessions_monthly = defaultdict(lambda: [0, 0, 0])
-        # Distinct booking owners per calendar year and instrument (for users_yearly)
+        # Distinct booking owners per calendar year and instrument (all years)
         users_yearly_emails = defaultdict(lambda: defaultdict(set))
+        items = []  # sessions in the report
         for s in sessions:
-            movies = s.total_movies
             b = s.booking
-
-            if (s.resource_id not in selected_resources or b is None):
+            if s.resource_id not in selected_resources or b is None:
                 continue
-
             users_yearly_emails[s.start.year][s.resource_id].add(b.owner.email)
-
+            movies = s.total_movies
             if movies <= 100 or b.start < start_date or b.end > end_date:
                 continue
-            
-            dkey = s.start.strftime('%Y-%m-01')
-            sm = sessions_monthly[dkey]
-            sm[0] += 1
-            size = s.total_size
-            sm[1] += size
-            sm[2] += movies
-            if movies > biggest[0]:
-                biggest = [movies, size]
-            sessions_images.append(movies)
-            sessions_size.append(size)
+            r = resources_dict.get(s.resource_id, {})
+            kind, runner = session_runner(b)
+            owner, staff = session_people(b)
+            items.append({
+                'session': s,
+                'owner': owner,
+                'staff': staff,
+                'date': dm.dt_as_local(s.start),
+                'resource': r.get('name', ''),
+                'resource_id': s.resource_id,
+                'images': movies,
+                'size': s.total_size,
+                'kind': kind,
+                'runner': runner,
+                # Read by the dialogs of the 'Who ran the sessions' bars
+                'data': {'kind': kind, 'runner': runner.id, 'rid': s.resource_id}
+            })
             active_emails.add(b.owner.email)
 
-        n = len(sessions_images)
+        n = len(items)
+        total_size = sum(it['size'] for it in items)
+        total_images = sum(it['images'] for it in items)
+        biggest = max(items, key=lambda it: it['images']) if items else None
+
+        # Sessions and data per month, every month of the period
+        months = {k: {'key': k, 'label': label, 'count': 0, 'size': 0}
+                  for k, label in month_keys(start_date, end_date)}
+        for it in items:
+            m = months.get(it['date'].strftime('%Y-%m'))
+            if m:
+                m['count'] += 1
+                m['size'] += it['size']
+        months = list(months.values())
+        every = label_every(len(months))
+        for i, m in enumerate(months):
+            m['show_label'] = i % every == 0
+            if every > 1:  # Few labels shown: all of them with the year
+                m['label'] = dt.datetime.strptime(m['key'], '%Y-%m').strftime("%b ’%y")
+
+        # Images per session, with the sessions of each bin for its dialog
+        bins = image_bins([it['images'] for it in items])
+        for b in bins:
+            b_items = [items[i] for i in b.pop('indexes')]
+            b['groups'] = group_sessions_by_month(b_items)
+            b['size'] = sum(it['size'] for it in b_items)
+
+        # Who ran the sessions: staff members, or the users that booked them
+        runners = {'staff': {}, 'users': {}}
+        for it in items:
+            u = it['runner']
+            entries = runners[it['kind']]
+            if u.id not in entries:
+                entries[u.id] = {'id': u.id, 'name': u.name, 'email': u.email,
+                                 'counts': defaultdict(int), 'total': 0}
+            e = entries[u.id]
+            e['counts'][it['resource_id']] += 1
+            e['total'] += 1
+        runners = {k: sorted(v.values(), key=lambda e: (-e['total'], e['name']))
+                   for k, v in runners.items()}
+        runners_count = {k: sum(e['total'] for e in v) for k, v in runners.items()}
+        runners_max = max([e['total'] for v in runners.values() for e in v] or [1])
 
         active_pi = defaultdict(lambda: [])
         for userEmail in active_emails:
@@ -767,24 +777,10 @@ def register_content(dc):
             pi = user.get_pi() or user
             active_pi[pi.email].append(user)
 
-        users_monthly = defaultdict(lambda: 0)
-
-        def _add_user(user):
-            if user.email not in active_users:
-                dkey = user.created.strftime('%Y-%m-01')
-                users_monthly[dkey] += 1
-                active_users[user.email] = user
-
+        active_users = {}
         for piEmail, users in active_pi.items():
-            _add_user(all_users[piEmail])
-            for user in users:
-                _add_user(user)
-
-        users_monthly_data = []
-        total = 0
-        for k in sorted(users_monthly.keys()):
-            total += users_monthly[k]
-            users_monthly_data.append((k, total))
+            for user in [all_users[piEmail]] + users:
+                active_users.setdefault(user.email, user)
 
         users_yearly = {}
         for year in sorted(users_yearly_emails.keys()):
@@ -798,20 +794,32 @@ def register_content(dc):
                 'by_resource': by_resource,
                 'total': len(year_emails),
             }
+        # Instruments without users in any year are left out of the table
+        users_yearly_resources = [
+            rid for rid in selected_resources
+            if any(row['by_resource'][rid] for row in users_yearly.values())]
 
-        data.update(
-            {'sessions': sessions,
-             'sessions_monthly': [(k, v[0], v[1], v[2]) for k, v in sessions_monthly.items()],
-             'users_monthly': users_monthly_data,
-             'users_yearly': users_yearly,
-             'sessions_images': sessions_images,
-             'sessions_size': sessions_size,
-             'avg_images': sum(sessions_images) // n if n else 0,
-             'avg_size': sum(sessions_size) // n if n else 0,
-             'active_users': active_users,
-             'biggest': '%d images (%s)' % (biggest[0], Pretty.size(biggest[1]))
+        data.update({
+            'items_count': n,
+            'total_size': total_size,
+            'avg_images': total_images // n if n else 0,
+            'avg_size': total_size // n if n else 0,
+            'biggest': biggest,
+            'months': months,
+            'months_max': max([m['count'] for m in months] or [0]),
+            'months_size_max': max([m['size'] for m in months] or [0]),
+            'image_bins': bins,
+            'image_bins_max': max([b['count'] for b in bins] or [0]),
+            'runners': runners,
+            'runners_count': runners_count,
+            'runners_max': runners_max,
+            'active_users': active_users,
+            'users_yearly': users_yearly,
+            'users_yearly_resources': users_yearly_resources,
+            'resource_names': ', '.join(resources_dict[rid]['name']
+                                        for rid in selected_resources
+                                        if rid in resources_dict)
         })
-
         return data
 
     @dc.content
