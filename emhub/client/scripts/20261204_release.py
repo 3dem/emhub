@@ -81,6 +81,13 @@ Data updates for the release of Dec 4, 2026.
      also create them in the Logbooks page), and the menu of every logbook
      is set to LOGBOOK_ENTRIES_MENU in place of 'logbook_microscope'.
 
+8. Reports: the Microscopes Usage report now shows the instruments of the
+   dashboards (3.), selected in its 'Dashboard' menu, so the 'resources'
+   list of 'config:reports' is removed (the other keys are kept). Without
+   it, the reports use the instruments of the dashboards; the Sessions
+   Overview only the microscopes and FIB-SEMs among them (tags 'microscope'
+   and 'fibsem', i.e. TEM + FIBSEM).
+
 Every resource name used here is checked on the server before changing
 anything.
 
@@ -514,6 +521,10 @@ LOGBOOK_ENTRIES_MENU = [["issue_report", "Issue Report"]]
 OLD_LOGBOOK_TYPE = 'logbook_microscope'
 OLD_LOGBOOK_FORM = f'entry_form:{OLD_LOGBOOK_TYPE}'
 
+# -------------------------------- Reports --------------------------------
+# Its 'resources' list is replaced by the instruments of the dashboards
+REPORTS_CONFIG_NAME = 'config:reports'
+
 
 def log(message):
     print(f"{Pretty.now()}: {message}", flush=True)
@@ -768,6 +779,19 @@ def migrate_logbook_entries(dc, forms, dry_run):
             dc.request('delete_form', jsonData={'attrs': {'id': form['id']}})
 
 
+def update_reports(dc, forms, dry_run):
+    form = forms.get(REPORTS_CONFIG_NAME)
+    config = form['definition'] if form else {}
+    if 'resources' not in config:
+        log(f"No 'resources' in '{REPORTS_CONFIG_NAME}', nothing to remove")
+        return
+    log(Color.bold(f"Removing 'resources' from '{REPORTS_CONFIG_NAME}' "
+                   f"(id={form['id']}): {config['resources']}"))
+    del config['resources']
+    if not dry_run:
+        dc.request('update_form', jsonData={'attrs': form})
+
+
 def check_resources(dc):
     """ Check that all resources used in this script exist.
     Return the resources by name (stripped). """
@@ -798,6 +822,7 @@ def main():
         update_news(dc, args.dry_run)
         update_cancellation(dc, resources, args.dry_run)
         update_issues(dc, forms, resources, args.dry_run)
+        update_reports(dc, forms, args.dry_run)
 
     log(Color.green("Done." if not args.dry_run else "Dry run, nothing changed."))
 
