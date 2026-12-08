@@ -13,11 +13,11 @@
     {{ sdl.style() }}
 
 <style>
-.mu-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 16px; }
-.mu-fields { display: flex; flex-direction: column; gap: 6px; }
-.mu-label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: #71748d; }
-.mu-label > span { width: 76px; text-align: right; }
-.mu-shortcuts { display: grid; grid-template-columns: 70px repeat(12, 36px); grid-template-rows: 24px 24px; gap: 6px 4px; margin-left: auto; }
+.mu-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; }
+.mu-label { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.mu-label > span { font-size: 11px; font-weight: 600; color: #71748d; letter-spacing: .04em; text-transform: uppercase; line-height: 1.2; }
+.mu-period { margin-left: auto; }
+.mu-shortcuts { display: grid; grid-template-columns: 64px repeat(12, 30px); grid-template-rows: 24px 24px; gap: 6px 3px; }
 #mu-year { grid-row: 1; grid-column: 1; height: 24px; padding: 0 4px; font-size: 12px; }
 .mu-chip.mu-y { grid-row: 2; grid-column: 1; font-weight: 600; background: #f4f5fa; }
 .mu-chip { border: 1px solid #ced4da; border-radius: 999px; padding: 0; font-size: 12px; background: #fff; color: #3d405c;
@@ -50,38 +50,74 @@
 .mu-eye:hover { color: #3f4fe0; background: #f1f2ff; }
 .mu-eye:disabled { color: #d5d7e3; cursor: default; background: none; }
 .mu-eye:focus-visible { outline: 2px solid #5969ff; outline-offset: 1px; }
+/* View toggle, as in the Logbook Entries page */
+.mu-views { display: inline-flex; border: 1px solid #d5d8e3; border-radius: 8px; background: #fff; overflow: hidden; align-self: center; }
+.mu-view { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 30px; border: 0; background: none;
+    color: #71748d; font-size: 14px; cursor: pointer; padding: 0; }
+.mu-view + .mu-view { border-left: 1px solid #d5d8e3; }
+.mu-view:hover { color: #3d405c; background: #f5f6fa; }
+.mu-view.active { background: #eef0ff; color: #3f4fe0; }
+.mu-view:focus-visible { outline: 2px solid #5969ff; outline-offset: -2px; }
+.mu-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.mu-tile { padding: 10px 14px; min-width: 0; }
+.mu-k { font-size: 11px; font-weight: 600; color: #71748d; letter-spacing: .04em; text-transform: uppercase; }
+.mu-v { font-size: 22px; font-weight: 600; color: #3d405c; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.mu-note { font-weight: 400; text-transform: none; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mu-metric { border: 1px solid #ced4da; border-radius: 999px; padding: 0 10px; font-size: 12px; line-height: 22px; background: #fff; color: #3d405c; cursor: pointer; }
+.mu-metric:hover { border-color: #5969ff; color: #3f4fe0; }
+.mu-metric.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+.mu-mx-wrap { overflow-x: auto; }
+table.mu-mx { width: 100%; border-collapse: separate; border-spacing: 3px; font-size: 12px; }
+table.mu-mx th, table.mu-mx td { padding: 0; vertical-align: middle; }
+table.mu-mx .mu-mx-pi { width: 1%; text-align: left; white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
+table.mu-mx th.mu-mx-col { min-width: 96px; max-width: 0; font-weight: 400; padding-bottom: 4px; vertical-align: bottom; }
+.mu-mx-name { font-size: 12px; font-weight: 600; color: #3d405c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mu-mx-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin: 3px 0 2px; gap: 1px; }
+.mu-mx-sub { font-size: 10.5px; color: #71748d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.mu-mx th.mu-mx-tot { font-size: 11px; font-weight: 600; color: #71748d; vertical-align: bottom; padding-bottom: 4px; min-width: 70px; }
+table.mu-mx tfoot td { padding-top: 3px; border-top: 1px solid #e4e6ef; font-weight: 700; }
+.mu-cell { display: block; width: 100%; height: 24px; border: 0; border-radius: 4px; background: #f4f5fa; color: #3d405c; font-size: 12px;
+    text-align: center; line-height: 24px; padding: 0 6px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.mu-cell:hover:not(:disabled) { outline: 2px solid #3f4fe0; outline-offset: -1px; }
+.mu-cell:disabled { cursor: default; }
+.mu-cell:focus-visible { outline: 2px solid #5969ff; outline-offset: 1px; }
+.mu-cell.mu-empty { background: none; color: #c2c4d2; cursor: default; }
+.mu-cell.mu-total { background: none; font-weight: 700; }
 .mu-loading { min-height: 120px; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #71748d; }
 </style>
 
     <div class="lb-panel mu-filters">
-        <span class="lb-icon" style="width: 36px; height: 36px; flex-basis: 36px; font-size: 15px"><i class="fas fa-chart-pie"></i></span>
-        <div class="mu-fields">
-            <label class="mu-label"><span>Period</span>
-                <input class="form-control form-control-sm" type="text" id="daterange" style="width: 240px" value="{{ start }} - {{ end }}" />
-            </label>
-            {# Instruments of the selected dashboard (config:resources), or the
-               ones of config:reports when there are no dashboards #}
-            {% set shown = dashboard['instruments'] if dashboard else resources|map(attribute='id')|list %}
-            {% if dashboards %}
-                <label class="mu-label"><span>Dashboard</span>
-                    <select id="mu-dashboard" class="selectpicker" data-width="240px" title="Select a dashboard...">
-                        {% for d in dashboards %}
-                            <option value="{{ d.id }}" {{ 'selected' if d.id == dashboard.id }}>{{ d.name }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-            {% endif %}
-            <label class="mu-label"><span>Instruments</span>
-                <select id="selectpicker-resource" class="selectpicker show-tick" data-width="240px" data-key="resource_id"
-                        title="Select instruments..." multiple data-actions-box="true"
-                        data-selected-text-format="count > 3" data-count-selected-text="{0} instruments">
-                    {% for rid in shown %}
-                        {% set r = resources_dict[rid] %}
-                        <option selected value="{{ r['id'] }}" title="{{ r['name'] }}" data-content="<span class='lb-dot' style='background: {{ r['color'] }}'></span>{{ r['name'] }}">{{ r['name'] }}</option>
+        <div class="mu-views" role="group" aria-label="View">
+            {% for v, icon, label in [('pie', 'fa-chart-pie', 'Pie charts per instrument'), ('matrix', 'fa-th', 'PI × instrument matrix')] %}
+                <button type="button" class="mu-view{{ ' active' if view == v }}" data-view="{{ v }}" aria-pressed="{{ 'true' if view == v else 'false' }}"
+                        title="{{ label }}" aria-label="{{ label }}" onclick="setMuView('{{ v }}')"><i class="fas {{ icon }}"></i></button>
+            {% endfor %}
+        </div>
+        {# Instruments of the selected dashboard (config:resources), or the
+           ones of config:reports when there are no dashboards #}
+        {% set shown = dashboard['instruments'] if dashboard else resources|map(attribute='id')|list %}
+        {% if dashboards %}
+            <label class="mu-label"><span>Dashboard</span>
+                <select id="mu-dashboard" class="selectpicker" data-width="130px" title="Select a dashboard...">
+                    {% for d in dashboards %}
+                        <option value="{{ d.id }}" {{ 'selected' if d.id == dashboard.id }}>{{ d.name }}</option>
                     {% endfor %}
                 </select>
             </label>
-        </div>
+        {% endif %}
+        <label class="mu-label"><span>Instruments</span>
+            <select id="selectpicker-resource" class="selectpicker show-tick" data-width="170px" data-key="resource_id"
+                    title="Select instruments..." multiple data-actions-box="true"
+                    data-selected-text-format="count > 3" data-count-selected-text="{0} instruments">
+                {% for rid in shown %}
+                    {% set r = resources_dict[rid] %}
+                    <option selected value="{{ r['id'] }}" title="{{ r['name'] }}" data-content="<span class='lb-dot' style='background: {{ r['color'] }}'></span>{{ r['name'] }}">{{ r['name'] }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="mu-label mu-period"><span>Period</span>
+            <input class="form-control form-control-sm" type="text" id="daterange" style="width: 180px" value="{{ start }} - {{ end }}" />
+        </label>
 
         <div class="mu-shortcuts" role="group" aria-label="Period shortcuts">
             <select id="mu-year" class="form-control form-control-sm" aria-label="Year"></select>
@@ -223,19 +259,93 @@
         }
     }
 
-    /* One card per selected instrument, in the order of the dropdown */
+    /* View: 'pie' (one card per instrument) or 'matrix' (PI x instrument),
+       kept in the 'view' argument of the page URL */
+    var muView = {{ view|tojson }};
+
+    function setMuView(view) {
+        if (view === muView) return;
+        muView = view;
+        $('.mu-view').each(function () {
+            var on = $(this).data('view') === view;
+            $(this).toggleClass('active', on).attr('aria-pressed', on ? 'true' : 'false');
+        });
+        var url = new URL(window.location.href);
+        if (view === 'pie') url.searchParams.delete('view');
+        else url.searchParams.set('view', view);
+        history.replaceState(history.state, '', url.toString());
+        updateReport();
+    }
+
+    function muFormatSize(bytes) {
+        var tb = bytes / 1024 ** 4;
+        if (tb >= 1) return (tb >= 10 ? tb.toFixed(0) : tb.toFixed(1)) + ' TB';
+        var gb = bytes / 1024 ** 3;
+        if (gb < 1) return Math.max(1, Math.round(bytes / 1024 ** 2)) + ' MB';
+        return (gb >= 10 ? gb.toFixed(0) : gb.toFixed(1)) + ' GB';
+    }
+
+    function muFormat(metric, v) {
+        if (metric === 'days') return String(Math.round(v * 10) / 10);
+        if (metric === 'data') return muFormatSize(v);
+        if (metric === 'images') {
+            if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+            if (v >= 1e3) return Math.round(v / 1e3) + 'k';
+            return String(v);
+        }
+        return String(Math.round(v));
+    }
+
+    /* Matrix: show a metric in the cells, shaded by its value */
+    function muMatrixMetric(metric) {
+        window.muMetric = metric;
+        $('.mu-metric').each(function () {
+            var on = $(this).data('metric') === metric;
+            $(this).toggleClass('active', on).attr('aria-pressed', on ? 'true' : 'false');
+        });
+        var cells = $('#report-content .mu-cell[data-' + metric + ']');
+        var max = 0;
+        cells.not('.mu-total').each(function () { max = Math.max(max, parseFloat($(this).attr('data-' + metric)) || 0); });
+        cells.each(function () {
+            var cell = $(this), v = parseFloat(cell.attr('data-' + metric)) || 0;
+            cell.text(v ? muFormat(metric, v) : '·');
+            if (cell.hasClass('mu-total')) return;
+            var f = max ? v / max : 0;
+            cell.css({background: v ? 'rgba(89, 105, 255, ' + (0.1 + 0.75 * f).toFixed(3) + ')' : '#f4f5fa',
+                      color: f > 0.5 ? '#fff' : (v ? '#3d405c' : '#c2c4d2')});
+        });
+    }
+
+    /* Each reload uses new container ids, so a late answer of a previous one is dropped */
+    var muLoad = 0;
+
     function updateReport() {
         markShortcut();
+        ++muLoad;
         var selected = ($('#selectpicker-resource').selectpicker('val') || []).map(String);
         var content = $('#report-content').empty();
         if (!selected.length) {
             content.append('<div class="lb-panel mu-card mu-loading">Select one or more instruments</div>');
             return;
         }
+        if (muView === 'matrix') {
+            // In the order of the dropdown
+            var rids = [];
+            $('#selectpicker-resource option').each(function () {
+                if (selected.indexOf(this.value) >= 0) rids.push(parseInt(this.value));
+            });
+            content.append($('<div>').attr('id', 'content-matrix-' + muLoad)
+                .append('<div class="lb-panel mu-card mu-loading">Loading the matrix…</div>'));
+            var margs = getArgs();
+            margs.selected_resources = JSON.stringify(rids);
+            load_html_from_ajax('content-matrix-' + muLoad, get_ajax_content('report_microscopes_usage_matrix', margs));
+            return;
+        }
+        // One card per selected instrument, in the order of the dropdown
         $('#selectpicker-resource option').each(function () {
             var rid = this.value;
             if (selected.indexOf(rid) < 0) return;
-            var id = 'content-resource-' + rid;
+            var id = 'content-resource-' + rid + '-' + muLoad;
             content.append($('<div class="lb-panel mu-card">').attr('id', id)
                 .append($('<div class="mu-loading">').text('Loading ' + $(this).text() + '…')));
             var args = getArgs();

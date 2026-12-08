@@ -1,0 +1,144 @@
+{# Matrix view of the Microscopes Usage report: summary tiles and one table
+   with a row per PI and a column per selected instrument (time used in the
+   header). The cells show bookings, days, data or images (chips) and open
+   the sessions of that PI on that instrument. Dialogs are <template>s. #}
+{% import "sessions_dialog_macros.html" as sdl %}
+
+{% macro dot(color) -%}<span class="lb-dot" style="background: {{ color }}"></span>{%- endmacro %}
+{% macro days(v) -%}{{ v|round(1)|string|replace('.0', '') }}{%- endmacro %}
+{% set period_str = start_date.strftime('%b %-d, %Y') ~ ' – ' ~ end_date.strftime('%b %-d, %Y') if start_date else '' %}
+{% set has_data = totals['data'] > 0 %}
+
+{% if not columns %}
+    <div class="lb-panel mu-card mu-loading">Select one or more instruments</div>
+{% else %}
+
+<div class="mu-tiles">
+    {% for k, v, note in [
+        ('Instrument time used', '{:.0f}%'.format(100 * used / instrument_days) if instrument_days else '–', days(used) ~ ' of ' ~ instrument_days ~ ' instrument-days'),
+        ('Bookings', '{:,}'.format(totals['count']), rows|length ~ ' PIs and groups'),
+        ('Data collected', totals['data']|pretty_size if has_data else '–', '{:,}'.format(totals['images']) ~ ' images' if has_data else 'no data on these instruments'),
+        ('Service days', days(service), 'cryo-cycle, maintenance, repair…'),
+        ('Unused', days(unused) ~ ' days', period_str)
+    ] %}
+        <div class="lb-panel mu-tile">
+            <div class="mu-k">{{ k }}</div>
+            <div class="mu-v">{{ v }}</div>
+            <div class="mu-k mu-note" title="{{ note }}">{{ note }}</div>
+        </div>
+    {% endfor %}
+</div>
+
+<div class="lb-panel mu-card">
+    <div class="d-flex flex-wrap align-items-center" style="gap: 6px 8px; margin-bottom: 6px">
+        <span class="mu-name mr-1">Usage by {{ selected_apps[0].code if selected_apps }} PI and instrument</span>
+        {% for m, label in [('count', 'Bookings'), ('days', 'Days'), ('data', 'Data'), ('images', 'Images')] if has_data or m not in ('data', 'images') %}
+            <button type="button" class="mu-metric" data-metric="{{ m }}" onclick="muMatrixMetric('{{ m }}')">{{ label }}</button>
+        {% endfor %}
+        <span class="mu-sub ml-auto">Click a cell for its sessions · darker = more</span>
+    </div>
+
+    <div class="mu-mx-wrap">
+    <table class="mu-mx">
+        <thead><tr>
+            <th class="mu-mx-pi"></th>
+            {% for c in columns %}
+                {% set r = c.resource %}
+                {% set pd = c.period_days or 1 %}
+                <th class="mu-mx-col" title="{{ r['name'] }}: {{ days(c.used) }} days used, {{ days(c.service) }} in service, {{ days(c.unused) }} unused of {{ c.period_days }}">
+                    <div class="mu-mx-name">{{ dot(r['color']) }}{{ r['name'] }}</div>
+                    <div class="mu-mx-bar">
+                        <span style="width: {{ 100 * c.used / pd }}%; background: #5969ff"></span>
+                        <span style="width: {{ 100 * c.service / pd }}%; background: #f2b84b"></span>
+                        <span style="flex: 1; background: #e1e2ee"></span>
+                    </div>
+                    <div class="mu-mx-sub">{{ '{:.0f}%'.format(100 * c.used / pd) }} used{% if c.service %} · {{ days(c.service) }} d service{% endif %}</div>
+                </th>
+            {% endfor %}
+            <th class="mu-mx-tot">Total</th>
+        </tr></thead>
+        <tbody>
+            {% for row in rows %}
+                {% set ri = loop.index0 %}
+                <tr>
+                    <td class="mu-mx-pi" title="{{ row.label }}">{{ dot(row.color) }}{{ row.label|shortname }}</td>
+                    {% for c in columns %}
+                        {% set rid = c.resource['id'] %}
+                        {% set cell = row.cells.get(rid) %}
+                        <td>
+                            {% if cell %}
+                                <button type="button" class="mu-cell" {{ 'disabled' if not cell.n_sessions }}
+                                        data-count="{{ cell.count }}" data-days="{{ cell.days }}" data-data="{{ cell.data }}" data-images="{{ cell.images }}"
+                                        onclick="showMuDialog('mu-mx-{{ ri }}-{{ rid }}')"
+                                        title="{{ row.label }} · {{ c.resource['name'] }}: {{ cell.count }} bookings, {{ days(cell.days) }} days{% if cell.data %}, {{ cell.data|pretty_size }}{% endif %} · {{ cell.n_sessions }} sessions"></button>
+                            {% else %}
+                                <span class="mu-cell mu-empty">·</span>
+                            {% endif %}
+                        </td>
+                    {% endfor %}
+                    <td class="mu-mx-tot">
+                        <button type="button" class="mu-cell mu-total" {{ 'disabled' if not row.n_sessions }}
+                                data-count="{{ row['values']['count'] }}" data-days="{{ row['values']['days'] }}" data-data="{{ row['values']['data'] }}" data-images="{{ row['values']['images'] }}"
+                                onclick="showMuDialog('mu-mx-{{ ri }}-all')" title="All {{ row.n_sessions }} sessions of {{ row.label }}"></button>
+                    </td>
+                </tr>
+            {% else %}
+                <tr><td colspan="{{ columns|length + 2 }}" class="lb-muted" style="padding: 10px 4px">No bookings from PIs of the application in this period.</td></tr>
+            {% endfor %}
+        </tbody>
+        <tfoot><tr>
+            <td class="mu-mx-pi">All PIs</td>
+            {% for c in columns %}
+                <td><span class="mu-cell mu-total" data-count="{{ c['values']['count'] }}" data-days="{{ c['values']['days'] }}" data-data="{{ c['values']['data'] }}" data-images="{{ c['values']['images'] }}"></span></td>
+            {% endfor %}
+            <td class="mu-mx-tot"><span class="mu-cell mu-total" data-count="{{ totals['count'] }}" data-days="{{ totals['days'] }}" data-data="{{ totals['data'] }}" data-images="{{ totals['images'] }}"></span></td>
+        </tr></tfoot>
+    </table>
+    </div>
+
+    <div class="d-flex flex-wrap mt-2" style="gap: 4px 14px; font-size: 11.5px; color: #71748d">
+        <span>{{ dot('#5969ff') }}Used days</span>
+        <span>{{ dot('#f2b84b') }}Cryo-cycle, maintenance, repair, training, special</span>
+        <span>{{ dot('#e1e2ee') }}Unused</span>
+    </div>
+</div>
+
+{# Sessions of each cell and of each PI (row total) #}
+{% for row in rows %}
+    {% set ri = loop.index0 %}
+    {% for c in columns %}
+        {% set cell = row.cells.get(c.resource['id']) %}
+        {% if cell and cell.n_sessions %}
+            <template id="mu-mx-{{ ri }}-{{ c.resource['id'] }}">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title mb-0">{{ row.label }} · {{ c.resource['name'] }} · {{ cell.n_sessions }} session{{ 's' if cell.n_sessions != 1 }}</h5>
+                        <div class="lb-muted" style="font-size: 12px">{{ cell.count }} booking{{ 's' if cell.count != 1 }} · {{ period_str }}</div>
+                    </div>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                </div>
+                <div class="modal-body sdl-body">{{ sdl.rows(cell.groups) }}</div>
+            </template>
+        {% endif %}
+    {% endfor %}
+    {% if row.n_sessions %}
+        <template id="mu-mx-{{ ri }}-all">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title mb-0">{{ row.label }} · {{ row.n_sessions }} session{{ 's' if row.n_sessions != 1 }}</h5>
+                    <div class="lb-muted" style="font-size: 12px">{{ row['values']['count'] }} bookings on {{ row.cells|length }} instrument{{ 's' if row.cells|length != 1 }} · {{ period_str }}</div>
+                </div>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body sdl-body">{{ sdl.rows(row.groups) }}</div>
+        </template>
+    {% endif %}
+{% endfor %}
+
+<script>
+    // The metric shown, kept when the report reloads
+    if (!window.muMetric || !$('.mu-metric[data-metric=' + window.muMetric + ']').length)
+        window.muMetric = 'count';
+    muMatrixMetric(window.muMetric);
+</script>
+{% endif %}

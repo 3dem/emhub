@@ -38,6 +38,9 @@ from emtools.utils import Pretty, Color
 from emhub.utils import (shortname, get_quarter, pretty_quarter, pretty_date,
                          datetime_from_isoformat)
 
+# Resource tags of the instruments in the Sessions Overview report
+SESSION_RESOURCE_TAGS = ['microscope', 'fibsem']
+
 
 def register_content(dc):
     import flask
@@ -416,11 +419,27 @@ def register_content(dc):
         selected_entry = None
         resources_data_usage = defaultdict(lambda: list())
 
-        report_resources = dm.get_config('reports')['resources']
         all_resources = dc.get_resources()['resources']
-        resources = [r for r in all_resources if r['name'] in report_resources]
         # All resources, an instrument of a dashboard may not be in the list
         resources_dict = {r['id']: r for r in all_resources}
+        report_resources = (dm.get_config('reports') or {}).get('resources')
+        if report_resources is not None:
+            resources = [r for r in all_resources
+                         if r['name'] in report_resources]
+        else:
+            # The instruments of the dashboards (config:resources), in order
+            from emhub.data.resource_dashboards import get_dashboards
+            ids = []
+            for d in get_dashboards(dm):
+                ids.extend(i for i in d['instruments']
+                           if i in resources_dict and i not in ids)
+            resources = ([resources_dict[i] for i in ids] if ids
+                         else all_resources)
+        # Only resources with any of these tags (e.g. microscopes for the
+        # Sessions Overview), also when selecting all of them by default
+        if resource_tags := kwargs.get('resource_tags'):
+            resources = [r for r in resources
+                         if set(r['tags'].split()) & set(resource_tags)]
 
         if 'r' in kwargs:
             selected_resources = [int(v) for v in kwargs['r'].split(',')]
@@ -670,7 +689,10 @@ def register_content(dc):
         # Dashboard selector of the Microscopes Usage page
         dashboards, dashboard = _report_dashboards(kwargs.get('dashboard_id'),
                                                    resources_dict)
-        data.update({'dashboards': dashboards, 'dashboard': dashboard})
+        data.update({'dashboards': dashboards, 'dashboard': dashboard,
+                     # Page view: 'pie' (a card per instrument) or 'matrix'
+                     'view': ('matrix' if kwargs.get('view') == 'matrix'
+                              else 'pie')})
         return data
 
     def _report_dashboards(dashboard_id, resources_dict):
@@ -699,35 +721,115 @@ def register_content(dc):
                         result[0] if result else None)
         return result, selected
 
+    def _session_items(bookings, resource_name):
+        """ Sessions of the bookings, as items of the sessions dialog
+        (sessions_dialog_macros.rows, after group_sessions_by_month). """
+        from .report_sessions import session_people
+
+        dm = dc.app.dm
+        items = []
+        for b in bookings:
+            owner, staff = session_people(b)
+            for s in b.session:
+                items.append({
+                    'session': s,
+                    'owner': owner,
+                    'staff': staff,
+                    'date': dm.dt_as_local(s.start),
+                    'resource': resource_name,
+                    'images': s.total_movies,
+                    'size': s.total_size
+                })
+        return items
+
+    @dc.content
+    def report_microscopes_usage_matrix(**kwargs):
+        """ Matrix view of the Microscopes Usage report: bookings, days,
+        data and images of each PI (rows) on each selected instrument
+        (columns), with the days used, in service and unused of each
+        instrument, and the sessions of each cell for the dialog. """
+        from .project_activity import group_sessions_by_month
+
+        if 'selected_resources' in kwargs:
+            rids = [int(v) for v in json.loads(kwargs['selected_resources'])]
+        else:
+            rids = report_microscopes_usage(**kwargs)['selected_resources']
+        metrics = ['count', 'days', 'data', 'images']
+
+        def _values():
+            return {m: 0 for m in metrics}
+
+        columns, rows = [], {}
+        data = None
+        for rid in rids:
+            args = dict(kwargs, selected_resources=json.dumps([rid]))
+            data = report_microscopes_usage(**args)
+            resource = data['resources_dict'].get(rid)
+            if resource is None:
+                continue
+            ed = data['entries_down']
+            service = sum(ed[k] for k in data['types_colors'])
+            col = {'resource': resource, 'used': ed['used'],
+                   'service': service, 'unused': ed['unused'],
+                   'period_days': data['period_days'], 'values': _values()}
+            columns.append(col)
+            for e in data['entries'][1:]:
+                row = rows.setdefault(e['key'], {
+                    'key': e['key'], 'label': e['label'], 'color': e['color'],
+                    'cells': {}, 'values': _values(), 'items': []})
+                items = _session_items(e['bookings'], resource['name'])
+                v = e['values']
+                cell = {'count': v['count'], 'days': v['days'] / 2,
+                        'data': v['data'], 'images': v['images'],
+                        'groups': group_sessions_by_month(items),
+                        'n_sessions': len(items)}
+                row['cells'][rid] = cell
+                row['items'].extend(items)
+                for m in metrics:
+                    row['values'][m] += cell[m]
+                    col['values'][m] += cell[m]
+
+        rows = sorted(rows.values(),
+                      key=lambda r: (-r['values']['count'], r['label']))
+        for r in rows:
+            r['groups'] = group_sessions_by_month(r.pop('items'))
+            r['n_sessions'] = sum(c['n_sessions'] for c in r['cells'].values())
+        totals = _values()
+        for c in columns:
+            for m in metrics:
+                totals[m] += c['values'][m]
+        period_days = columns[0]['period_days'] if columns else 0
+        result = {
+            'columns': columns,
+            'rows': rows,
+            'totals': totals,
+            'used': sum(c['used'] for c in columns),
+            'service': sum(c['service'] for c in columns),
+            'unused': sum(c['unused'] for c in columns),
+            'instrument_days': period_days * len(columns),
+            'period_days': period_days,
+            'metric': kwargs.get('metric_view', 'count'),
+            'selected_apps': data['selected_apps'] if data else [],
+            'start_date': data['start_date'] if data else None,
+            'end_date': data['end_date'] if data else None,
+        }
+        return result
+
     @dc.content
     def report_microscopes_usage_content(**kwargs):
         """ Usage of one instrument (the first selected one): days used
         (pie), bookings per PI (table and bars, drilldown to the users of
         each lab) and the sessions of each PI for the sessions dialog. """
-        from .report_sessions import session_people, usage_drilldown
+        from .report_sessions import usage_drilldown
         from .project_activity import group_sessions_by_month
 
         data = report_microscopes_usage(**kwargs)
-        dm = dc.app.dm
         resources_dict = data['resources_dict']
         rid = data['selected_resources'][0] if data['selected_resources'] else None
         resource = resources_dict.get(rid, {})
 
         def _items(bookings):
-            items = []
-            for b in bookings:
-                owner, staff = session_people(b)
-                for s in b.session:
-                    items.append({
-                        'session': s,
-                        'owner': owner,
-                        'staff': staff,
-                        'date': dm.dt_as_local(s.start),
-                        'resource': resource.get('name', ''),
-                        'images': s.total_movies,
-                        'size': s.total_size
-                    })
-            return items
+            return _session_items(bookings, resource.get('name', ''))
 
         total = data['entries'][0]
         pis = data['entries'][1:]
@@ -762,7 +864,9 @@ def register_content(dc):
                                       session_runner, session_people)
         from .project_activity import group_sessions_by_month
 
-        data = report_microscopes_usage(**kwargs)
+        # Instruments with sessions: microscopes and FIB-SEMs
+        data = report_microscopes_usage(resource_tags=SESSION_RESOURCE_TAGS,
+                                        **kwargs)
         dm = dc.app.dm  # shortcut
         sessions = dm.get_sessions()
         # Set s.booking for all sessions at once (instead of a query each)
