@@ -19,7 +19,7 @@
 <div class="container-fluid dashboard-content lb-page">
     <!-- Header -->
     {% set title = "History — " ~ item.title %}
-    {% set navigation = [('Admin', ''), ('Inventories', url_for_content('inventories')), (inventory.title, url_for_content('inventory', inventory=inventory.id)), ('History', '')] %}
+    {% set navigation = [('Inventories', url_for_content('inventories')), (inventory.title, url_for_content('inventory', inventory=inventory.id)), ('History', '')] %}
     {% include 'include_header.html' %}
 
     <div class="lb-panel d-flex flex-wrap align-items-center mb-3" style="gap: 16px; padding: 14px 18px">

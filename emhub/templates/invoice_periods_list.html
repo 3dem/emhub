@@ -3,7 +3,6 @@
 <div class="container-fluid dashboard-content">
     <!-- Header -->
     {% set title = "Invoice Periods List" %}
-    {% set navigation = [('Admin', ''), ('Invoices', '')] %}
     {% include 'include_header.html' %}
     {% set is_admin = current_user.is_manager %}
     {% set period_url = 'invoice_period' if is_admin else 'reports_invoices_lab' %}

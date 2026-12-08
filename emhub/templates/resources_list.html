@@ -94,7 +94,6 @@
 <div class="container-fluid dashboard-content lb-page">
     <!-- Header -->
     {% set title = "Resources" %}
-    {% set navigation = [('Admin', ''), ('Resources', '')] %}
     {% include 'include_header.html' %}
 
     {% set n_active = resources|selectattr('status', 'equalto', 'active')|list|length %}
