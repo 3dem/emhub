@@ -610,17 +610,11 @@ def poll_active_sessions():
 @flask_login.login_required
 def create_session():
     """ Managers, or users of the booking owner's lab or editors of the
-    booking project (as in the Create Session form). """
+    booking project (as in the Create Session form). Non-managers own the
+    sessions they create; managers can set any owner. The project/sample
+    must be of the owner's lab (DataManager.check_create_session). """
     def _create(**attrs):
-        user = app.user
-        if not user.is_manager:
-            b = app.dm.get_booking_by(id=int(attrs['booking_id']))
-            if b is None:
-                raise Exception(f"Invalid booking id: {attrs['booking_id']}")
-            if not (user.same_pi(b.owner) or
-                    (b.project and user.can_edit_project(b.project))):
-                raise Exception("You can not create Sessions for this Booking. "
-                                "Only members of the same lab can do it.")
+        app.dm.check_create_session(attrs)
         return app.dm.create_session(**attrs)
 
     return handle_session(_create)
@@ -685,14 +679,17 @@ def get_session_users():
     def _session_users(**attrs):
         session = app.dm.get_session_by(id=attrs['id'])
         b = session.booking
+        # Session owner (may differ from the booking owner), its lab
+        # group is used for the data folders
+        owner = session.owner
         users = {
-            'owner': _user(b.owner),
+            'owner': _user(owner),
             'operator': _user(b.operator),
             'creator': _user(b.creator),
-            'group': app.dm.get_user_group(b.owner)
+            'group': app.dm.get_user_group(owner)
         }
-        if b.owner and b.owner.get_pi():
-            users['pi'] = _user(b.owner.get_pi())
+        if owner and owner.get_pi():
+            users['pi'] = _user(owner.get_pi())
 
         return users
 

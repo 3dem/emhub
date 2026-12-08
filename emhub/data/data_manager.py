@@ -877,6 +877,86 @@ class DataManager(DbManager):
         """ This should return a single Session or None. """
         return self.__item_by(self.Session, **kwargs)
 
+    @staticmethod
+    def same_lab(u1, u2):
+        """ True if both users are the same or have the same PI
+        (users without a PI are only in their own lab). """
+        if u1 is None or u2 is None:
+            return False
+        pi = u1.get_pi()
+        return u1 == u2 or (pi is not None and pi == u2.get_pi())
+
+    def check_create_session(self, attrs):
+        """ Check that the logged user can create a session from the
+        booking in attrs['booking_id'] and set its owner, project and
+        sample in attrs['extra'] ('owner_id', 'project_id', 'sample_id').
+
+        - Non-managers: members of the booking owner's lab or editors of the
+          booking's project. The owner is the logged user.
+        - Managers: any booking; the owner is extra['owner_id'] (any active
+          user, from any lab) or the booking owner.
+        - The project (optional here) must be of the owner's lab or editable
+          by the owner, and the sample (optional) an entry of type 'sample'
+          of that project.
+
+        Returns the owner (User). Raises an Exception if not allowed.
+        """
+        user = self._user
+        b = self.get_booking_by(id=int(attrs.get('booking_id') or 0))
+        if b is None:
+            raise Exception(f"Invalid booking id: {attrs.get('booking_id')}")
+
+        extra = attrs.get('extra') or {}
+        attrs['extra'] = extra
+
+        def _int(key):
+            try:
+                return int(extra.get(key) or 0)
+            except (TypeError, ValueError):
+                raise Exception(f"Invalid {key}: {extra.get(key)}")
+
+        if user.is_manager:
+            oid = _int('owner_id')
+            owner = self.get_user_by(id=oid) if oid else b.owner
+            if owner is None or (oid and not owner.is_active):
+                raise Exception(f"Invalid session owner (id={oid}).")
+        else:
+            if not (user.same_pi(b.owner) or
+                    (b.project and user.can_edit_project(b.project))):
+                raise Exception("You can not create Sessions for this Booking. "
+                                "Only members of the same lab can do it.")
+            owner = user
+
+        pid, sid = _int('project_id'), _int('sample_id')
+        project = self.get_project_by(id=pid) if pid else None
+        if pid and project is None:
+            raise Exception(f"Invalid project id: {pid}")
+
+        # Projects of the owner's lab, or shared with the owner as an
+        # editor (not User.can_edit_project, that allows any project to
+        # managers: the owner's role does not matter here)
+        def _owner_project(p):
+            return (self.same_lab(owner, p.user) or
+                    (p.user_can_edit and str(owner.id) in
+                     [str(i) for i in p.collaborators_ids]))
+
+        if project and not _owner_project(project):
+            raise Exception(f"Project '{project.title}' is not a project of "
+                            f"the lab of the session owner ({owner.name}).")
+
+        if sid:
+            sample = self.get_entry_by(id=sid)
+            if sample is None or sample.type != 'sample':
+                raise Exception(f"Invalid sample id: {sid}")
+            if project is None or sample.project_id != project.id:
+                raise Exception("The sample does not belong to the "
+                                "selected project.")
+
+        extra['owner_id'] = owner.id
+        extra['project_id'] = pid
+        extra['sample_id'] = sid
+        return owner
+
     def create_session(self, **attrs):
         """ Add a new session row. """
 

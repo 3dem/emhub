@@ -1071,11 +1071,29 @@ def create_data_models(dm):
 
         @property
         def owner_id(self):
+            """ Session owner: extra['owner_id'] (set when the session is
+            created, e.g. a lab member creating it from another member's
+            booking) or the booking owner (older sessions). """
+            if oid := int(self.__getExtra('owner_id', 0) or 0):
+                return oid
             return self.booking.owner_id if self.booking else None
 
         @property
         def owner(self):
+            if oid := int(self.__getExtra('owner_id', 0) or 0):
+                if u := dm.get_user_by(id=oid):
+                    return u
             return self.booking.owner if self.booking else None
+
+        @property
+        def sample_id(self):
+            """ Id of the 'sample' entry (of the session project). """
+            return int(self.__getExtra('sample_id', 0) or 0)
+
+        @property
+        def sample(self):
+            sid = self.sample_id
+            return dm.get_entry_by(id=sid) if sid else None
 
         @property
         def project_id(self):

@@ -260,7 +260,9 @@ def register_content(dc):
                 a = b.application
                 if a is None or a.allows_access(user):
                     # Non-managers only see the sessions of their lab
-                    if is_manager or user.same_pi(b.owner.get_pi()):
+                    # (booking owner's lab or the session owner's lab)
+                    if (is_manager or user.same_pi(b.owner.get_pi())
+                            or user.same_pi(s.owner)):
                         sessions.append(s)
 
         # Project of each session (same as s.project), resolved from ids
@@ -294,7 +296,8 @@ def register_content(dc):
             date = s.start or b.start
             local = dm.dt_as_local(date) if date else None
             share = day_shares.get(s.id, 0)
-            pi = b.owner.get_pi() if b.owner else None
+            owner = s.owner
+            pi = owner.get_pi() if owner else None
             owner, staff = session_people(b)
             if pi is not None and is_manager:
                 labs.setdefault(pi.id, {'name': pi.name, 'count': 0})
