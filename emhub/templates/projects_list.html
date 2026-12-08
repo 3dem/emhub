@@ -3,10 +3,6 @@
 {% import "sessions_dialog_macros.html" as sdl %}
 
 <div class="container-fluid dashboard-content lb-page">
-    <!-- Header -->
-    {% set title = "Projects" %}
-    {% set navigation = [('Projects', '')] %}
-    {% include 'include_header.html' %}
     {% set is_manager = current_user.is_manager %}
 
     {{ macros.hidden_hour_id() }}
@@ -62,7 +58,7 @@
     <div class="lb-panel d-flex flex-wrap align-items-center mb-3" style="gap: 16px; padding: 14px 18px">
         <span class="lb-icon"><i class="far fa-folder-open"></i></span>
         <div style="flex: 1 1 220px; min-width: 0">
-            <div style="font-size: 18px; font-weight: 700">Active projects</div>
+            <div style="font-size: 18px; font-weight: 700">Projects</div>
             <div class="lb-muted" style="font-size: 13px">Most recent activity first · click the number of sessions to list them</div>
         </div>
         {# Projects created per month, filled from the table rows; a bar shows only the projects created that month #}

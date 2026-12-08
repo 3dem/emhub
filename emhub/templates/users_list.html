@@ -10,10 +10,6 @@
 {% set n_labs = labs|length if labs is defined and labs else 0 %}
 
 <div class="container-fluid dashboard-content lb-page">
-    <!-- Header -->
-    {% set title = "Users" %}
-    {% set navigation = [('Admin', ''), ('Users', '')] %}
-    {% include 'include_header.html' %}
 
     {{ lbm.style() }}
 
