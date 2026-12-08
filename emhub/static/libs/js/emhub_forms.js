@@ -198,8 +198,21 @@ function showEntryHistory(item_id, inventory_id) {
 
 function editInventoryHistoryEntry(entry_id, project_id, item_id) {
     window.inventoryHistoryContext = {item_id: item_id, inventory_id: project_id};
-    showEntryForm(entry_id, project_id);
+    showInventoryStock(item_id, project_id, null, entry_id);
 }  // function editInventoryHistoryEntry
+
+/**
+ * Show the dialog to log a stock change of an inventory item.
+ * @param item_id: the item preselected
+ * @param project_id: the inventory
+ * @param op: 'inventory_add' (default) or 'inventory_remove'
+ * @param entry_id: an operation to edit (optional)
+ */
+function showInventoryStock(item_id, project_id, op, entry_id) {
+    show_modal_from_ajax('entry-modal', get_ajax_content("inventory_stock_dialog", {
+        item_id: item_id || '', entry_project_id: project_id,
+        entry_type: op || 'inventory_add', entry_id: entry_id || ''}));
+}  // function showInventoryStock
 
 
 /* --------------------- RESOURCES ------------------------------ */

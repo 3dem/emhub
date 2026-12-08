@@ -1,33 +1,38 @@
-<div class="modal-dialog modal-dialog-centered modal-xl" role="document">
-    <div class="modal-content">
-        <div class="modal-header">
-            <h3 class="modal-title">{{ item.title }}</h3>
-            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+{% from 'logbooks_macros.html' import style as lb_style %}
+<div class="modal-dialog modal-dialog-centered modal-lg" role="document">
+    <div class="modal-content lb-page inv-view">
+        {{ lb_style() }}
+        <style>
+        .inv-view .modal-body { max-height: calc(100vh - 170px); overflow-y: auto; padding: 16px 20px; }
+        .inv-view .inv-dl { display: grid; grid-template-columns: 150px 1fr; gap: 6px 16px; font-size: 13px; margin: 0 0 14px; }
+        .inv-view .inv-dl dt { font-weight: normal; color: #71748d; }
+        .inv-view .inv-dl dd { margin: 0; overflow-wrap: anywhere; }
+        .inv-view .inv-img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; }
+        </style>
+        <div class="modal-header align-items-center" style="gap: 14px">
+            {% if item.icon_url %}<img class="inv-img" src="{{ item.icon_url }}" alt="">
+            {% else %}<span class="lb-icon"><i class="fas fa-box"></i></span>{% endif %}
+            <div style="min-width: 0">
+                <h4 class="modal-title mb-0">{{ item.title }}</h4>
+                <div class="lb-muted" style="font-size: 13px"><i class="fas fa-warehouse mr-1"></i>{{ inventory.title }}</div>
+            </div>
+            <button type="button" class="close ml-auto" data-dismiss="modal" aria-label="Close">
                 <span aria-hidden="true">&times;</span>
             </button>
         </div>
         <div class="modal-body">
-            {% if item.icon_url %}
-                <div class="text-center mb-3">
-                    <img src="{{ item.icon_url }}" alt="" class="rounded" style="max-height: 160px;">
-                </div>
-            {% endif %}
             {% for label, rows in sections %}
-                <h5 class="mt-3">{{ label }}</h5>
-                <table class="table table-sm">
-                    <tbody>
+                <h5 class="lb-section">{{ label }}</h5>
+                <dl class="inv-dl">
                     {% for name, value in rows %}
-                        <tr>
-                            <th class="w-25 font-weight-bold">{{ name }}</th>
-                            <td style="overflow-wrap: anywhere;">{% if value is not none %}{% if name == 'Last updated' %}{{ value|pretty_date }}{% else %}{{ value }}{% endif %}{% endif %}</td>
-                        </tr>
+                        <dt>{{ name }}</dt>
+                        <dd>{% if value is not none and value != '' %}{% if name == 'Last updated' %}{{ value|pretty_date }}{% elif value is string and value.startswith('http') %}<a href="{{ value }}" target="_blank" rel="noopener">{{ value }}</a>{% else %}{{ value }}{% endif %}{% else %}<span class="lb-muted">–</span>{% endif %}</dd>
                     {% endfor %}
-                    </tbody>
-                </table>
+                </dl>
             {% endfor %}
         </div>
         <div class="modal-footer">
-            <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Close</button>
         </div>
     </div>
 </div>

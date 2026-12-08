@@ -1,107 +1,172 @@
+<!-- ============================================================== -->
+<!-- Inventories page: cards (default) or list view, one section per -->
+<!-- group, same look as the Logbooks page. -->
+<!-- ============================================================== -->
 
-{% import "entry_macros.html" as macros %}
+{% set is_manager = current_user.is_manager %}
+{% from 'logbooks_macros.html' import style as lb_style %}
+{{ lb_style() }}
 
-{% macro inventory_card(inv) -%}
-    <div class="col-auto mb-4" style="min-width: 450px; max-width: 450px;">
-        <div class="card h-100">
-            <div class="card-header">
-                <div class="row align-items-center">
-                    <div class="col-2 mr-0 pr-0">
-                        <h4><i class="fas fa-warehouse"></i></h4>
-                    </div>
-                    <div class="col text-left ml-0 pl-0">
-                        {% set url = url_for_content('inventory', inventory=inv.id) %}
-                        <h5>
-                            <a href="{{ url }}" class="badge" style="background: #5a6a7a; color: #fff; font-size: 16px">{{ inv.title }}</a>
-                        </h5>
-                    </div>
-                    <div class="col-auto">
-                        <div class="d-flex align-items-center">
-                            <a href="{{ url }}" class="mr-2" title="View items"><i class="fas fa-list"></i></a>
-                            {% if current_user.is_manager %}
-                            <a href="javascript:showInventoryForm({{ inv.id }})" title="Edit inventory"><i class="far fa-edit"></i></a>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="card-body pt-0">
-                <div class="row mt-1 ml-1">
-                    <p class="mt-1 mb-0">Total items:</p>
-                    <h4 class="ml-2 mt-1 mb-0">{{ inv.total_items }}</h4>
-                </div>
-                {% if inv.low_count > 0 or inv.medium_count > 0 %}
-                <div class="row mt-2 ml-1 align-items-center">
-                    <p class="mt-1 mb-0 mr-2">Availability:</p>
-                    {% if inv.low_count > 0 %}
-                        <span class="badge badge-pill badge-danger mr-2">low {{ inv.low_count }}</span>
-                    {% endif %}
-                    {% if inv.medium_count > 0 %}
-                        <span class="badge badge-pill badge-warning mr-2">medium {{ inv.medium_count }}</span>
-                    {% endif %}
-                </div>
-                {% endif %}
-                {% if inv.description %}
-                <p class="text-muted small mt-2 mb-0">{{ inv.description }}</p>
-                {% endif %}
-            </div>
-        </div>
+<style>
+.lb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-bottom: 1.4rem; }
+.lb-card { background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.lb-card:hover { border-color: #b9bdd0; }
+.lb-head { display: flex; align-items: center; gap: 12px; }
+.lb-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px;
+    border-top: 1px solid #f0f1f6; padding-top: 9px; }
+.lb-table { background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; overflow-x: auto; }
+.lb-table table { margin: 0; font-size: 13px; }
+.lb-table th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    background: #fafbfd; border-top: 0; }
+.lb-table td { vertical-align: middle; }
+.lb-table .lb-actions { flex-wrap: nowrap; }
+.lb-table td.lb-group { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    color: #71748d; padding-top: 14px; }
+.lb-table .lb-icon { width: 32px; height: 32px; flex: 0 0 32px; font-size: 14px; }
+.lb-view .btn.active { background: #e4e6ef; }
+.lb-group-link { color: #8a8ea3; font-size: 12px; }
+.lb-group-link:hover { color: #5969ff; }
+.lbe-chip { border: 1px solid #ced4da; border-radius: 999px; padding: .25rem .8rem; font-size: 13px; background: #fff;
+    color: #3d405c; cursor: pointer; }
+.lbe-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+.lbe-search { border: 1px solid #d5d8e3; border-radius: 8px; background: #fff; padding: 4px 10px; color: #71748d; }
+.lbe-search input { border: 0; outline: 0; font-size: 13px; width: 150px; }
+.inv-cols { font-size: 12px; color: #8a8ea3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+
+{% macro inv_url(inv) -%}{{ url_for_content('inventory', inventory=inv.id) }}{%- endmacro %}
+
+{# Link to the items of all the inventories of a group #}
+{% macro group_link(section) -%}
+    {% set ids = section.inventories|map(attribute='id')|map('string')|join(',') %}
+    {% if section.inventories|length > 1 %}<a class="lb-group-link ml-1" href="{{ url_for_content('inventory', inventory=ids) }}"
+        title="Items of all {{ section.group.label }} inventories"><i class="fas fa-list-ul"></i></a>{% endif %}
+{%- endmacro %}
+
+{% macro actions(inv) -%}
+    <div class="lb-actions">
+        <a href="{{ inv_url(inv) }}" title="View items"><i class="fas fa-list-ul"></i></a>
+        {% if is_manager %}
+            <a href="javascript:showEntryForm(null, {{ inv.id }}, 'inventory_item')" title="Add item"><i class="fas fa-plus"></i></a>
+            <a href="javascript:showInventoryForm({{ inv.id }})" title="Edit inventory"><i class="far fa-edit"></i></a>
+        {% endif %}
     </div>
 {%- endmacro %}
 
-<div class="container-fluid dashboard-content">
+{% macro counts(inv) -%}
+    {% if inv.total_items %}
+        <span class="lb-muted">{{ inv.total_items }} item{{ 's' if inv.total_items != 1 }}</span>
+        {% if inv.low_count %}<span><span class="lb-dot lb-critical"></span>{{ inv.low_count }} low</span>{% endif %}
+        {% if inv.medium_count %}<span><span class="lb-dot lb-medium"></span>{{ inv.medium_count }} medium</span>{% endif %}
+    {% else %}
+        <span class="lb-muted">No items yet</span>
+    {% endif %}
+{%- endmacro %}
+
+{% macro inventory_card(inv) -%}
+    <div class="lb-card inv-item" data-search="{{ (inv.title ~ ' ' ~ inv.description)|lower }}">
+        <div class="lb-head">
+            <span class="lb-icon"><i class="fas fa-warehouse"></i></span>
+            <div style="flex: 1; min-width: 0">
+                <a class="lb-name" href="{{ inv_url(inv) }}">{{ inv.title }}</a>
+                {% if inv.description %}<div class="lb-sub" title="{{ inv.description }}">{{ inv.description }}</div>
+                {% elif inv.info_columns %}<div class="inv-cols">{{ inv.info_columns|map(attribute='label')|join(' · ') }}</div>{% endif %}
+            </div>
+            {{ actions(inv) }}
+        </div>
+        <div class="lb-counts">{{ counts(inv) }}</div>
+    </div>
+{%- endmacro %}
+
+{% macro inventory_row(inv) -%}
+    <tr class="inv-item" data-search="{{ (inv.title ~ ' ' ~ inv.description)|lower }}">
+        <td class="pl-3">
+            <div class="d-flex align-items-center" style="gap: 12px">
+                <span class="lb-icon"><i class="fas fa-warehouse"></i></span>
+                <div style="min-width: 0">
+                    <a class="lb-name" style="font-size: 14px" href="{{ inv_url(inv) }}">{{ inv.title }}</a>
+                    {% if inv.description %}<div class="lb-sub" style="max-width: 300px">{{ inv.description }}</div>{% endif %}
+                </div>
+            </div>
+        </td>
+        <td class="text-right">{{ inv.total_items or '–' }}</td>
+        <td class="text-right">{% if inv.low_count %}<span class="lb-dot lb-critical"></span>{{ inv.low_count }}{% else %}<span class="lb-muted">–</span>{% endif %}</td>
+        <td class="text-right">{% if inv.medium_count %}<span class="lb-dot lb-medium"></span>{{ inv.medium_count }}{% else %}<span class="lb-muted">–</span>{% endif %}</td>
+        <td class="d-none d-xl-table-cell"><div class="inv-cols" style="max-width: 220px" title="{{ inv.info_columns|map(attribute='label')|join(', ') }}">{{ inv.info_columns|map(attribute='label')|join(' · ') or '–' }}</div></td>
+        <td>{{ actions(inv) }}</td>
+    </tr>
+{%- endmacro %}
+
+<div class="container-fluid dashboard-content lb-page">
+    <!-- Header -->
     {% set title = "Inventories" %}
-    {% set about = "Facility inventory collections." %}
     {% set navigation = [('Admin', ''), ('Inventories', '')] %}
     {% include 'include_header.html' %}
 
-    <div class="row">
-        <div class="col-12">
-            <div class="d-flex align-items-center mb-3">
-            {% if sections %}
-            <ul class="nav nav-pills" id="inventory-groups-tab" role="tablist">
+    <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px">
+        {% if is_manager %}
+            <a class="btn btn-primary btn-sm mr-2" href="javascript:showInventoryForm(0)">
+                <i class="fas fa-plus-circle mr-1"></i> Create inventory</a>
+        {% endif %}
+        {% if sections|length > 1 %}
+            <span class="inv-chips d-inline-flex flex-wrap" style="gap: 8px">
+                {% set total = sections|sum(attribute='inventories', start=[])|length %}
+                <button type="button" class="lbe-chip{{ ' active' if not active_group }}" data-group="">All · {{ total }}</button>
                 {% for section in sections %}
-                    {% set gid = 'inv-group-' ~ section.group.id %}
-                    <li class="nav-item">
-                        {% set is_active = section.group.id == active_group %}
-                        <a class="nav-link {{ 'active' if is_active else '' }}" id="{{ gid }}-tab" data-toggle="pill"
-                           href="#{{ gid }}" role="tab" aria-controls="{{ gid }}" data-group="{{ section.group.id }}"
-                           aria-selected="{{ 'true' if is_active else 'false' }}">
-                            {{ section.group.label }}
-                            <span class="badge badge-light ml-1">{{ section.inventories|length }}</span></a>
-                    </li>
+                    <button type="button" class="lbe-chip{{ ' active' if section.group.id == active_group }}"
+                            data-group="{{ section.group.id }}">{{ section.group.label }} · {{ section.inventories|length }}</button>
                 {% endfor %}
-            </ul>
-            {% endif %}
-            {% if current_user.is_manager %}
-                <a class="btn btn-primary ml-auto" href="javascript:showInventoryForm(0)" role="button">
-                    <i class="fas fa-plus-circle"></i> Create Inventory</a>
-            {% endif %}
-            </div>
-
-            {% if sections %}
-            <div class="tab-content p-0 bg-transparent border-0 shadow-none" id="inventory-groups-content">
-                {% for section in sections %}
-                    {% set gid = 'inv-group-' ~ section.group.id %}
-                    <div class="tab-pane fade {{ 'show active' if section.group.id == active_group else '' }}" id="{{ gid }}"
-                         role="tabpanel" aria-labelledby="{{ gid }}-tab">
-                        <div class="row">
-                            {% for inv in section.inventories %}
-                                {{ inventory_card(inv) }}
-                            {% else %}
-                                <div class="col-12">
-                                    <p class="text-muted">No inventories in this group.</p>
-                                </div>
-                            {% endfor %}
-                        </div>
-                    </div>
-                {% endfor %}
-            </div>
-            {% else %}
-                <p class="text-muted">No inventories yet.{% if current_user.is_manager %} Create one to get started.{% endif %}</p>
-            {% endif %}
+            </span>
+        {% endif %}
+        <span class="d-inline-flex align-items-center ml-auto" style="gap: 8px">
+        <label class="lbe-search mb-0"><i class="fas fa-search mr-1"></i>
+            <input type="search" id="inv-search" placeholder="Search inventories" aria-label="Search inventories"></label>
+        <div class="btn-group btn-group-sm lb-view" role="group" aria-label="View">
+            <button type="button" class="btn btn-light border active" data-view="cards" title="Cards" aria-label="Cards view"><i class="fas fa-th-large"></i></button>
+            <button type="button" class="btn btn-light border" data-view="list" title="List" aria-label="List view"><i class="fas fa-list"></i></button>
         </div>
+        </span>
     </div>
+
+    {% if sections %}
+        <!-- Cards view (default) -->
+        <div id="inv-cards">
+            {% for section in sections %}
+                <div class="inv-section" data-group="{{ section.group.id }}">
+                    <h5 class="lb-section">{{ section.group.label }} {{ group_link(section) }}</h5>
+                    <div class="lb-grid">
+                        {% for inv in section.inventories %}{{ inventory_card(inv) }}{% endfor %}
+                    </div>
+                    {% if not section.inventories %}<p class="lb-muted inv-empty">No inventories in this group.</p>{% endif %}
+                </div>
+            {% endfor %}
+        </div>
+
+        <!-- List view -->
+        <div class="lb-table mb-4 d-none" id="inv-list">
+            <table class="table table-sm">
+                <thead>
+                    <tr>
+                        <th class="pl-3">Inventory</th>
+                        <th class="text-right" style="width: 80px">Items</th>
+                        <th class="text-right" style="width: 70px">Low</th>
+                        <th class="text-right" style="width: 80px">Medium</th>
+                        <th class="d-none d-xl-table-cell" style="width: 230px">Table columns</th>
+                        <th style="width: 96px"><span class="sr-only">Actions</span></th>
+                    </tr>
+                </thead>
+                {% for section in sections %}
+                    <tbody class="inv-section" data-group="{{ section.group.id }}">
+                        <tr><td class="lb-group pl-3" colspan="6">{{ section.group.label }} {{ group_link(section) }}</td></tr>
+                        {% for inv in section.inventories %}{{ inventory_row(inv) }}{% endfor %}
+                    </tbody>
+                {% endfor %}
+            </table>
+        </div>
+        <p class="lb-muted d-none" id="inv-none">No inventories match the search.</p>
+    {% else %}
+        <p class="lb-muted">No inventories yet.{% if is_manager %} Create one to get started.{% endif %}</p>
+    {% endif %}
 </div>
 
 <div class="modal fade" id="inventory-modal" tabindex="-1" role="dialog" aria-hidden="true" data-backdrop="static" data-keyboard="false">
@@ -181,10 +246,62 @@ function inventoryProjectAjaxDone(jsonResponse) {
     }
 }
 
-// Reload keeping the active tab
-function updateInventoriesView() {
-    load_main_content('inventories', {
-        group: $('#inventory-groups-tab .nav-link.active').data('group') || ''
-    });
+// Group of the active chip ('' for all)
+function activeInventoryGroup() {
+    return $('.inv-chips .lbe-chip.active').data('group') || '';
 }
+
+// Reload keeping the group shown
+function updateInventoriesView() {
+    load_main_content('inventories', {group: activeInventoryGroup()});
+}
+
+/* Show the sections of the active group and the inventories matching the search */
+function filterInventories() {
+    var group = String(activeInventoryGroup()), q = ($('#inv-search').val() || '').trim().toLowerCase();
+    var any = false;
+    $('.inv-section').each(function () {
+        var sec = $(this), shown = 0;
+        var inGroup = !group || String(sec.data('group')) === group;
+        sec.find('.inv-item').each(function () {
+            var ok = inGroup && (!q || String($(this).data('search')).indexOf(q) >= 0);
+            $(this).toggleClass('d-none', !ok);
+            if (ok) shown++;
+        });
+        // Empty groups are only shown when selected, without a search
+        sec.toggleClass('d-none', !inGroup || (!!q && !shown));
+        if (shown) any = true;
+    });
+    $('#inv-none').toggleClass('d-none', any || !q);
+    var url = new URL(window.location.href);
+    if (group) url.searchParams.set('group', group); else url.searchParams.delete('group');
+    window.history.replaceState({}, '', url);
+}
+
+/* Cards (default) or list view, remembered in this browser */
+function setInventoriesView(view) {
+    view = view === 'list' ? 'list' : 'cards';
+    $('#inv-cards').toggleClass('d-none', view !== 'cards');
+    $('#inv-list').toggleClass('d-none', view !== 'list');
+    $('.lb-view .btn').each(function () {
+        $(this).toggleClass('active', $(this).data('view') === view);
+    });
+    try { localStorage.setItem('emhub.inventories.view', view); } catch (e) {}
+}
+
+    (function(window, document, $, undefined) {
+        "use strict";
+        $('.lb-view .btn').on('click', function () { setInventoriesView($(this).data('view')); });
+        var view = null;
+        try { view = localStorage.getItem('emhub.inventories.view'); } catch (e) {}
+        if (view) setInventoriesView(view);
+
+        $('.inv-chips .lbe-chip').on('click', function () {
+            $('.inv-chips .lbe-chip').removeClass('active');
+            $(this).addClass('active');
+            filterInventories();
+        });
+        $('#inv-search').on('input', filterInventories);
+        filterInventories();
+    })(window, document, window.jQuery);
 </script>

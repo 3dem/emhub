@@ -1237,16 +1237,16 @@ class DataContent:
                 for g in all_groups]
 
     def get_inventories(self, **kwargs):
-        """Return the inventories organized by group (one tab per group).
-        The ``group`` argument is the group whose tab is displayed by default."""
+        """Return the inventories organized by group (one section per group).
+        The ``group`` argument is the group shown by default ('' for all)."""
         sections = self.get_inventories_by_group()
         all_groups = [s['group'] for s in sections]
 
-        # Group whose tab is active by default (first one if not given)
+        # Group shown by default (all of them if not given or unknown)
         all_ids = [g['id'] for g in all_groups]
         active_group = kwargs.get('group', '')
         if active_group not in all_ids:
-            active_group = all_ids[0] if all_ids else ''
+            active_group = ''
 
         return {
             'groups': all_groups,
@@ -1411,6 +1411,10 @@ def _pucks_range_condition(kwargs):
     to int before going into the SQL condition. """
     min_id, max_id = parse_int_range(kwargs.get('pucks_range'), (1, 9999))
     return '%d-%d' % (min_id, max_id), 'id>=%d and id<=%d' % (min_id, max_id)
+
+
+# Inventory operations: entry type -> sign of the quantity change
+INVENTORY_OPS = {'inventory_add': 1, 'inventory_remove': -1}
 
 
 def register_content(dc):
@@ -1887,6 +1891,72 @@ def register_content(dc):
         return {
             'inventory_items': dc.get_inventory_items_with_operations(project)
         }
+
+    @dc.content
+    def inventory_stock_dialog(**kwargs):
+        """ Dialog to log a stock change of an inventory item: an
+        'inventory_add' or 'inventory_remove' entry. Arguments: entry_id (to
+        edit an operation), or entry_project_id (the inventory), entry_type
+        and item_id (the item preselected) for a new one. """
+        dc.check_user_access('inventories')
+
+        dm = dc.app.dm
+        entry = None
+        if entry_id := int(kwargs.get('entry_id') or 0):
+            entry = dm.get_entry_by(id=entry_id)
+            if entry is None or entry.type not in INVENTORY_OPS:
+                raise Exception(f"Invalid inventory operation id: {entry_id}")
+            project = dc.get_inventory_project(entry.project_id)
+            op = entry.type
+            data = entry.extra.get('data', {})
+        else:
+            project = dc.get_inventory_project(kwargs.get('entry_project_id')
+                                               or kwargs.get('inventory'))
+            op = kwargs.get('entry_type') or 'inventory_add'
+            if op not in INVENTORY_OPS:
+                raise Exception(f"Invalid inventory operation: {op}")
+            data = {}
+
+        items = dc.get_inventory_items_with_operations(project)
+        item_id = dc._inventory_operation_item_id(data, items) if entry else None
+        if item_id is None and kwargs.get('item_id'):
+            item_id = int(kwargs['item_id'])
+        if item_id is None and items:
+            item_id = items[0]['id']
+
+        # Quantity already counted for this operation, to preview the new
+        # balance of its item when it is edited
+        own = None
+        if entry:
+            sign = INVENTORY_OPS[op]
+            own = {'item': item_id,
+                   'quantity': sign * int(data.get('quantity') or 0)}
+
+        date = entry.date if entry else dm.now()
+        return {
+            'entry': entry,
+            'op': op,
+            'inventory': project,
+            'items': [{'id': i['id'],
+                       'title': i['title'],
+                       'info': [v for v in i['info'] if v not in (None, '')],
+                       'quantity': i['quantity'],
+                       'low': i['data'].get('low', ''),
+                       'medium': i['data'].get('medium', ''),
+                       'availability': i['availability'],
+                       'icon_url': i['icon_url']} for i in items],
+            'item_id': item_id,
+            'data': data,
+            'own': own,
+            'date_iso': (date if date.tzinfo else date.replace(tzinfo=dt.timezone.utc)
+                         ).astimezone(dt.timezone.utc).isoformat().replace('+00:00', 'Z'),
+            'currency': dm.get_config('resources').get('currency', ''),
+        }
+
+    # Stock changes open in their own dialog (see entry_dialog)
+    dc.entry_dialogs = getattr(dc, 'entry_dialogs', {})
+    for op in INVENTORY_OPS:
+        dc.entry_dialogs[op] = 'inventory_stock_dialog'
 
     @dc.content
     def inventory_form(**kwargs):

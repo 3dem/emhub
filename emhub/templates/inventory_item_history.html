@@ -1,81 +1,89 @@
+{% from 'logbooks_macros.html' import style as lb_style %}
+{{ lb_style() }}
+{% set is_manager = current_user.is_manager %}
 
-<div class="container-fluid dashboard-content">
+<style>
+.inv-table { margin: 0; font-size: 13px; }
+.inv-table th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    background: #fafbfd; border-top: 0 !important; border-bottom: 1px solid #e4e6ef !important; position: sticky; top: 0; z-index: 2; }
+.inv-table td { vertical-align: middle; border-top: 1px solid #f0f1f6; }
+.inv-table tbody tr:hover td { background: #f8f9fc; }
+.inv-table tfoot td { font-weight: 600; background: #fafbfd; }
+.inv-scroll { overflow: auto; max-height: calc(100vh - 260px); }
+.inv-add-op { color: #3f4fe0; font-weight: 600; }
+.inv-remove-op { color: #c21b29; font-weight: 600; }
+.inv-actions a { color: #71748d; padding: 2px 6px; border-radius: 6px; }
+.inv-actions a:hover { color: #3d405c; background: #f0f1f6; }
+</style>
+
+<div class="container-fluid dashboard-content lb-page">
     <!-- Header -->
     {% set title = "History — " ~ item.title %}
-    {% set about = "Add and remove operations for this inventory item." %}
     {% set navigation = [('Admin', ''), ('Inventories', url_for_content('inventories')), (inventory.title, url_for_content('inventory', inventory=inventory.id)), ('History', '')] %}
     {% include 'include_header.html' %}
 
-    <div class="row">
-        <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-            <div class="card">
-                <h5 class="card-header">Operations</h5>
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table" id="table-inventory-history">
-                            <thead class="bg-light">
-                                <tr class="border-0">
-                                    <th class="border-0">Date</th>
-                                    <th class="border-0">Operation</th>
-                                    <th class="border-0">Quantity</th>
-                                    <th class="border-0">Balance</th>
-                                    <th class="border-0">Cost{% if currency %} ({{ currency }}){% endif %}</th>
-                                    {% if current_user.is_manager %}
-                                    <th class="border-0">Actions</th>
-                                    {% endif %}
-                                </tr>
-                            </thead>
-                            <tbody>
-                            {% for row in history %}
-                                <tr>
-                                    <td>{{ row.date|pretty_datetime }}</td>
-                                    <td>{{ row.operation }}</td>
-                                    <td>{{ row.quantity_display }}</td>
-                                    <td>{{ row.balance }}</td>
-                                    <td>{{ row.cost }}</td>
-                                    {% if current_user.is_manager %}
-                                    <td>
-                                        <button class="btn btn-sm btn-outline-light"
-                                                onclick="javascript:editInventoryHistoryEntry({{ row.entry_id }}, {{ project_id }}, {{ item.id }})">
-                                            <i class="far fa-edit"></i></button>
-                                    </td>
-                                    {% endif %}
-                                </tr>
-                            {% endfor %}
-                            </tbody>
-                            {% if history %}
-                            <tfoot class="bg-light">
-                            <tr class="font-weight-bold">
-                                <td colspan="4" class="border-0 text-right">Total cost (additions)</td>
-                                <td class="border-0">{{ total_cost }}{% if currency %} {{ currency }}{% endif %}</td>
-                                {% if current_user.is_manager %}
-                                <td class="border-0"></td>
-                                {% endif %}
-                            </tr>
-                            </tfoot>
-                            {% endif %}
-                        </table>
-                    </div>
-                </div>
-            </div>
+    <div class="lb-panel d-flex flex-wrap align-items-center mb-3" style="gap: 16px; padding: 14px 18px">
+        <span class="lb-icon"><i class="fas fa-history"></i></span>
+        <div style="flex: 1 1 220px; min-width: 0">
+            <div style="font-size: 18px; font-weight: 700">{{ item.title }}</div>
+            <div class="lb-muted" style="font-size: 13px"><a class="lb-muted" href="{{ url_for_content('inventory', inventory=inventory.id) }}">{{ inventory.title }}</a></div>
         </div>
+        <div class="d-flex flex-wrap align-items-center" style="gap: 6px 16px; font-size: 13px">
+            <span class="lb-muted">{{ history|length }} operation{{ 's' if history|length != 1 }}</span>
+            {% if history %}<span>Balance <b>{{ history[0].balance }}</b></span>{% endif %}
+            {% if total_cost %}<span class="lb-muted">Cost {{ '%.2f'|format(total_cost) }}{% if currency %} {{ currency }}{% endif %}</span>{% endif %}
+        </div>
+        {% if is_manager %}
+            <a class="btn btn-primary btn-sm" href="javascript:showInventoryStock({{ item.id }}, {{ inventory.id }}, 'inventory_add')"><i class="fas fa-plus mr-1"></i>Add stock</a>
+            <a class="btn btn-outline-danger btn-sm" href="javascript:showInventoryStock({{ item.id }}, {{ inventory.id }}, 'inventory_remove')"><i class="fas fa-minus mr-1"></i>Take out</a>
+        {% endif %}
+    </div>
+
+    <div class="lb-panel inv-scroll">
+        <table class="table inv-table" id="table-inventory-history">
+            <thead>
+                <tr>
+                    <th class="pl-3" style="width: 170px">Date</th>
+                    <th>Operation</th>
+                    <th class="text-right">Quantity</th>
+                    <th class="text-right">Balance</th>
+                    <th class="text-right">Cost{% if currency %} ({{ currency }}){% endif %}</th>
+                    <th style="width: 60px"><span class="sr-only">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for row in history %}
+                {% set add = row.entry_type == 'inventory_add' %}
+                <tr>
+                    <td class="pl-3 text-nowrap">{{ row.date|pretty_datetime }}</td>
+                    <td class="{{ 'inv-add-op' if add else 'inv-remove-op' }}"><i class="fas {{ 'fa-plus' if add else 'fa-minus' }} mr-1"></i>{{ 'Add' if add else 'Take out' }}</td>
+                    <td class="text-right">{{ row.quantity_display }}</td>
+                    <td class="text-right"><b>{{ row.balance }}</b></td>
+                    <td class="text-right">{{ '%.2f'|format(row.cost) if row.cost else '–' }}</td>
+                    <td class="text-right inv-actions">
+                        {% if is_manager %}
+                            <a href="javascript:editInventoryHistoryEntry({{ row.entry_id }}, {{ project_id }}, {{ item.id }})" title="Edit"><i class="far fa-edit"></i></a>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr><td colspan="6" class="lb-muted pl-3">No operations logged for this item.</td></tr>
+            {% endfor %}
+            </tbody>
+            {% if history %}
+            <tfoot>
+            <tr>
+                <td colspan="4" class="text-right">Total cost (additions)</td>
+                <td class="text-right">{{ '%.2f'|format(total_cost) }}{% if currency %} {{ currency }}{% endif %}</td>
+                <td></td>
+            </tr>
+            </tfoot>
+            {% endif %}
+        </table>
     </div>
 </div>
 
 
 <script>
-    (function(window, document, $, undefined) {
-    "use strict";
-
     window.inventoryHistoryContext = {item_id: {{ item.id }}, inventory_id: {{ inventory.id }}};
-
-    $('#table-inventory-history').DataTable({
-        ordering: false,
-        searching: false,
-        lengthChange: false,
-        paging: false,
-        info: false
-    });
-
-    })(window, document, window.jQuery);
 </script>
