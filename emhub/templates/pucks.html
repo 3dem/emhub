@@ -641,10 +641,9 @@
         var dewarId = caneEditDialog.dewarId;
         var caneId = caneEditDialog.caneId;
         var formId = caneEditDialog.formId;
-        var caneLabel = $('#cane-label-input').val().trim() ||
-            (CANE_WORD + ' ' + caneId + ' (' + DEWAR_WORD + ' ' + dewarId + ')');
+        var caneLabel = CANE_WORD + ' ' + caneId;
 
-        confirm('Delete Cane',
+        confirm('Delete ' + CANE_WORD,
             buildCaneDeleteQuestion(caneLabel, pucks),
             'No', 'Yes',
             function () {
@@ -684,7 +683,8 @@
             });
     }
 
-    function updateCaneInConfig(definition, dewarId, oldCaneId, newCaneId, label, color, rolesAccess) {
+    /* Canes are named '<cane word> <id>', an old 'label' is removed */
+    function updateCaneInConfig(definition, dewarId, oldCaneId, newCaneId, color, rolesAccess) {
         var dewar = findDewarInConfig(definition, dewarId);
         if (!dewar) {
             return false;
@@ -693,7 +693,7 @@
         for (var j = 0; j < canes.length; j++) {
             if (canes[j].id == oldCaneId) {
                 canes[j].id = newCaneId;
-                canes[j].label = label;
+                delete canes[j].label;
                 canes[j].color = color;
                 $.extend(canes[j], rolesAccess);
                 return true;
@@ -723,12 +723,6 @@
     }
 
     function saveCane() {
-        var label = $('#cane-label-input').val().trim();
-        if (!label) {
-            showError('Label is required.');
-            return;
-        }
-
         var newCaneId = parseCaneIdInput();
         if (newCaneId === null) {
             return;
@@ -761,7 +755,6 @@
                 }
                 if (!addCaneToConfig(definition, dewarId, $.extend({
                     id: newCaneId,
-                    label: label,
                     color: color
                 }, rolesAccess))) {
                     showError(DEWAR_WORD + ' not found in the configuration.');
@@ -807,7 +800,6 @@
                     }
                     if (!addCaneToConfig(definition, targetDewar, $.extend({
                         id: targetCane,
-                        label: label,
                         color: color
                     }, rolesAccess))) {
                         showError(DEWAR_WORD + ' not found in the configuration.');
@@ -830,7 +822,7 @@
 
             function commitCaneConfig() {
                 if (!updateCaneInConfig(definition, dewarId, oldCaneId, newCaneId,
-                                        label, color, rolesAccess)) {
+                                        color, rolesAccess)) {
                     showError(CANE_WORD + ' not found in the configuration.');
                     return;
                 }
@@ -839,7 +831,7 @@
                     if (newCaneId != oldCaneId || caneEditDialog.isNew) {
                         window.location.reload();
                     } else {
-                        reloadAfterCaneSave(dewarId, newCaneId, label, color);
+                        reloadAfterCaneSave(dewarId, newCaneId, color);
                     }
                 });
             }
@@ -852,11 +844,10 @@
         });
     }
 
-    function reloadAfterCaneSave(dewarId, caneId, label, color) {
+    function reloadAfterCaneSave(dewarId, caneId, color) {
         var btn = $('#cane-btn-' + dewarId + '-' + caneId);
         if (btn.length) {
             btn.find('.pk-swatch').css('background', color);
-            btn.find('.pk-cane-label').text(label || (CANE_WORD + ' ' + caneId));
         }
 
         if (dewar === dewarId && cane === caneId) {

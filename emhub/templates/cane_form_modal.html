@@ -27,10 +27,6 @@
                                 <label class="pk-flabel" for="cane-color-input">Color</label>
                                 <input type="text" class="form-control" id="cane-color-input" value="{{ color_value }}" data-control="hue">
                             </div>
-                            <div class="pk-span2">
-                                <label class="pk-flabel" for="cane-label-input">Label</label>
-                                <input type="text" class="form-control" id="cane-label-input" value="{{ cane.label or '' }}" required>
-                            </div>
                             {% if not is_new %}
                             <div class="pk-span2">
                                 <label class="pk-flabel" for="cane-location-select">Location</label>

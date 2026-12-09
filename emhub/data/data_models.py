@@ -1777,8 +1777,9 @@ def create_data_models(dm):
             return occupied
 
         def cane_display_label(self, cane):
-            """ Return the cane label or the default '<cane word> {id}'. """
-            return cane.get('label') or ('%s %s' % (self.cane_word, cane['id']))
+            """ Canes are named by the cane word and their id, e.g. 'Rack 3'
+            (an old 'label' in config:dewars is ignored). """
+            return '%s %s' % (self.cane_word, cane['id'])
 
         def next_dewar_id(self):
             """ Return a new dewar id, not used by any dewar. """
