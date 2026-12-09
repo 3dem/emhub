@@ -1,147 +1,206 @@
-<!-- ============================================================== -->
-<!-- Project Form Modal Content -->
-<!-- ============================================================== -->
+{# Project dialog (content 'project_form' in dc_projects.py), layout of the
+   Booking dialog: General panel on the left, Status panel on the right and a
+   Manager panel for managers. The element ids are read by
+   onProjectOkButtonClick (emhub_forms.js).
+   The Status panel includes 'project_form_status.html' if an extension
+   provides it (e.g. the actions of a project workflow). #}
 {% set is_manager = current_user.is_manager %}
+{% set is_new = not project.id %}
 {% set can_edit = is_manager or current_user.can_edit_project(project) %}
 {% set readonly = '' if can_edit else 'readonly' %}
-{% set status_readonly = '' if is_manager else 'readonly' %}
-{% set disabled = '' if is_manager else 'disabled' %}
+{% set disabled = '' if can_edit else 'disabled' %}
+{% set status = project.status or '' %}
+{% set status_label = status.replace('special:', '').replace('_', ' ')|capitalize %}
+{% set status_style = {'active': 'background: #dff3e4; color: #1d6b34;',
+                       'in_preparation': 'background: #fff4d6; color: #7a5600;'}.get(status, 'background: #eceef4; color: #555872;') %}
 
-  <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3 class="modal-title" id="project-modal-title"> Project (id = {{ project.id }}) {{ readonly }} </h3>
+{% macro label(title, for_id='') -%}
+    <label class="pf-label" {% if for_id %}for="{{ for_id }}"{% endif %}>{{ title }}{{ caller() if caller else '' }}</label>
+{%- endmacro %}
+
+{% macro lab_options() -%}
+    {% for lab in pi_labs %}
+        <option data-divider="true"></option>
+        <option value="{{ lab[0]['id'] }}" style="background: #71748d; color: #fff;">{{ lab[0]['name'] }} (PI)</option>
+        {% for u in lab[1:] %}
+            <option value="{{ u['id'] }}">{{ u['name'] }}</option>
+        {% endfor %}
+    {% endfor %}
+{%- endmacro %}
+
+<div class="modal-dialog modal-dialog-centered modal-xl pf-form" role="document">
+  <div class="modal-content">
+
+    <style>
+    .pf-form .modal-header { padding: 12px 20px; }
+    .pf-form .modal-body { padding: 16px 20px; max-height: calc(100vh - 170px); overflow-y: auto; }
+    .pf-form .modal-footer { padding: 10px 20px; }
+    .pf-form .pf-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin-bottom: 4px; }
+    .pf-form .pf-label .pf-hint { float: right; text-transform: none; letter-spacing: 0; font-weight: 500; }
+    .pf-form .pf-sub { font-size: 13px; color: #71748d; margin-top: 2px; }
+    .pf-form .pf-panels { display: flex; gap: 16px; align-items: stretch; }
+    .pf-form .pf-panel { flex: 1 1 0; min-width: 0; border: 1px solid #e6e6f2; border-radius: 6px; padding: 14px 16px; }
+    .pf-form .pf-panel-title { margin: 0 0 12px 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #3d405c; display: flex; align-items: center; justify-content: space-between; min-height: 20px; }
+    .pf-form .pf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+    .pf-form .pf-span2 { grid-column: span 2; }
+    .pf-form .form-control { height: 32px; font-size: 13px; padding: 4px 10px; }
+    .pf-form .form-control[readonly] { background: #f3f3f7; }
+    .pf-form textarea.form-control { height: 72px; resize: none; }
+    .pf-form .bootstrap-select .dropdown-toggle { background: #fff; border: 1px solid #ced4da; height: 32px; padding-top: 4px; font-size: 13px; }
+    .pf-form .bootstrap-select.disabled .dropdown-toggle, .pf-form .bootstrap-select .dropdown-toggle.disabled { background: #f3f3f7; }
+    .pf-form .pf-check { height: 32px; display: flex; align-items: center; font-size: 13px; }
+    .pf-form .pf-status { flex: 0 0 300px; background: #fafafb; display: flex; flex-direction: column; gap: 14px; }
+    .pf-form .pf-status .pf-panel-title { margin: 0; }
+    .pf-form .pf-badge { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+    .pf-form .pf-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13px; margin: 0; }
+    .pf-form .pf-facts dt { font-weight: 400; color: #71748d; }
+    .pf-form .pf-facts dd { margin: 0; text-align: right; color: #3d405c; }
+    .pf-form .pf-manager { margin-top: 16px; background: #fafafb; }
+    .pf-form .pf-manager .pf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    </style>
+
+    <!-- Modal header -->
+    <div class="modal-header">
+        <div style="min-width: 0">
+            <h3 class="modal-title" id="project-modal-title">{{ 'New project' if is_new else 'Project (Id = %s)'|format(project.id) }}{{ ' READ-ONLY' if not can_edit else '' }}</h3>
+            {% if not is_new %}
+                <div class="pf-sub">{{ project.title }}{% if project.user %} &middot; {{ project.user.name }}{% endif %}</div>
+            {% endif %}
+        </div>
         <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-          <span aria-hidden="true">&times;</span>
+            <span aria-hidden="true">&times;</span>
         </button>
-      </div>
-      <div class="modal-body">
-        <div class="row">
-            <!-- Application Form -->
-            <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <form id="project-form" data-parsley-validate="" novalidate="">
-                    <input type="hidden" id="project-id" name="project-id" value="{{ project.id }}">
+    </div>
 
-                    <!-- Status Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Status</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <input type="text" required="" placeholder="Enter status" id="project-status" name="project-status" class="form-control" value="{{ project.status }}" {{ status_readonly }}>
-                        </div>
+    <!-- Modal body -->
+    <div class="modal-body">
+    <form id="project-form" data-parsley-validate="" novalidate="" onsubmit="return false;">
+        <input type="hidden" id="project-id" name="project-id" value="{{ project.id }}">
+        {% if not is_manager %}
+            <input type="hidden" id="project-status" value="{{ status }}">
+        {% endif %}
+
+        <div class="pf-panels">
+            <!-- General -->
+            <section class="pf-panel" aria-label="General">
+                <h4 class="pf-panel-title">General</h4>
+                <div class="pf-grid">
+                    <div class="pf-span2">
+                        {% call label('Title', 'project-title') %}{% endcall %}
+                        <input type="text" {{ readonly }} required="" placeholder="Enter a title" id="project-title" class="form-control" value="{{ project.title or '' }}">
+                    </div>
+                    <div class="pf-span2">
+                        {% call label('Description', 'project-description') %}{% endcall %}
+                        <textarea {{ readonly }} class="form-control" id="project-description" placeholder="What is the project about? (optional)">{{ project.description or '' }}</textarea>
                     </div>
 
-                    <!-- Date -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Date</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                             <input type="text" class="form-control datetimepicker-input" data-target="#project-date" id="project-date" data-toggle="datetimepicker" />
-                        </div>
+                    <!-- Owner: managers change it in the Manager panel -->
+                    <div>
+                        {% if is_manager %}
+                            {% call label('Owner') %}{% endcall %}
+                            <input type="text" class="form-control" id="project-owner-text" value="{{ project.user.name if project.user else '' }}" placeholder="Select it below" readonly>
+                        {% else %}
+                            {% call label('Owner', 'project-user-text') %}{% if project.user_can_edit %}<span class="pf-hint">can edit</span>{% endif %}{% endcall %}
+                            <input type="hidden" id="project-user-id" value="{{ project.user.id }}">
+                            <input type="text" id="project-user-text" class="form-control" value="{{ project.user.name }}" readonly>
+                        {% endif %}
                     </div>
 
-                    <!-- User Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">User
-
-                        </label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            {% if pi_labs and can_edit %}
-                                <div class="row">
-                                    <select id="project-user-select" class="selectpicker show-tick col-9" data-width="100%" data-live-search="true" value="{{ project.user.id }}" {{ disabled }}>
-                                    {% for lab in pi_labs %}
-                                        <option data-divider="true"></option>
-                                        <option value="{{lab[0]['id']}}" style="background: #71748d; color: #fff;">{{lab[0]['name']}} (PI)</option>
-                                        {% for u in lab[1:] %}
-                                            <option value="{{u['id']}}">{{u['name']}}</option>
-                                        {% endfor %}
-                                    {% endfor %}
-                                    </select>
-
-                                    {% set checked = 'checked' if project.user_can_edit else '' %}
-                                    <label class="be-checkbox custom-control custom-checkbox mt-1">
-                                        <input type="checkbox" class="custom-control-input  row-checkbox" id="user_can_edit-checkbox" {{ checked }}><span class="custom-control-label">Can edit</span>
-                                    </label>
-                                </div>
-
-
-                            {% else %}
-                                <input type="hidden" id="project-user-id" value="{{ project.user.id }}">
-                                <input type="text" required="" placeholder="Owner" id="project-user-text" class="form-control" value="{{ project.user.name }}"  {{ readonly }}>
-                            {% endif %}
-                        </div>
+                    <div>
+                        {% call label('Collaborators', 'project-collaborators-select') %}{% endcall %}
+                        <select id="project-collaborators-select" class="selectpicker show-tick" multiple data-selected-text-format="count > 2" data-width="100%" data-live-search="true" title="Nobody selected" {{ disabled }}>
+                            {{ lab_options() }}
+                        </select>
                     </div>
 
-                    <!-- Collaborators Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Collaborators
-
-                        </label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            {% if pi_labs %}
-                                <div class="row">
-                                    <select id="project-collaborators-select" class="selectpicker show-tick col-9" multiple data-selected-text-format="count > 3"  data-width="100%" data-live-search="true" value="" {{ readonly }}>
-                                    {% for lab in pi_labs %}
-                                        <option data-divider="true"></option>
-                                        <option value="{{lab[0]['id']}}" style="background: #71748d; color: #fff;">{{lab[0]['name']}} (PI)</option>
-                                        {% for u in lab[1:] %}
-                                            <option value="{{u['id']}}">{{u['name']}}</option>
-                                        {% endfor %}
-                                    {% endfor %}
-                                    </select>
-                                </div>
-                            {% endif %}
-                        </div>
+                    <div>
+                        {% call label('Date', 'project-date') %}{% endcall %}
+                        <input type="text" class="form-control datetimepicker-input" data-target="#project-date" id="project-date" data-toggle="datetimepicker" {{ readonly }}/>
                     </div>
 
-                    <!-- Confidential Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Project is Confidential</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            {% set checked = 'checked' if project.is_confidential else '' %}
-                            <label class="be-checkbox custom-control custom-checkbox mt-1">
-                                <input type="checkbox" class="custom-control-input  row-checkbox" id="project_confidential-checkbox" {{ checked }}><span class="custom-control-label"></span>
+                    <div>
+                        {% call label('Visibility') %}{% endcall %}
+                        <div class="pf-check">
+                            <label class="custom-control custom-checkbox mb-0">
+                                <input type="checkbox" class="custom-control-input" id="project_confidential-checkbox" {{ 'checked' if project.is_confidential }} {{ disabled }}><span class="custom-control-label">Project is confidential</span>
                             </label>
                         </div>
                     </div>
+                </div>
+            </section>
 
-                    <!-- Title Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Title</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <input type="text" {{ readonly }} required="" placeholder="Enter Title" id="project-title" class="form-control" value="{{ project.title }}">
-                        </div>
-                    </div>
+            <!-- Status -->
+            <section class="pf-panel pf-status" aria-label="Status">
+                <h4 class="pf-panel-title">Status <span class="pf-badge" style="{{ status_style }}">{{ status_label or 'Not set' }}</span></h4>
 
-                    <!-- Description Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Description </label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <textarea {{ readonly }} required="" class="form-control" id="project-description">{{ project.description }}</textarea>
-                        </div>
-                    </div>
+                {% include 'project_form_status.html' ignore missing %}
 
-                </form>
-            </div>
-            <!-- end Application Form -->
+                {% if summary %}
+                <dl class="pf-facts">
+                    {% if summary.samples is not none %}
+                        <dt>Samples</dt>
+                        <dd>{% if summary.samples %}{{ summary.samples }}{% else %}<span class="text-danger font-weight-bold">None yet</span>{% endif %}</dd>
+                    {% endif %}
+                    <dt>Entries</dt><dd>{{ summary.entries }}</dd>
+                    <dt>Bookings</dt><dd>{{ summary.bookings }}</dd>
+                    <dt>Created</dt><dd>{{ project.creation_date|pretty_date if project.creation_date else project.date|pretty_date }}</dd>
+                    {% if project.last_update_date %}
+                        <dt>Last update</dt><dd>{{ project.last_update_date|pretty_date }}</dd>
+                    {% endif %}
+                </dl>
+                {% else %}
+                    <p class="mb-0" style="font-size: 13px; color: #71748d">The project is created with this status. Add samples and other entries from the project page once it is created.</p>
+                {% endif %}
+            </section>
         </div>
-      </div>
 
-      <div class="modal-footer">
+        {% if is_manager %}
+        <!-- Manager -->
+        <section class="pf-panel pf-manager" aria-label="Manager">
+            <h4 class="pf-panel-title">Manager</h4>
+            <div class="pf-grid">
+                <div>
+                    {% call label('Owner', 'project-user-select') %}{% endcall %}
+                    <select id="project-user-select" class="selectpicker show-tick" data-width="100%" data-live-search="true" title="Select the owner..." onchange="$('#project-owner-text').val($(this).find('option:selected').text())">
+                        {{ lab_options() }}
+                    </select>
+                </div>
+                <div>
+                    {% call label('Owner rights') %}{% endcall %}
+                    <div class="pf-check">
+                        <label class="custom-control custom-checkbox mb-0">
+                            <input type="checkbox" class="custom-control-input" id="user_can_edit-checkbox" {{ 'checked' if project.user_can_edit }}><span class="custom-control-label">Owner can edit</span>
+                        </label>
+                    </div>
+                </div>
+                <div>
+                    {% call label('Status', 'project-status') %}{% endcall %}
+                    <select id="project-status" class="selectpicker show-tick" data-width="100%">
+                        {% for s in statuses %}
+                            <option value="{{ s }}" {{ 'selected' if s == status }}>{{ s }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+        </section>
+        {% endif %}
+    </form>
+    </div>
 
-          <button type="button" id="project-btn-cancel"  class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
-
-          {% if can_edit %}
-              {% set btnOkText = "Update" if project.id else "Create" %}
-               <button class="btn btn-outline-dark" onclick="onProjectOkButtonClick()">{{ btnOkText }}</button>
-          {% else %}
-
-          {% endif %}
-
-      </div>
+    <!-- Modal footer -->
+    <div class="modal-footer">
+        {% if can_edit %}
+            <button type="button" id="project-btn-cancel" class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
+            {% if not is_new and current_user.can_delete_project(project) %}
+                <button type="button" id="project-btn-delete" class="btn btn-outline-danger" onclick="deleteProject({{ project.id }})">Delete</button>
+            {% endif %}
+            <button type="button" id="project-btn-ok" class="btn btn-outline-dark" onclick="onProjectOkButtonClick()">{{ 'Create' if is_new else 'Update' }}</button>
+        {% else %}
+            <button type="button" id="project-btn-cancel" class="btn btn-outline-secondary" data-dismiss="modal">Close</button>
+        {% endif %}
     </div>
   </div>
-<!-- ============================================================== -->
-<!-- End of Application Modal Content -->
-<!-- ============================================================== -->
+</div>
 
 <script>
     (function(window, document, $, undefined) {
@@ -149,11 +208,13 @@
 
     $('#project-date').datetimepicker({
         format: 'YYYY/MM/DD',
-        date:  new Date('{{ project.date|pretty_date }}')
+        date: new Date('{{ project.date|pretty_date }}')
     });
 
-    $('select').selectpicker();
-    $('#project-user-select').selectpicker('val', {{ project.user.id }});
+    $('.pf-form select').selectpicker();
+    {% if project.user %}
+        $('#project-user-select').selectpicker('val', {{ project.user.id }});
+    {% endif %}
     $('#project-collaborators-select').selectpicker('val', {{ project.collaborators_ids|tojson }});
 
 })(window, document, window.jQuery);

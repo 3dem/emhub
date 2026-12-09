@@ -135,8 +135,16 @@ def register_content(dc):
         _add('requires_slot', 'Requires Slot', type='bool')
         _add('requires_application', 'Requires Application', type='bool')
 
+        # Thumbnail of the current image (not for new resources or copies)
+        image_url = None
+        if r.id and r.image:
+            found = dc.get_resources(resource_id=r.id, image=True,
+                                     all=True)['resources']
+            image_url = found[0]['image'] if found else None
+
         return {
-            'resource': r, 'params': params
+            'resource': r, 'params': params, 'image_url': image_url,
+            'currency': dc.app.dm.get_config('resources').get('currency', '$')
         }
 
     @dc.content

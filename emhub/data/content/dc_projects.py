@@ -75,7 +75,32 @@ def register_content(dc):
 
         return {
             'project': project,
-            'pi_labs': dc.get_pi_labs(all=True)
+            'pi_labs': dc.get_pi_labs(all=True),
+            'statuses': _project_statuses(project),
+            'summary': _project_form_summary(project)
+        }
+
+    def _project_statuses(project):
+        """ Status choices of the project dialog: the known ones plus the
+        current status (e.g. 'special:logbook') if it is not one of them. """
+        statuses = list(dc.app.dm.Project.STATUS)
+        if project.status and project.status not in statuses:
+            statuses.append(project.status)
+        return statuses
+
+    def _project_form_summary(project):
+        """ Counts shown in the Status panel of the project dialog (None for
+        a new project). 'samples' is None if there is no Sample entry form. """
+        if not project.id:
+            return None
+        dm = dc.app.dm
+        entries = list(project.entries)
+        has_samples = dm.get_form_by(name='entry_form:sample') is not None
+        return {
+            'entries': len(entries),
+            'samples': (len([e for e in entries if e.type == 'sample'])
+                        if has_samples else None),
+            'bookings': len(list(project.bookings)),
         }
 
     @dc.content

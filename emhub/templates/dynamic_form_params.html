@@ -9,7 +9,8 @@
     {% set help = param.get('help', '') %}
     {% set value = param['value'] %}
 
-    <div class="form-group row">
+    {# dp-* classes let dialogs restyle the params (e.g. entry_form.html) #}
+    <div class="form-group row dp-param dp-{{ type }}{{ ' dp-' ~ param['layout'] if param.get('layout') else '' }}{{ '' if param.get('label') else ' dp-nolabel' }}">
 
         {% if type == 'table' %}
             <div class="col-12">
