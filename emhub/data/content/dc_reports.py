@@ -40,6 +40,8 @@ from emhub.utils import (shortname, get_quarter, pretty_quarter, pretty_date,
 
 # Resource tags of the instruments in the Sessions Overview report
 SESSION_RESOURCE_TAGS = ['microscope', 'fibsem']
+# Dashboard option of the reports with all the instruments
+ALL_DASHBOARD_ID = 'all'
 
 
 def register_content(dc):
@@ -702,6 +704,9 @@ def register_content(dc):
         from emhub.data.resource_dashboards import resolve_dashboard
 
         dm = dc.app.dm
+        if dashboard_id == ALL_DASHBOARD_ID:
+            result, _ = _report_dashboards(None, resources_dict)
+            return result, result[-1] if result else None
         try:
             dashboard, visible = resolve_dashboard(dm, dc.app.user,
                                                    dashboard_id or None,
@@ -716,6 +721,12 @@ def register_content(dc):
                                    if i in resources_dict]}
                   for d in visible]
         result = [d for d in result if d['instruments']]
+        if result:  # 'All' after the dashboards: every instrument, the
+            # ones of the dashboards first, in their order
+            shown = [i for d in result for i in d['instruments']]
+            all_ids = list(dict.fromkeys(shown + list(resources_dict)))
+            result.append({'id': ALL_DASHBOARD_ID, 'name': 'All',
+                           'instruments': all_ids})
         selected = next((d for d in result
                          if dashboard and d['id'] == dashboard['id']),
                         result[0] if result else None)
