@@ -77,7 +77,12 @@
                  data-size="{{ it.size or 0 }}" data-images="{{ it.images or 0 }}"
                  {%- for k, v in (it.data or {}).items() %} data-{{ k }}="{{ v }}"{% endfor %}>
                 <span class="sdl-date">{{ it.date.strftime('%b %d') if it.date else '' }}</span>
-                <span class="sdl-session">{{ macros.session(it.session) }}</span>
+                {# Sessions of other labs (reports): the name, without the link #}
+                {% if it.can_view is not defined or it.can_view %}
+                    <span class="sdl-session">{{ macros.session(it.session) }}</span>
+                {% else %}
+                    <span class="sdl-session" title="Session of another lab">{{ macros.session_type(it.session) }}<span class="badge badge-light mr-1 mt-1">{{ it.session.shortname }}</span></span>
+                {% endif %}
                 {{ user_cell(it.owner) }}
                 {{ staff_cell(it.staff) }}
                 <span class="sdl-res" title="{{ it.resource }}">{{ it.resource }}</span>

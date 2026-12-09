@@ -747,6 +747,7 @@ def register_content(dc):
                     'owner': owner,
                     'staff': staff,
                     'date': dm.dt_as_local(s.start),
+                    'can_view': dm.can_view_session(s),
                     'resource': resource_name,
                     'images': s.total_movies,
                     'size': s.total_size
@@ -912,6 +913,7 @@ def register_content(dc):
                 'owner': owner,
                 'staff': staff,
                 'date': dm.dt_as_local(s.start),
+                'can_view': dm.can_view_session(s),
                 'resource': r.get('name', ''),
                 'resource_id': s.resource_id,
                 'images': movies,

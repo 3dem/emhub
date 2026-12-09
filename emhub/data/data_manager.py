@@ -1079,6 +1079,7 @@ class DataManager(DbManager):
             session_id = int(kwargs['session_id'])
             if not (session := self.get_session_by(id=session_id)):
                 raise Exception(f"Invalid session id: {session_id}")
+            self.check_session_access(session)
             processing_path = session.data_path
             args = {'session_id': session_id}
         else:
@@ -1820,6 +1821,29 @@ class DataManager(DbManager):
         return any(p.code in json_codes for p in applications)
 
     # ------------------- PERMISSIONS helper functions -----------------------------
+    def can_view_session(self, session, user=None):
+        """ Return True if the user (the logged one by default) can see the
+        session details and its data (OTF): managers, the members of the
+        session or booking owner's lab and the editors of its project.
+        Users with no access to the booking's application are excluded.
+        """
+        user = user or self._user
+        if user is None:
+            return False
+        b = session.booking
+        a = b.application if b else None
+        if a is not None and not a.allows_access(user):
+            return False
+        project = session.project
+        return bool(user.is_manager or user.same_pi(session.owner)
+                    or (b is not None and user.same_pi(b.owner))
+                    or (project is not None and user.can_edit_project(project)))
+
+    def check_session_access(self, session):
+        """ Raise an exception if the logged user can not see the session. """
+        if not self.can_view_session(session):
+            raise Exception("You do not have access to this session information.")
+
     def check_user_access(self, permissionKey, defaultRoles=None):
         """ Return True if the current logged user has any of the roles
         defined in the config for 'permissionKey'.

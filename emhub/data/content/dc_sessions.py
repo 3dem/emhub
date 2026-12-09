@@ -100,6 +100,7 @@ def register_content(dc):
     @dc.content
     def session_default(**kwargs):
         session = dc.app.dm.get_session_by(id=kwargs['session_id'])
+        dc.app.dm.check_session_access(session)
         otf_status = session.otf_status
 
         if not session.otf_path or not otf_status or otf_status == 'created':
@@ -115,6 +116,7 @@ def register_content(dc):
     @dc.content
     def session_live(**kwargs):
         session = dc.app.dm.get_session_by(id=kwargs['session_id'])
+        dc.app.dm.check_session_access(session)
         otf = session.extra['otf']
         if not session.data_path:
             raise Exception(f"Session '{session.name}' has no OTF project yet "
@@ -151,17 +153,15 @@ def register_content(dc):
         session_id = kwargs['session_id']
         dm = dc.app.dm  # shortcut
         session = dm.get_session_by(id=session_id)
+        dm.check_session_access(session)
         session_extra_form = None
 
         if b := session.booking:
-            a = b.application
             rname = b.resource.name
             session_extra_form = dm.get_session_form(rname)
             if session_extra_form:
                 dc.set_form_values(session_extra_form, session.extra.get('data', {}))
                 #dc.load_form_content(session_extra_form, tdata)
-            if not (a is None or a.allows_access(dc.app.user)):
-                raise Exception("You do not have access to this session information. ")
 
         # Try to get deletion days (used in SLL based on session name code)
         days = dm.get_session_data_deletion(session.name[:3])
@@ -435,6 +435,7 @@ def register_content(dc):
     @dc.content
     def session_flowchart(**kwargs):
         session = dc.app.dm.get_session_by(id=kwargs['session_id'])
+        dc.app.dm.check_session_access(session)
         data = processing_content(**kwargs)
         data['session'] = session
         return data
