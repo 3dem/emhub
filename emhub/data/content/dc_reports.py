@@ -1025,6 +1025,79 @@ def register_content(dc):
     def report_sessions_distribution_content(**kwargs):
         return report_sessions_distribution(**kwargs)
 
+    def _activity_labs():
+        """ Labs of the Labs Activity report: the ones of get_pi_labs (all
+        active PIs for managers, the own lab for PIs), or the user's lab. """
+        dm = dc.app.dm
+        pis = [dm.get_user_by(id=lab[0]['id']) for lab in dc.get_pi_labs()]
+        pis = [pi for pi in pis if pi and pi.is_pi]
+        if not pis and (pi := dc.app.user.get_pi()):
+            pis = [pi]
+        return sorted(pis, key=lambda u: u.name)
+
+    @dc.content
+    def report_labs_activity(**kwargs):
+        """ Labs Activity report: bookings, days, sessions, images and data
+        of all members of a lab in a period, per member and instrument,
+        and the bookings with their sessions. """
+        from .report_labs import lab_activity
+
+        dc.check_user_access('usage_report')
+        dm = dc.app.dm
+        labs = _activity_labs()
+        pi_id = int(kwargs.get('pi_id') or 0)
+        pi = next((p for p in labs if p.id == pi_id), None)
+        if pi is None:
+            # By default: the first lab of the list for managers, the
+            # user's own lab for other users
+            user = dc.app.user
+            own = None if user.is_manager else user.get_pi()
+            pi = own if own in labs else (labs[0] if labs else None)
+
+        members = [pi] + list(pi.get_lab_members(onlyActive=False)) if pi else []
+        member_ids = {u.id for u in members}
+
+        def _filter(b):
+            return b.is_booking and b.owner_id in member_ids
+
+        bookings, range_dict = dc.get_booking_in_range(kwargs, asJson=False,
+                                                       filter=_filter)
+        dm.preload_bookings_sessions(bookings)
+
+        # Instrument columns in the usual order; others used go last
+        resources = [{'id': r['id'], 'name': r['name'], 'color': r['color']}
+                     for r in dc.get_resources()['resources']]
+        known = {r['id'] for r in resources}
+        for b in bookings:
+            if b.resource_id not in known:
+                known.add(b.resource_id)
+                resources.append({'id': b.resource_id, 'name': b.resource.name,
+                                  'color': b.resource.color})
+
+        data = lab_activity(bookings, members, resources,
+                            to_local=dm.dt_as_local,
+                            can_view=dm.can_view_session)
+        # Inactive members without bookings are left out
+        data['idle'] = [u for u in data['idle'] if u.is_active]
+        start = range_dict['start'].replace('-', '/')
+        end = range_dict['end'].replace('-', '/')
+        data.update({
+            'labs': labs,
+            'pi': pi,
+            'members': members,
+            'start': start,
+            'end': end,
+            'start_date': dt.datetime.strptime(start, '%Y/%m/%d'),
+            'end_date': dt.datetime.strptime(end, '%Y/%m/%d'),
+            'n_sessions_data': sum(1 for g in data['groups'] for it in g['items']
+                                   for s in it['sessions'] if s['images'])
+        })
+        return data
+
+    @dc.content
+    def report_labs_activity_content(**kwargs):
+        return report_labs_activity(**kwargs)
+
     @dc.content
     def report_pis_usage(**kwargs):
 

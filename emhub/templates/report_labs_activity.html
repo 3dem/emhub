@@ -1,0 +1,308 @@
+{# Labs Activity report: activity of all the members of a lab in a period.
+   Left: the lab and period filters (applied when they change) and the
+   summary; right: member x instrument matrix and the bookings with their
+   sessions. Everything but the filters is reloaded with
+   'report_labs_activity_content'. #}
+{% import "logbooks_macros.html" as lbm %}
+{% import "sessions_dialog_macros.html" as sdl %}
+
+<div class="container-fluid dashboard-content lb-page">
+    <!-- Header -->
+    {% set title = "Labs Activity" %}
+    {% include 'include_header.html' %}
+
+    {{ lbm.style() }}
+    {{ sdl.style() }}
+
+<style>
+/* Filters and summary on the left, the report on the right */
+.la-layout { display: grid; grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 10px; align-items: start; }
+@media (max-width: 900px) { .la-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } }
+#report-content { display: contents; }
+.la-filters { grid-column: 1; grid-row: 1; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.la-summary { grid-column: 1; grid-row: 2; padding: 12px 14px; }
+.la-main { grid-column: 2; grid-row: 1 / span 3; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 900px) { .la-filters, .la-summary, .la-main { grid-column: 1; grid-row: auto; } }
+.la-label { display: flex; flex-direction: column; gap: 3px; margin: 0; }
+.la-k, .la-label > span { font-size: 11px; font-weight: 600; color: #71748d; letter-spacing: .04em; text-transform: uppercase; line-height: 1.2; }
+.la-shortcuts { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: 24px; gap: 5px 3px; }
+#la-year { grid-column: span 6; height: 24px; padding: 0 4px; font-size: 12px; }
+.la-chip { border: 1px solid #ced4da; border-radius: 999px; padding: 0; font-size: 12px; background: #fff; color: #3d405c;
+    cursor: pointer; text-align: center; line-height: 22px; grid-column: span 2; }
+.la-chip.la-y { grid-column: span 6; font-weight: 600; background: #f4f5fa; }
+.la-chip.la-q { grid-column: span 3; font-weight: 600; background: #f4f5fa; }
+.la-chip:hover { border-color: #5969ff; color: #3f4fe0; }
+.la-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+.la-chip:focus-visible { outline: 2px solid #5969ff; outline-offset: 1px; }
+.la-loading { min-height: 120px; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #71748d; }
+/* Summary */
+.la-pi { font-size: 15px; font-weight: 600; color: #3d405c; }
+.la-sub { font-size: 12px; color: #71748d; }
+.la-kpis { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #e4e6ef; }
+.la-kpi { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.la-note { font-weight: 400; text-transform: none; letter-spacing: 0; }
+.la-v { font-size: 17px; font-weight: 600; color: #3d405c; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Matrix, as the one of the Microscopes Usage report */
+.la-card { padding: 12px 16px; }
+.la-title { font-size: 15px; font-weight: 600; color: #3d405c; }
+.la-metric { border: 1px solid #ced4da; border-radius: 999px; padding: 0 10px; font-size: 12px; line-height: 22px; background: #fff; color: #3d405c; cursor: pointer; }
+.la-metric:hover { border-color: #5969ff; color: #3f4fe0; }
+.la-metric.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+.la-mx-wrap { overflow-x: auto; }
+table.la-mx { width: 100%; border-collapse: separate; border-spacing: 3px; font-size: 12px; }
+table.la-mx th, table.la-mx td { padding: 0; vertical-align: middle; }
+table.la-mx .la-mx-user { width: 1%; text-align: left; white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
+table.la-mx th.la-mx-col { min-width: 58px; max-width: 0; font-weight: 400; padding-bottom: 4px; vertical-align: bottom; }
+.la-mx-name { font-size: 12px; font-weight: 600; color: #3d405c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.la-mx-sub { font-size: 10.5px; color: #71748d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.la-mx th.la-mx-tot { font-size: 11px; font-weight: 600; color: #71748d; vertical-align: bottom; padding-bottom: 4px; min-width: 70px; }
+table.la-mx tfoot td { padding-top: 3px; border-top: 1px solid #e4e6ef; font-weight: 700; }
+.la-tag { font-size: 10px; font-weight: 600; color: #71748d; border: 1px solid #d5d8e3; border-radius: 4px; padding: 0 3px; }
+.la-cell { display: block; width: 100%; height: 24px; border: 0; border-radius: 4px; background: #f4f5fa; color: #3d405c; font-size: 12px;
+    text-align: center; line-height: 24px; padding: 0 6px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.la-cell:hover:not(.la-empty), .la-cell.la-on { outline: 2px solid #3f4fe0; outline-offset: -1px; }
+.la-cell:focus-visible { outline: 2px solid #5969ff; outline-offset: 1px; }
+.la-cell.la-empty { background: none; color: #c2c4d2; cursor: default; }
+.la-cell.la-total { background: none; font-weight: 700; }
+/* Bookings list, in the style of the sessions dialogs */
+.la-list { max-height: calc(100vh - 470px); margin-top: 4px; }
+.la-res { width: 110px; flex: none; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.la-member { width: 170px; flex: none; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; flex-direction: column; line-height: 1.25; }
+.la-proj { font-size: 11px; color: #71748d; overflow: hidden; text-overflow: ellipsis; }
+.la-days { width: 40px; flex: none; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sdl-session.la-sessions { flex-wrap: wrap; white-space: normal; gap: 0 2px; }
+.la-filter { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; background: #eef0ff; color: #3f4fe0; border-radius: 999px; padding: 0 4px 0 10px; }
+.la-clear { border: 0; background: none; color: #3f4fe0; font-size: 15px; line-height: 20px; padding: 0 4px; cursor: pointer; border-radius: 999px; }
+.la-clear:hover { background: #dfe3ff; }
+</style>
+
+    <div class="la-layout">
+        <div class="lb-panel la-filters">
+            <label class="la-label"><span>Lab</span>
+                <select id="la-lab" class="selectpicker" data-live-search="true" data-width="100%" title="Select a lab...">
+                    {% for p in labs %}
+                        <option value="{{ p.id }}" {{ 'selected' if pi and p.id == pi.id }}>{{ p.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="la-label"><span>Period</span>
+                <input class="form-control form-control-sm" type="text" id="daterange" value="{{ start }} - {{ end }}" />
+            </label>
+            <div class="la-shortcuts" role="group" aria-label="Period shortcuts">
+                <select id="la-year" class="form-control form-control-sm" aria-label="Year"></select>
+                <button type="button" class="la-chip la-y" data-key="Year" onclick="reportShortcut('Year')" title="The whole year">Year</button>
+                {% for q in ['Q1', 'Q2', 'Q3', 'Q4'] %}
+                    <button type="button" class="la-chip la-q" data-key="{{ q }}" onclick="reportShortcut('{{ q }}')">{{ q }}</button>
+                {% endfor %}
+                {% for m in ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] %}
+                    <button type="button" class="la-chip" data-key="{{ m }}" onclick="reportShortcut('{{ m }}')">{{ m }}</button>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div id="report-content">
+            {% include 'report_labs_activity_content.html' %}
+        </div>
+    </div>
+</div>
+
+<script>
+    var start_date = {{ start|tojson }};
+    var end_date = {{ end|tojson }};
+    var LA_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    $('#la-lab').selectpicker();
+    $('#la-lab').on('changed.bs.select', updateReport);
+
+    // Years for the shortcuts: this year and the four before, plus the one shown
+    (function () {
+        var shown = parseInt(start_date.slice(0, 4)), now = new Date().getFullYear();
+        var years = [];
+        for (var y = now; y >= now - 4; --y) years.push(y);
+        if (years.indexOf(shown) < 0) years.push(shown);
+        years.sort().reverse().forEach(function (y) {
+            $('#la-year').append($('<option>').val(y).text(y).prop('selected', y === shown));
+        });
+    })();
+
+    $('#daterange').daterangepicker({
+        "locale": {
+            "format": "YYYY/MM/DD",
+            "firstDay": 1
+        },
+        opens: 'right',
+        ranges: {
+            'Last 30 Days': [moment().subtract(29, 'days'), moment()],
+            'Last 3 Months': [moment().subtract(3, 'months'), moment()],
+            'Last 6 Months': [moment().subtract(6, 'months'), moment()],
+            'Last 12 Months': [moment().subtract(12, 'months'), moment()],
+            'This Year': [moment().startOf('year'), moment().endOf('year')],
+            'Last Year': [moment().subtract(1, 'year').startOf('year'), moment().subtract(1, 'year').endOf('year')]
+        }
+    }, function(start, end, label) {
+        start_date = start.format('YYYY/MM/DD');
+        end_date = end.format('YYYY/MM/DD');
+        updateReport();
+    });
+
+    // Another year: same quarter or month in that year
+    $('#la-year').on('change', function () {
+        var active = $('.la-chip.active').data('key');
+        if (active) reportShortcut(active);
+    });
+
+    /* [first month, last month] of a shortcut key (Year, Q1..Q4, Jan..Dec) */
+    function shortcutMonths(key) {
+        if (key === 'Year')
+            return [0, 11];
+        if (key[0] === 'Q') {
+            var q = parseInt(key[1]) - 1;
+            return [3 * q, 3 * q + 2];
+        }
+        var m = LA_MONTHS.indexOf(key);
+        return [m, m];
+    }
+
+    function reportShortcut(key) {
+        var months = shortcutMonths(key);
+        var year = parseInt($('#la-year').val());
+        var start = new Date(year, months[0], 1);
+        var end = new Date(year, months[1] + 1, 0);  // last day of the month
+        start_date = dateStr(start);
+        end_date = dateStr(end);
+        $('#daterange').data('daterangepicker').setStartDate(start);
+        $('#daterange').data('daterangepicker').setEndDate(end);
+        updateReport();
+    }
+
+    /* Highlight the shortcut that matches the period, if any */
+    function markShortcut() {
+        $('.la-chip').removeClass('active').attr('aria-pressed', 'false');
+        var year = parseInt($('#la-year').val());
+        $('.la-chip').each(function () {
+            var months = shortcutMonths($(this).data('key'));
+            if (dateStr(new Date(year, months[0], 1)) === start_date &&
+                dateStr(new Date(year, months[1] + 1, 0)) === end_date)
+                $(this).addClass('active').attr('aria-pressed', 'true');
+        });
+    }
+
+    function getArgs() {
+        return {
+            pi_id: $('#la-lab').selectpicker('val') || '',
+            start: start_date,
+            end: end_date
+        }
+    }
+
+    /* Lab and period kept in the page URL, to share or reload it */
+    function updateUrl(args) {
+        var url = new URL(window.location.href);
+        ['pi_id', 'start', 'end'].forEach(function (k) { url.searchParams.set(k, args[k]); });
+        history.replaceState(history.state, '', url.toString());
+    }
+
+    function updateReport() {
+        markShortcut();
+        var args = getArgs();
+        updateUrl(args);
+        $('.la-summary, .la-main').css('opacity', 0.5);
+        load_html_from_ajax('report-content', get_ajax_content('report_labs_activity_content', args));
+    }
+
+    function laFormatSize(bytes) {
+        var tb = bytes / 1024 ** 4;
+        if (tb >= 1) return (tb >= 10 ? tb.toFixed(0) : tb.toFixed(1)) + ' TB';
+        var gb = bytes / 1024 ** 3;
+        if (gb < 1) return Math.max(1, Math.round(bytes / 1024 ** 2)) + ' MB';
+        return (gb >= 10 ? gb.toFixed(0) : gb.toFixed(1)) + ' GB';
+    }
+
+    function laFormat(metric, v) {
+        if (metric === 'days') return String(Math.round(v * 10) / 10);
+        if (metric === 'data') return laFormatSize(v);
+        if (metric === 'images') {
+            if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+            if (v >= 1e3) return Math.round(v / 1e3) + 'k';
+            return String(v);
+        }
+        return String(Math.round(v));
+    }
+
+    /* Matrix: show a metric in the cells, shaded by its value */
+    function laMatrixMetric(metric) {
+        window.laMetric = metric;
+        $('.la-metric').each(function () {
+            var on = $(this).data('metric') === metric;
+            $(this).toggleClass('active', on).attr('aria-pressed', on ? 'true' : 'false');
+        });
+        var cells = $('#report-content .la-cell[data-' + metric + ']');
+        var max = 0;
+        cells.not('.la-total').each(function () { max = Math.max(max, parseFloat($(this).attr('data-' + metric)) || 0); });
+        cells.each(function () {
+            var cell = $(this), v = parseFloat(cell.attr('data-' + metric)) || 0;
+            cell.text(v ? laFormat(metric, v) : '·');
+            if (cell.hasClass('la-total')) return;
+            var f = max ? v / max : 0;
+            cell.css({background: v ? 'rgba(89, 105, 255, ' + (0.1 + 0.75 * f).toFixed(3) + ')' : '#f4f5fa',
+                      color: f > 0.5 ? '#fff' : (v ? '#3d405c' : '#c2c4d2')});
+        });
+    }
+
+    /* Bookings list: only the ones of a member and/or instrument (null: all) */
+    function laFilter(uid, rid, label) {
+        var rows = $('#la-bookings .la-row');
+        rows.each(function () {
+            var show = (!uid || this.dataset.uid === String(uid)) && (!rid || this.dataset.rid === String(rid));
+            $(this).toggle(show);
+        });
+        // Month headers with the totals of the rows shown
+        $('#la-bookings .sdl-month').each(function () {
+            var n = 0, days = 0, size = 0, images = 0;
+            $(this).nextUntil('.sdl-month', '.la-row').each(function () {
+                if (this.style.display === 'none') return;
+                n += 1; days += +this.dataset.days; size += +this.dataset.size; images += +this.dataset.images;
+            });
+            $(this).toggle(n > 0);
+            $(this).find('.sdl-month-total').text(laTotals(n, days, size, images));
+        });
+        var shown = rows.filter(function () { return this.style.display !== 'none'; }).length;
+        $('#la-list-count').text(shown + ' booking' + (shown === 1 ? '' : 's'));
+        $('#la-list-filter').toggle(!!(uid || rid)).find('span').text(label || '');
+        $('.la-cell.la-on').removeClass('la-on');
+        if (uid || rid)
+            $('.la-cell[data-uid="' + (uid || '') + '"][data-rid="' + (rid || '') + '"]').addClass('la-on');
+    }
+
+    function laTotals(n, days, size, images) {
+        return n + ' booking' + (n === 1 ? '' : 's') + ' · ' + (Math.round(days * 10) / 10) + ' d' +
+            (size ? ' · ' + laFormatSize(size) + ' · ' + images.toLocaleString('en-US') + ' img' : '');
+    }
+
+    /* After each content load: the metric shown (kept when the report
+       reloads) and the sessions opening in a new window */
+    function laShowContent() {
+        if (!window.laMetric || !$('.la-metric[data-metric=' + window.laMetric + ']').length)
+            window.laMetric = 'days';
+        laMatrixMetric(window.laMetric);
+        $('#la-bookings a[href]').attr({target: '_blank', rel: 'noopener'});
+        laFitList();
+    }
+
+    /* The bookings list takes the height left in the window (scrolling
+       inside), so the page itself does not scroll */
+    function laFitList() {
+        var el = document.getElementById('la-bookings');
+        if (!el) return;
+        el.style.maxHeight = '';
+        var over = document.documentElement.scrollHeight - window.innerHeight;
+        el.style.maxHeight = Math.max(220, el.clientHeight - over) + 'px';
+    }
+    $(window).on('resize', function () {
+        clearTimeout(window.laResizeTimer);
+        window.laResizeTimer = setTimeout(laFitList, 150);
+    });
+
+    markShortcut();
+    laShowContent();
+</script>

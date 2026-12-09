@@ -1,0 +1,165 @@
+{# Content of the Labs Activity report (reloaded when the filters change):
+   the summary (left column), the member x instrument matrix (bookings,
+   days, sessions, images or data; a cell shows its bookings in the list)
+   and the bookings of the period with their sessions, by month. #}
+{% import "entry_macros.html" as macros %}
+{% import "sessions_dialog_macros.html" as sdl %}
+
+{% macro dot(color) -%}<span class="lb-dot" style="background: {{ color }}"></span>{%- endmacro %}
+{% macro days(v) -%}{{ v|round(1)|string|replace('.0', '') }}{%- endmacro %}
+{% macro values_attrs(v) -%}
+    data-count="{{ v['count'] }}" data-days="{{ v['days'] }}" data-sessions="{{ v['sessions'] }}" data-images="{{ v['images'] }}" data-data="{{ v['data'] }}"
+{%- endmacro %}
+{% set period_str = start_date.strftime('%b %-d, %Y') ~ ' – ' ~ end_date.strftime('%b %-d, %Y') %}
+{% set has_data = totals['data'] > 0 %}
+{% set n_members = rows|length + idle|length %}
+
+<div class="lb-panel la-summary">
+    {% if pi %}
+        <div class="la-k">Lab</div>
+        <div class="la-pi">{{ pi.name }}</div>
+        <div class="la-sub">{{ period_str }}</div>
+    {% endif %}
+    <div class="la-kpis">
+        {% for k, v, note in [
+            ('Bookings', '{:,}'.format(totals['count']), columns|length ~ ' instrument' ~ ('s' if columns|length != 1 else '')),
+            ('Days on instruments', days(totals['days']), none),
+            ('Sessions', '{:,}'.format(totals['sessions']), '{:,}'.format(n_sessions_data) ~ ' with images'),
+            ('Images', '{:,}'.format(totals['images']), none),
+            ('Data', totals['data']|pretty_size if has_data else '–', none),
+            ('Active members', rows|length ~ ' / ' ~ n_members, 'with bookings')
+        ] %}
+            <div class="la-kpi">
+                <span class="la-k">{{ k }}{% if note %}<span class="la-note"> · {{ note }}</span>{% endif %}</span>
+                <span class="la-v">{{ v }}</span>
+            </div>
+        {% endfor %}
+    </div>
+</div>
+
+<div class="la-main">
+    {% if not pi %}
+        <div class="lb-panel la-card la-loading">There are no labs to show</div>
+    {% else %}
+    <div class="lb-panel la-card">
+        <div class="d-flex flex-wrap align-items-center" style="gap: 6px 8px; margin-bottom: 6px">
+            <span class="la-title mr-1">Usage by member and instrument</span>
+            {% for m, label in [('count', 'Bookings'), ('days', 'Days'), ('sessions', 'Sessions'), ('images', 'Images'), ('data', 'Data')] if has_data or m not in ('images', 'data') %}
+                <button type="button" class="la-metric" data-metric="{{ m }}" onclick="laMatrixMetric('{{ m }}')">{{ label }}</button>
+            {% endfor %}
+            <span class="la-sub ml-auto">Click a cell to list its bookings · darker = more</span>
+        </div>
+
+        {% if rows %}
+        <div class="la-mx-wrap">
+        <table class="la-mx">
+            <thead><tr>
+                <th class="la-mx-user"></th>
+                {% for c in columns %}
+                    <th class="la-mx-col" title="{{ c['name'] }}: {{ c['values']['count'] }} bookings, {{ days(c['values']['days']) }} days">
+                        <div class="la-mx-name">{{ dot(c['color']) }}{{ c['name'] }}</div>
+                        <div class="la-mx-sub">{{ days(c['values']['days']) }} d</div>
+                    </th>
+                {% endfor %}
+                <th class="la-mx-tot">Total</th>
+            </tr></thead>
+            <tbody>
+                {% for row in rows %}
+                    {% set u = row.user %}
+                    {% set uname = u.name ~ (' (PI)' if u.id == pi.id else '') %}
+                    <tr>
+                        <td class="la-mx-user" title="{{ u.name }}{{ ' · PI' if u.id == pi.id }}{{ ' · inactive' if not u.is_active }}">
+                            {{ u.name }}{% if u.id == pi.id %} <span class="la-tag">PI</span>{% endif %}</td>
+                        {% for c in columns %}
+                            {% set cell = row.cells.get(c['id']) %}
+                            <td>
+                                {% if cell %}
+                                    <button type="button" class="la-cell" data-uid="{{ u.id }}" data-rid="{{ c['id'] }}" {{ values_attrs(cell) }}
+                                            onclick="laFilter({{ u.id }}, {{ c['id'] }}, {{ (uname ~ ' · ' ~ c['name'])|tojson|forceescape }})"
+                                            title="{{ u.name }} · {{ c['name'] }}: {{ cell['count'] }} bookings, {{ days(cell['days']) }} days, {{ cell['sessions'] }} sessions{% if cell['data'] %}, {{ cell['data']|pretty_size }}{% endif %}"></button>
+                                {% else %}
+                                    <span class="la-cell la-empty">·</span>
+                                {% endif %}
+                            </td>
+                        {% endfor %}
+                        <td class="la-mx-tot">
+                            <button type="button" class="la-cell la-total" data-uid="{{ u.id }}" data-rid="" {{ values_attrs(row['values']) }}
+                                    onclick="laFilter({{ u.id }}, null, {{ uname|tojson|forceescape }})" title="All bookings of {{ u.name }}"></button>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot><tr>
+                <td class="la-mx-user">Whole lab</td>
+                {% for c in columns %}
+                    <td><button type="button" class="la-cell la-total" data-uid="" data-rid="{{ c['id'] }}" {{ values_attrs(c['values']) }}
+                                onclick="laFilter(null, {{ c['id'] }}, {{ c['name']|tojson|forceescape }})" title="All bookings on {{ c['name'] }}"></button></td>
+                {% endfor %}
+                <td class="la-mx-tot"><button type="button" class="la-cell la-total" data-uid="" data-rid="" {{ values_attrs(totals) }}
+                                              onclick="laFilter(null, null)" title="All bookings"></button></td>
+            </tr></tfoot>
+        </table>
+        </div>
+        {% else %}
+            <div class="la-loading" style="min-height: 60px">No bookings of this lab in the period.</div>
+        {% endif %}
+        {% if idle %}
+            <div class="la-sub mt-2">No bookings: {% for u in idle %}{{ u.name }}{{ ' (PI)' if u.id == pi.id }}{{ ', ' if not loop.last }}{% endfor %}</div>
+        {% endif %}
+    </div>
+
+    {% if rows %}
+    <div class="lb-panel la-card">
+        <div class="d-flex flex-wrap align-items-center" style="gap: 6px 10px">
+            <span class="la-title">Bookings and their sessions</span>
+            <span class="la-sub" id="la-list-count">{{ totals['count'] }} booking{{ 's' if totals['count'] != 1 }}</span>
+            <span id="la-list-filter" class="la-filter" style="display: none"><span></span>
+                <button type="button" class="la-clear" onclick="laFilter(null, null)" aria-label="Show all bookings">&times;</button></span>
+        </div>
+        <div class="sdl-body la-list" id="la-bookings">
+            <div class="sdl-head">
+                <span class="sdl-date">Date</span>
+                <span class="la-res">Instrument</span>
+                <span class="la-member">Member</span>
+                <span class="la-days">Days</span>
+                <span class="sdl-session">Sessions</span>
+                <span class="sdl-data">Data</span>
+            </div>
+            {% for g in groups %}
+                <div class="sdl-month">
+                    <span>{{ g.month }}</span>
+                    <span class="sdl-month-total">{{ g.count }} booking{{ 's' if g.count != 1 }} · {{ days(g.days) }} d{% if g.size %} · {{ g.size|pretty_size }} · {{ sdl.images_label(g.images) }}{% endif %}</span>
+                </div>
+                {% for it in g['items'] %}
+                    {% set b = it.booking %}
+                    <div class="sdl-row la-row" data-uid="{{ b.owner_id }}" data-rid="{{ b.resource_id }}" data-days="{{ it.days }}"
+                         data-size="{{ it.size }}" data-images="{{ it.images }}">
+                        <span class="sdl-date" title="{{ it.date.strftime('%a %b %-d, %Y %H:%M') }}">{{ it.date.strftime('%b %d') }}</span>
+                        <span class="la-res" title="{{ b.resource.name }}">{{ dot(b.resource.color) }}{{ b.resource.name }}</span>
+                        <span class="la-member" title="{{ b.owner.name }}{% if b.project_id and b.project %} · Project: {{ b.project.title }}{% endif %}">{{ b.owner.name }}{% if b.project_id and b.project %}<span class="la-proj">{{ b.project.title }}</span>{% endif %}</span>
+                        <span class="la-days">{{ days(it.days) }}</span>
+                        <span class="sdl-session la-sessions">
+                            {% for s in it.sessions %}
+                                {% if s.can_view %}
+                                    <span title="{{ '{:,}'.format(s.images) }} images · {{ s.size|pretty_size }}">{{ macros.session(s.session) }}</span>
+                                {% else %}
+                                    <span class="badge badge-light mr-1 mt-1" title="Session of another lab">{{ s.session.shortname }}</span>
+                                {% endif %}
+                            {% else %}
+                                <span class="sdl-nostaff">No sessions</span>
+                            {% endfor %}
+                        </span>
+                        <span class="sdl-data">{% if it.sessions %}<span>{{ it.size|pretty_size }}</span><span class="lb-muted">{{ sdl.images_label(it.images) }}</span>{% else %}<span class="lb-muted">–</span>{% endif %}</span>
+                    </div>
+                {% endfor %}
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+    {% endif %}
+</div>
+
+<script>
+    // On the first page load the page script calls it, once defined
+    if (window.laShowContent) laShowContent();
+</script>
