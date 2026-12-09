@@ -88,6 +88,23 @@ function showEntryDialog(entry_id, project_id, entry_type, mode) {
         entry_type: entry_type || '', mode: mode || 'edit'}));
 }  // function showEntryDialog
 
+/**
+ * Show the dialog to create (entry_id null), update or duplicate (copy) a
+ * news (see news_dialog in dc_base.py).
+ */
+function showNewsDialog(entry_id, copy) {
+    show_modal_from_ajax('entry-modal', get_ajax_content("news_dialog", {
+        entry_id: entry_id || '', copy_entry: copy ? 1 : 0}));
+}  // function showNewsDialog
+
+/** Reload the News page, or the page with the news (e.g. the Dashboard) */
+function newsSaved() {
+    if (document.getElementById('news-table'))
+        load_main_content('news', {});
+    else
+        location.reload();
+}  // function newsSaved
+
 function deleteEntry(entry_id, entry_title) {
     confirm("Delete Entry",
             "Do you want to DELETE Entry '" + entry_title + "' ?",

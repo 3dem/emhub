@@ -957,13 +957,20 @@ class DataContent:
                 data = e.extra['data']
                 active = data.get('active', False)
                 i = 0 if active else 1
+                updated = dm.dt_as_local(e.last_update_date or e.date)
                 news[i].append({
                     'id': e.id,
                     'title': e.title,
                     'text': e.description,
                     'html': Markup(e.description),
+                    # Plain text of the HTML, for one line excerpts
+                    'excerpt': Markup(e.description or '').striptags(),
                     'active': active,
-                    'type': data['type']
+                    'type': data['type'],
+                    'updated': updated.strftime('%b %d, %Y'),
+                    'updated_iso': updated.isoformat(),
+                    'updated_by': shortname(e.last_update_user),
+                    'data': data
                 })
 
         return {
@@ -1856,7 +1863,7 @@ def register_content(dc):
     def news(**kwargs):
         if not app.user.is_manager:
             raise Exception("You are not authorized to access this page")
-            
+
         return dc.get_news(**kwargs)
 
     @dc.content
@@ -1900,6 +1907,63 @@ def register_content(dc):
     def inventory_stock_dialog(**kwargs):
         """ Dialog to log a stock change of an inventory item: an
         'inventory_add' or 'inventory_remove' entry. Arguments: entry_id (to
+    # News types, when the 'entry_form:news' form does not list them
+    NEWS_TYPES = ['info', 'warning', 'danger', 'success']
+
+    @dc.content
+    def news_dialog(**kwargs):
+        """ Dialog to create or update a news (see showEntryDialog): the HTML
+        text with a live preview, as the Dashboard shows it. Arguments:
+        entry_id (to edit a news, or to copy it with copy_entry=1), or none
+        for a new news. """
+        if not app.user.is_manager:
+            raise Exception("You are not authorized to edit news")
+
+        dm = app.dm
+        entry = None
+        if entry_id := int(kwargs.get('entry_id') or 0):
+            entry = dm.get_entry_by(id=entry_id)
+            if entry is None or entry.type != 'news':
+                raise Exception(f"Invalid news id: {entry_id}")
+            project = entry.project
+        else:
+            project = dm.get_project_by(status='special:news')
+            if project is None:
+                raise Exception("There is no News project (status 'special:news').")
+
+        is_copy = bool(int(kwargs.get('copy_entry') or 0)) and entry is not None
+        data = dict((entry.extra or {}).get('data', {})) if entry else {}
+        if is_copy:
+            data['active'] = False
+
+        types = NEWS_TYPES
+        for p in dm.get_form_definition('news').get('params', []):
+            if p.get('id') == 'type':
+                types = p.get('enum', {}).get('choices') or types
+
+        date = entry.date if entry and not is_copy else dm.now()
+        return {
+            'entry': entry,
+            'copy': is_copy,
+            'news_project_id': project.id,
+            'title': ('Copy of ' if is_copy else '') + (entry.title if entry else ''),
+            'text': entry.description if entry else '',
+            'data': data,
+            'news_type': data.get('type') or types[0],
+            'news_types': types,
+            'active': bool(data.get('active', False)),
+            'date': dm.dt_as_local(date).strftime('%Y-%m-%d'),
+            'created_by': shortname(entry.creation_user) if entry else '',
+            'created': (dm.dt_as_local(entry.creation_date).strftime('%b %d, %Y')
+                        if entry else ''),
+            'updated': (dm.dt_as_local(entry.last_update_date).strftime('%b %d, %Y')
+                        if entry else ''),
+        }
+
+    # News open in their own dialog (see entry_dialog)
+    dc.entry_dialogs = getattr(dc, 'entry_dialogs', {})
+    dc.entry_dialogs['news'] = 'news_dialog'
+
         edit an operation), or entry_project_id (the inventory), entry_type
         and item_id (the item preselected) for a new one. """
         dc.check_user_access('inventories')

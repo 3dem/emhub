@@ -1,28 +1,198 @@
-
+{# News page (content 'news', managers only): one table with the active and
+   inactive news, filtered with chips, as the Projects and Logbooks pages.
+   Active news show as banners on the Dashboard (dashboard_top.html).
+   Create, edit and duplicate open news_dialog.html. #}
 {% import "entry_macros.html" as macros %}
+{% import "logbooks_macros.html" as lbm %}
+{% set all_news = news[0] + news[1] %}
 
-<div class="col-12 pl-0 mb-3">
-    <a href="javascript:showEntryForm(null, {{ project_id }}, 'news')" class="btn btn-primary"><i class="fas fa-plus-circle"></i> Create News</a>
+<div class="container-fluid dashboard-content lb-page">
+    {{ macros.hidden_hour_id() }}
+    {{ lbm.style() }}
+
+<style>
+.lbe-chip { border: 1px solid #ced4da; border-radius: 999px; padding: .25rem .8rem; font-size: 13px; background: #fff;
+    color: #3d405c; cursor: pointer; }
+.lbe-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+.lbe-search { border: 1px solid #d5d8e3; border-radius: 8px; background: #fff; padding: 4px 10px; color: #71748d; }
+.lbe-search input { border: 0; outline: 0; font-size: 13px; width: 190px; }
+.lbe-table { overflow-x: auto; }
+.lbe-table table.dataTable { margin: 0 !important; font-size: 13px; border-collapse: collapse !important; }
+.lbe-table th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    background: #fafbfd; border-top: 0 !important; border-bottom: 1px solid #e4e6ef !important; }
+.lbe-table td { vertical-align: middle; border-top: 1px solid #f0f1f6 !important; }
+.lbe-table tr:hover td { background: #f8f9fc; }
+.lbe-title { font-weight: 600; color: #3d405c; }
+.lbe-title:hover { color: #5969ff; }
+.lbe-actions { display: inline-flex; gap: 2px; white-space: nowrap; }
+.lbe-actions > a { color: #71748d; padding: 3px 7px; border-radius: 6px; }
+.lbe-actions > a:hover { color: #3d405c; background: #f0f1f6; }
+.lbe-actions > a.nws-delete:hover { color: #c0283d; background: #fdecee; }
+.nws-table tr.nws-inactive td, .nws-table tr.nws-inactive .lbe-title { color: #9a9db2; }
+/* News types: the colors of the Dashboard banners */
+.nws-type { display: inline-block; font-size: 12px; font-weight: 500; border: 1px solid; border-radius: 999px;
+    padding: 0 9px; text-transform: capitalize; }
+.nws-type-info { background: #e4f8fd; border-color: #b3ebf8; color: #086a7b; }
+.nws-type-warning { background: #fff5d6; border-color: #ffe08a; color: #6b4f00; }
+.nws-type-danger { background: #fdeaea; border-color: #f5c2c2; color: #8f1d1d; }
+.nws-type-success { background: #e6f6ec; border-color: #b8e4c8; color: #1d6b3a; }
+.nws-type-other { background: #f5f6fa; border-color: #e4e6ef; color: #2e2f39; }
+.nws-inactive .nws-type { opacity: .65; }
+/* Active switch */
+.nws-switch { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; padding: 0;
+    font-size: 12px; color: #3d405c; cursor: pointer; }
+.nws-switch .nws-track { width: 30px; height: 17px; border-radius: 999px; background: #d5d8e3; position: relative;
+    flex: none; transition: background .15s; }
+.nws-switch .nws-track::after { content: ''; position: absolute; left: 2px; top: 2px; width: 13px; height: 13px;
+    border-radius: 50%; background: #fff; transition: left .15s; }
+.nws-switch[aria-checked="true"] .nws-track { background: #5969ff; }
+.nws-switch[aria-checked="true"] .nws-track::after { left: 15px; }
+.nws-switch:disabled { opacity: .6; cursor: default; }
+</style>
+
+    {# Header card #}
+    <div class="lb-panel d-flex flex-wrap align-items-center mb-3" style="gap: 16px; padding: 14px 18px">
+        <span class="lb-icon"><i class="fas fa-newspaper"></i></span>
+        <div style="flex: 1 1 220px; min-width: 0">
+            <div style="font-size: 18px; font-weight: 700">News</div>
+            <div class="lb-muted" style="font-size: 13px">Active news show as banners on the Dashboard · most recently updated first</div>
+        </div>
+        <a href="javascript:showNewsDialog(null)" class="btn btn-primary btn-sm"><i class="fas fa-plus mr-1"></i>Create news</a>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px">
+        {% for key, label, n in [('active', 'Active', news[0]|length), ('inactive', 'Inactive', news[1]|length), ('all', 'All', all_news|length)] %}
+            <button type="button" class="lbe-chip{{ ' active' if key == 'active' }}" data-filter="{{ key }}">{{ label }} · {{ n }}</button>
+        {% endfor %}
+        <label class="lbe-search ml-auto mb-0"><i class="fas fa-search mr-1"></i>
+            <input type="search" id="nws-search" placeholder="Search news" aria-label="Search news"></label>
+    </div>
+
+    <div class="lb-panel lbe-table nws-table">
+        <table id="news-table" class="table" style="width: 100%">
+            <thead>
+            <tr>
+                <th style="width: 100px">Status</th>
+                <th style="width: 90px">Type</th>
+                <th style="min-width: 220px">Title</th>
+                <th style="width: 120px">Updated</th>
+                <th class="text-right" style="width: 130px">Actions</th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for n in all_news %}
+                {% set ntype = n['type'] if n['type'] in ['info', 'warning', 'danger', 'success'] else 'other' %}
+                <tr class="{{ '' if n['active'] else 'nws-inactive' }}" data-active="{{ 1 if n['active'] else 0 }}">
+                    <td data-order="{{ 1 if n['active'] else 0 }}">
+                        <button type="button" class="nws-switch" role="switch" aria-checked="{{ 'true' if n['active'] else 'false' }}"
+                                data-id="{{ n['id'] }}" title="Show or hide on the Dashboard">
+                            <span class="nws-track"></span><span class="nws-label">{{ 'Active' if n['active'] else 'Inactive' }}</span></button>
+                    </td>
+                    <td><span class="nws-type nws-type-{{ ntype }}">{{ n['type'] }}</span></td>
+                    {# Search also finds the words of the text #}
+                    <td data-search="{{ n['title'] }} {{ n['excerpt'] }}"><a class="lbe-title" href="javascript:showNewsDialog({{ n['id'] }})">{{ n['title'] }}</a></td>
+                    <td data-order="{{ n['updated_iso'] }}">
+                        <div style="font-size: 12px; line-height: 1.3">{{ n['updated'] }}<div class="lb-muted">{{ n['updated_by'] }}</div></div>
+                    </td>
+                    <td class="text-right">
+                        <div class="lbe-actions">
+                            <a href="javascript:previewNews({{ n['id'] }})" title="Preview" aria-label="Preview"><i class="fas fa-eye"></i></a>
+                            <a href="javascript:showNewsDialog({{ n['id'] }})" title="Edit" aria-label="Edit"><i class="far fa-edit"></i></a>
+                            <a href="javascript:showNewsDialog({{ n['id'] }}, true)" title="Duplicate" aria-label="Duplicate"><i class="far fa-copy"></i></a>
+                            <a href="javascript:deleteNews({{ n['id'] }})" class="nws-delete" title="Delete" aria-label="Delete"><i class="far fa-trash-alt"></i></a>
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
 </div>
-
-
-{{ macros.news_card_div('News', news[0], display, current_user.is_manager) }}
-{{ macros.news_card_div('Inactive', news[1], display, current_user.is_manager) }}
-
 
 <script>
     (function(window, document, $, undefined) {
     "use strict";
 
-    $('.table-news').DataTable({
-        sDom: 'lrtip',
-        order: [[ 1, "desc" ]], // sorted by 'last_updated' in reverse order
-        //ordering: true,
+    var NEWS = {};
+    {{ all_news|tojson }}.forEach(function (n) { NEWS[n.id] = n; });
+
+    // Status chips: active / inactive / all
+    if (!window.nwsFilterAdded) {
+        window.nwsFilterAdded = true;
+        $.fn.dataTable.ext.search.push(function (settings, data, index) {
+            if (settings.nTable.id !== 'news-table') return true;
+            var f = $('.lbe-chip[data-filter].active').data('filter') || 'all';
+            var active = $(settings.aoData[index].nTr).attr('data-active') === '1';
+            return f === 'all' || (f === 'active') === active;
+        });
+    }
+
+    // Keep the chip and the search when the page is reloaded after a change
+    // (newsSaved), as they were before it
+    var state = window.nwsState || {filter: 'active', search: ''};
+    window.nwsState = state;
+    $('.lbe-chip[data-filter]').removeClass('active')
+        .filter('[data-filter="' + state.filter + '"]').addClass('active');
+    $('#nws-search').val(state.search);
+
+    var table = $('#news-table').DataTable({
+        order: [[3, "desc"]],  // most recently updated first
         paging: false,
-        info: false
+        info: false,
+        autoWidth: false,
+        dom: 't',
+        language: {zeroRecords: 'No news'},
+        search: {search: state.search},
+        columnDefs: [{targets: -1, orderable: false}]
     });
 
+    $('.lbe-chip[data-filter]').on('click', function () {
+        $('.lbe-chip[data-filter]').removeClass('active');
+        $(this).addClass('active');
+        state.filter = $(this).data('filter');
+        table.draw();
+    });
+    $('#nws-search').on('input', function () {
+        state.search = this.value;
+        table.search(this.value).draw();
+    });
+
+    // Show or hide a news on the Dashboard
+    $('#news-table').on('click', '.nws-switch', function () {
+        var btn = $(this), n = NEWS[btn.data('id')];
+        var data = $.extend({}, n.data, {active: btn.attr('aria-checked') !== 'true'});
+        btn.prop('disabled', true);
+        send_ajax_json(Api.urls.entry.update_extra, {id: n.id, extra: {data: data}}, function (response) {
+            if (response.entry) newsSaved();
+            else { btn.prop('disabled', false); showError(response.error || 'Unexpected response from the server.'); }
+        }, function (xhr, status) { btn.prop('disabled', false); ajax_request_failed(xhr, status); });
+    });
+
+    // The news as it opens from its Dashboard banner
+    window.previewNews = function (id) {
+        var n = NEWS[id];
+        var modal = $('<div class="modal" tabindex="-1" role="dialog" aria-hidden="true">' +
+            '<div class="modal-dialog modal-dialog-centered modal-lg" role="document"><div class="modal-content">' +
+            '<div class="modal-header"><h4 class="modal-title"></h4></div>' +
+            '<div class="modal-body"></div>' +
+            '<div class="modal-footer"><button type="button" class="btn btn-primary" data-dismiss="modal">Ok</button></div>' +
+            '</div></div></div>');
+        modal.find('.modal-title').text(n.title);
+        modal.find('.modal-body').html(n.html);
+        modal.on('hidden.bs.modal', function () { modal.remove(); });
+        modal.modal('show');
+    };
+
+    window.deleteNews = function (id) {
+        var n = NEWS[id];
+        confirm("Delete News", "Do you want to DELETE the news '" + $('<div>').text(n.title).html() + "'?",
+                "Cancel", "Delete", function () {
+            send_ajax_json(Api.urls.entry.delete, {id: id}, function (response) {
+                if (response.entry) newsSaved();
+                else showError(response.error || 'Unexpected response from the server.');
+            });
+        });
+    };
+
     })(window, document, window.jQuery);
-
-
 </script>
