@@ -30,6 +30,7 @@ import os
 import sys
 import json
 from uuid import uuid4
+import re
 import shutil
 import random
 from datetime import datetime, timedelta
@@ -104,6 +105,76 @@ def _sort_tomo_entries_by_modified(entries):
     return entries
 
 
+# Job counts of tomo projects for the list page, cached by the mtime of
+# default_pipeline.star and .emhub/project.json: {path: (mtimes, counts)}
+_TOMO_JOB_COUNTS_CACHE = {}
+# Job status (pipeline or project.json) -> bucket shown in the project card
+_TOMO_JOB_BUCKETS = {
+    'Succeeded': 'finished', 'Running': 'running', 'Launched': 'running',
+    'Scheduled': 'running', 'Failed': 'failed', 'Aborted': 'aborted',
+    'Saved': 'saved'
+}
+
+
+def _get_tomo_project_job_counts(processing_path):
+    """ Return the number of jobs of a project per bucket (finished, running,
+    failed, aborted, saved) plus the total, from the pipeline processes and
+    the statuses that emwrap keeps in .emhub/project.json (saved/launched).
+    Only active jobs are checked for the RELION exit marker files: a cheap
+    estimate for the projects list, the workflow page has the exact status. """
+    from emwrap.base.project_data import PROJECT_JSON
+    counts = {k: 0 for k in ('total', 'finished', 'running', 'failed',
+                             'aborted', 'saved')}
+    ppath = resolve_processing_path(processing_path)
+    if not ppath:
+        return counts
+    files = [os.path.join(ppath, f)
+             for f in ('default_pipeline.star', PROJECT_JSON)]
+    mtimes = tuple(os.path.getmtime(f) if os.path.exists(f) else None
+                   for f in files)
+    cached = _TOMO_JOB_COUNTS_CACHE.get(ppath)
+    if cached and cached[0] == mtimes:
+        return dict(cached[1])
+
+    statuses = {}
+    try:
+        if mtimes[0] is not None:
+            with StarFile(files[0]) as sf:
+                if 'pipeline_processes' in sf.getTableNames():
+                    for row in sf.getTable('pipeline_processes'):
+                        jobId = row.rlnPipeLineProcessName.rstrip('/')
+                        statuses[jobId] = row.rlnPipeLineProcessStatusLabel
+        if mtimes[1] is not None:
+            with open(files[1]) as f:
+                jobs = json.load(f).get('jobs', {})
+            for jobId, status in statuses.items():
+                cached_status = jobs.get(jobId, {}).get('status')
+                # RELION stores saved/launched jobs as Scheduled
+                if status == 'Scheduled' and cached_status in ('Saved', 'Launched'):
+                    statuses[jobId] = cached_status
+        # An active job may have ended: check only those (few) for the
+        # RELION exit marker files
+        markers = (('RELION_JOB_EXIT_SUCCESS', 'Succeeded'),
+                   ('RELION_JOB_EXIT_FAILURE', 'Failed'),
+                   ('RELION_JOB_EXIT_ABORTED', 'Aborted'))
+        for jobId, status in statuses.items():
+            if status in ('Running', 'Launched', 'Scheduled'):
+                for marker, final in markers:
+                    if os.path.exists(os.path.join(ppath, jobId, marker)):
+                        statuses[jobId] = final
+                        break
+    except Exception as e:
+        print(f"Error reading job counts of {ppath}: {e}", file=sys.stderr)
+
+    for status in statuses.values():
+        bucket = _TOMO_JOB_BUCKETS.get(status)
+        if bucket:
+            counts[bucket] += 1
+        counts['total'] += 1
+    _TOMO_JOB_COUNTS_CACHE[ppath] = (mtimes, dict(counts))
+    return counts
+
+
 def _group_tomo_projects_by_week(entries):
     now = datetime.now()
     this_week_start = (now - timedelta(days=now.weekday())).replace(
@@ -130,7 +201,7 @@ def _group_tomo_projects_by_week(entries):
     return [
         ('This Week', this_week),
         ('Last Week', last_week),
-        ('Others', others),
+        ('Older', others),
     ]
 
 
@@ -148,7 +219,8 @@ def get_tomo_workspaces(user):
 
 def update_tomo_workspaces(workspaces, action, **attrs):
     """ Return a new workspaces list after applying the action:
-    create (name, optional entries), rename (id, name), delete (id) or
+    create (name, optional entries and color), rename (id, name, optional
+    color), delete (id) or
     set_entry (entry_id, workspace_ids: the entry's full membership). """
     workspaces = [dict(w, entries=list(w.get('entries', [])))
                   for w in workspaces]
@@ -168,13 +240,25 @@ def update_tomo_workspaces(workspaces, action, **attrs):
                 return w
         raise Exception(f"Workspace {wid} does not exist")
 
+    def _color(w):
+        # Optional color of the workspace (shown as a tag), e.g. '#3b82f6'
+        color = (attrs.get('color') or '').strip()
+        if color:
+            if not re.fullmatch(r'#[0-9a-fA-F]{6}', color):
+                raise Exception(f"Invalid color '{color}', expected #rrggbb")
+            w['color'] = color.lower()
+
     if action == 'create':
         wid = max((w['id'] for w in workspaces), default=0) + 1
         entries = list(dict.fromkeys(int(i) for i in attrs.get('entries', [])))
-        workspaces.append({'id': wid, 'name': _name(), 'entries': entries})
+        w = {'id': wid, 'name': _name(), 'entries': entries}
+        _color(w)
+        workspaces.append(w)
     elif action == 'rename':
         attrs['id'] = int(attrs['id'])
-        _get(attrs['id'])['name'] = _name()
+        w = _get(attrs['id'])
+        w['name'] = _name()
+        _color(w)
     elif action == 'delete':
         w = _get(int(attrs['id']))
         workspaces.remove(w)
@@ -635,8 +719,34 @@ def register_content(dc):
                 entry_ws[i].append(w['id'])
         for e in my_entries + shared_projects:
             e['workspace_ids'] = entry_ws.get(e['id'], [])
+            e['jobs'] = _get_tomo_project_job_counts(
+                e['extra'].get('data', {}).get('processing_path', ''))
         data['workspaces'] = workspaces
         data['num_projects'] = len(visible)
+
+        # All the projects of the page once (mine first, then shared with
+        # me), most recent first, with their week section and a short date
+        now = datetime.now()
+        tomo_entries, seen = [], set()
+        for shared, entries in ((False, my_entries), (True, shared_projects)):
+            for e in entries:
+                if e['id'] not in seen:
+                    seen.add(e['id'])
+                    e['shared'] = shared
+                    tomo_entries.append(e)
+        tomo_entries.sort(key=lambda e: e.get('last_modified') or 0, reverse=True)
+        for label, entries in _group_tomo_projects_by_week(tomo_entries):
+            for e in entries:
+                e['week'] = label
+                ts = e.get('last_modified')
+                if ts:
+                    dt = datetime.fromtimestamp(ts)
+                    fmt = '%b %d' if dt.year == now.year else '%b %d, %Y'
+                    e['last_modified_str'] = dt.strftime(fmt)
+                else:
+                    e['last_modified_str'] = ''
+        data['tomo_entries'] = tomo_entries
+        data['week_labels'] = [l for l, _ in _group_tomo_projects_by_week([])]
 
         return data
 

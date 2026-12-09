@@ -1,337 +1,555 @@
 {% import "entry_macros.html" as macros %}
 
+{# Tomography projects: a card per tomo_processing entry (mine and shared
+   with me). The user's workspaces are shown as tags: chips on the cards,
+   a "Tags" menu to filter the cards (any/all, untagged) and a picker per
+   card. #}
+
 {% macro project_card(tp) -%}
     {% set data = tp['extra'].get('data', {}) %}
-    <!-- Processing Project Card -->
-    {% set card_color='#ebf7f9' %}
-
-    <div class="card mr-3 mb-3 tomo-card" data-entry-id="{{ tp['id'] }}"
-         data-workspaces="{{ tp['workspace_ids']|join(',') }}"
-         style="background-color: {{ card_color }}; width: 480px">
-
-        <div class="card-header d-flex" style="background-color: {{ card_color }};">
-
-            {% set url = url_for_content('tomo_session', tomo_session_id=tp['id']) %}
-
-            <a class="mb-0" href="{{ url }}" style="min-width: 0; overflow-wrap: anywhere"><h5>{{ tp['title'] }}</h5></a>
-            <div class="ml-auto pl-2 d-flex flex-nowrap flex-shrink-0">
-                <div class="dropdown mr-2">
-                    <a href="#" data-toggle="dropdown" title="Workspaces of the project"><i class="fas fa-folder"></i></a>
-                    <div class="dropdown-menu dropdown-menu-right ws-menu px-3">
-                        {% if workspaces %}
-                            <h6 class="dropdown-header px-0">Workspaces</h6>
-                            {% for w in workspaces %}
-                            <div class="custom-control custom-checkbox">
-                                <input type="checkbox" class="custom-control-input ws-check"
-                                       id="ws-{{ tp['id'] }}-{{ w['id'] }}" value="{{ w['id'] }}"
-                                       {% if w['id'] in tp['workspace_ids'] %}checked{% endif %}>
-                                <label class="custom-control-label text-nowrap" for="ws-{{ tp['id'] }}-{{ w['id'] }}">{{ w['name'] }}</label>
-                            </div>
-                            {% endfor %}
-                        {% else %}
-                            <span class="text-muted small text-nowrap">No workspaces yet</span>
-                        {% endif %}
-                    </div>
+    {% set j = tp['jobs'] %}
+    {% set url = url_for_content('tomo_session', tomo_session_id=tp['id']) %}
+    <div class="tp-card {{ 'tp-running' if j['running'] }}" data-entry-id="{{ tp['id'] }}"
+         data-week="{{ tp['week'] }}" data-shared="{{ 1 if tp['shared'] else 0 }}"
+         data-search="{{ (tp['title'] ~ ' ' ~ data.get('processing_path', ''))|lower }}">
+        <div class="d-flex align-items-center tp-gap8">
+            <a class="tp-title" href="{{ url }}" title="{{ tp['title'] }}">{{ tp['title'] }}</a>
+            {% if tp['shared'] %}<span class="tp-shared" title="Shared with me"><i class="fas fa-share-alt"></i></span>{% endif %}
+            <div class="dropdown">
+                <a href="#" class="tp-more" data-toggle="dropdown" aria-label="More actions"><i class="fas fa-ellipsis-v"></i></a>
+                <div class="dropdown-menu dropdown-menu-right">
+                    <a class="dropdown-item" href="javascript:showEntryForm({{ tp['id'] }}, {{ tp['project_id'] }})"><i class="fas fa-edit mr-2"></i>Edit</a>
+                    <a class="dropdown-item text-danger" href="javascript:deleteTomoProject({{ tp['id'] }})"><i class="fas fa-trash mr-2"></i>Delete</a>
                 </div>
-                <a href="javascript:showEntryForm({{ tp['id'] }}, {{ tp['project_id'] }})" class="mr-2"
-                   title="Edit project"><i class="fas fa-edit"></i></a>
-                <a href="javascript:deleteTomoProject({{ tp['id'] }}, '{{ tp['title'] }}')" class="mr-2"
-                   title="Delete project"><i class="fas fa-trash"></i></a>
             </div>
         </div>
-
-        <div class="card-body">
-            <p class="mb-0">Path:
-                <small style="overflow-wrap: anywhere; user-select: all"
-                       title="Click to select the whole path">{{ data['processing_path'] }}</small></p>
+        <div class="d-flex align-items-center tp-gap6">
+            <span class="tp-path" title="{{ data['processing_path'] }}"><bdi>{{ data['processing_path'] }}</bdi></span>
+            <a href="#" class="tp-copy" title="Copy path" data-path="{{ data['processing_path'] }}"><i class="far fa-copy"></i></a>
         </div>
-
-        <div class="card-footer d-flex align-items-center" style="background-color: {{ card_color }};">
-            <a href="{{ url }}" class="btn btn-sm btn-outline-primary py-0 mr-2">
-                <i class="fas fa-external-link-alt mr-1"></i>Open</a>
-            <a href="{{ url_for_content('tomo_otf_dashboard', entry_id=tp['id']) }}"
-               class="btn btn-sm btn-outline-primary py-0 mr-2">
-                <i class="fas fa-chart-line mr-1"></i>Dashboard</a>
+        <div class="tp-stats">
+            {% for key, label, cls in [('total', 'Jobs', ''), ('running', 'Running', 'tp-v-run'),
+                                        ('failed', 'Failed', 'tp-v-fail'), ('saved', 'Saved', '')] %}
+                {% set v = j[key] + (j['aborted'] if key == 'failed' else 0) %}
+                <div><span class="tp-v {{ cls if v else 'tp-v-zero' }}">{{ v }}</span><span class="tp-k">{{ label }}</span></div>
+            {% endfor %}
         </div>
-
+        <div class="tp-tags"></div>
+        <div class="tp-foot">
+            <span class="mr-auto">{% if tp['last_modified_str'] %}Last activity {{ tp['last_modified_str'] }}{% endif %}</span>
+            <a href="{{ url }}" class="tp-btn tp-btn-primary">Open</a>
+            <a href="{{ url_for_content('tomo_otf_dashboard', entry_id=tp['id']) }}" class="tp-btn">Dashboard</a>
+        </div>
     </div>
 {%- endmacro %}
 
+{% set n_running = tomo_entries|selectattr('jobs.running')|list|length %}
+{% set n_failed = tomo_entries|selectattr('jobs.failed')|list|length %}
+{% set n_shared = tomo_entries|selectattr('shared')|list|length %}
 
-<div class="container-fluid dashboard-content">
-    <!-- Header -->
-    {% set title = "Tomo Processing" %}
-    {% include 'include_header.html' %}
-    {% set is_manager = current_user.is_manager %}
-
-
-    <!-- table row -->
+<div class="container-fluid dashboard-content tp-page">
     {{ macros.hidden_hour_id() }}
 
-    <div class="row">
-        <div class="col-12 mb-3 ml-0 pl-0">
-            <a href="javascript:createTomoProject({{ default_project_id }})" class="btn btn-primary"><i class="fas fa-plus-circle"></i> Create New Project</a>
+    {# Header card: scope, tags filter menu, search and create #}
+    <div class="tp-panel tp-header">
+        <span class="tp-icon"><i class="fas fa-cubes"></i></span>
+        <div style="flex: 1 1 220px; min-width: 0">
+            <div style="font-size: 18px; font-weight: 700">Tomography projects</div>
+            <div class="tp-muted" style="font-size: 13px">{{ tomo_entries|length }} projects
+                · {{ n_running }} running · {{ n_failed }} with failed jobs · last activity first</div>
         </div>
-
-    <!-- Workspace tabs (vertical, as in the applications page) -->
-    <div class="col-12 mb-5 ml-0 pl-0">
-    <div class="tab-vertical">
-        <ul class="nav nav-tabs" id="ws-tabs" role="tablist" style="min-width: 200px">
-            <li class="nav-item">
-                <a class="nav-link" href="#" data-ws="all" role="tab">All
-                    <span class="badge badge-light ml-1">{{ num_projects }}</span></a>
-            </li>
-            {% for w in workspaces %}
-            <li class="nav-item">
-                <a class="nav-link d-flex align-items-center" href="#" data-ws="{{ w['id'] }}" role="tab"><span>{{ w['name'] }}</span>
-                    <span class="badge badge-light ml-1">{{ w['entries']|length }}</span>
-                    <span class="ws-tab-actions ml-auto pl-3 text-nowrap">
-                        <i class="fas fa-edit ml-1" data-action="rename" title="Rename workspace"></i>
-                        <i class="fas fa-trash ml-1" data-action="delete" title="Delete workspace"></i>
-                    </span></a>
-            </li>
-            {% endfor %}
-            <li class="nav-item text-center">
-                <a href="javascript:createWorkspace()" class="btn btn-sm btn-outline-primary mt-2"
-                   title="New workspace"><i class="fas fa-plus"></i> Workspace</a>
-            </li>
-        </ul>
-
-        <div class="tab-content">
-            <div class="card">
-                <div class="card-header"><h4 class="mb-0">My Projects</h4></div>
-                <div class="card-body">
-                    {% for label, project_entries in my_project_sections %}
-                        {% if project_entries %}
-                        <div class="ws-section">
-                        <h5 class="mb-2">{{ label }}</h5>
-                        <div class="row mb-4 mx-0">
-                            {% for tp in project_entries %}
-                                {{ project_card(tp) }}
-                            {% endfor %}
-                        </div>
-                        </div>
-                        {% endif %}
-                    {% endfor %}
-                    <p class="text-muted ws-empty" style="display: none">No projects in this workspace.</p>
+        <div class="tp-seg" role="group" aria-label="Projects shown" id="tp-scope">
+            <button type="button" data-scope="all">All <small>{{ tomo_entries|length }}</small></button>
+            <button type="button" data-scope="mine">Mine <small>{{ tomo_entries|length - n_shared }}</small></button>
+            <button type="button" data-scope="shared">Shared with me <small>{{ n_shared }}</small></button>
+        </div>
+        <div class="dropdown" id="tp-tags-dropdown">
+            <button type="button" class="tp-tags-btn" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                <i class="fas fa-tags mr-1"></i>Tags <span class="tp-badge" id="tp-filter-n" style="display: none"></span> <i class="fas fa-caret-down ml-1"></i></button>
+            <div class="dropdown-menu dropdown-menu-right tp-menu" id="tp-tags-menu">
+                <div class="d-flex align-items-center tp-gap8 mb-2">
+                    <input type="text" class="form-control form-control-sm" id="tp-tag-search" placeholder="Find a tag…">
+                    <div class="tp-seg tp-seg-sm" role="group" aria-label="Match" id="tp-mode">
+                        <button type="button" data-mode="any" title="Projects with any of the checked tags">any</button>
+                        <button type="button" data-mode="all" title="Projects with all the checked tags">all</button>
+                    </div>
                 </div>
-            </div>
-
-            <div class="card mb-0">
-                <div class="card-header"><h4 class="mb-0">Shared with me</h4></div>
-                <div class="card-body">
-                    <div class="ws-section">
-                    <div class="row mx-0">
-                        {% for tp in shared_projects %}
-                            {{ project_card(tp) }}
-                        {% endfor %}
-                    </div>
-                    </div>
-                    <p class="text-muted ws-empty" style="display: none">No shared projects in this workspace.</p>
+                <div id="tp-tag-rows"></div>
+                <div class="tp-menu-foot">
+                    <a href="javascript:tagDialog(null)"><i class="fas fa-plus mr-1"></i>New tag</a>
+                    <a href="javascript:clearTagFilter()" class="ml-auto tp-muted">Clear</a>
                 </div>
             </div>
         </div>
-    </div>
+        <label class="tp-search mb-0"><i class="fas fa-search"></i>
+            <input type="text" id="tp-search" placeholder="Search title or path" aria-label="Search projects"></label>
+        <a href="javascript:createTomoProject({{ default_project_id }})" class="btn btn-primary btn-sm"><i class="fas fa-plus mr-1"></i>New project</a>
     </div>
 
+    <div class="tp-summary" id="tp-summary"></div>
+
+    {% for label in week_labels %}
+        <div class="tp-week" data-week="{{ label }}">
+            <div class="tp-section">{{ label }} · <span class="tp-week-n"></span></div>
+            <div class="tp-grid">
+                {% for tp in tomo_entries if tp['week'] == label %}
+                    {{ project_card(tp) }}
+                {% endfor %}
+            </div>
+        </div>
+    {% endfor %}
+    <p class="tp-muted" id="tp-empty" style="display: none">No project matches the filter.</p>
+</div>
+
+{# Per-card tags picker (moved under the card that opens it) #}
+<div class="tp-menu tp-picker" id="tp-picker" style="display: none"></div>
+
+{# New / edit tag #}
+<div class="modal fade" id="tp-tag-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document" style="max-width: 420px">
+        <div class="modal-content">
+            <div class="modal-header"><h4 class="modal-title" id="tp-tag-modal-title">Tag</h4>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button></div>
+            <div class="modal-body">
+                <label class="tp-k mb-1" for="tp-tag-name">Name</label>
+                <input type="text" class="form-control mb-3" id="tp-tag-name">
+                <div class="tp-k mb-1">Color</div>
+                <div class="d-flex flex-wrap tp-gap6" id="tp-tag-colors"></div>
+                <div class="custom-control custom-checkbox mt-3" id="tp-tag-add-sel-row" style="display: none">
+                    <input type="checkbox" class="custom-control-input" id="tp-tag-add-sel" checked>
+                    <label class="custom-control-label" for="tp-tag-add-sel">Add to <span id="tp-tag-sel-title"></span></label>
+                </div>
+                <p class="tp-muted small mt-3 mb-0" id="tp-tag-count"></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-danger mr-auto" id="tp-tag-delete">Delete</button>
+                <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="tp-tag-save">Save</button>
+            </div>
+        </div>
     </div>
 </div>
 
 <style>
-    /* Hidden but still taking space in every tab, so the column keeps
-       the width of the widest tab when the selection changes */
-    #ws-tabs .ws-tab-actions { visibility: hidden; }
-    #ws-tabs .nav-link.active .ws-tab-actions { visibility: visible; }
-    /* Less right padding than the theme (49px): icons close to the edge */
-    #ws-tabs .nav-link { padding-right: 15px; }
-    #ws-tabs .ws-tab-actions i { cursor: pointer; color: #71748d; }
-    #ws-tabs .ws-tab-actions i:hover { color: #5969ff; }
+.tp-page { color: #3d405c; }
+.tp-muted { color: #71748d; }
+.tp-gap6 { gap: 6px; }
+.tp-gap8 { gap: 8px; }
+.tp-panel { background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; }
+.tp-header { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 12px 18px; margin-bottom: 12px; }
+.tp-icon { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 8px; background: #f0f1f6; color: #71748d;
+    display: flex; align-items: center; justify-content: center; font-size: 18px; }
+.tp-seg { display: flex; border: 1px solid #d5d8e3; border-radius: 8px; overflow: hidden; font-size: 13px; }
+.tp-seg button { border: 0; background: #fff; color: #3d405c; padding: 5px 12px; cursor: pointer; }
+.tp-seg button small { opacity: .7; margin-left: 3px; }
+.tp-seg button.active { background: #5969ff; color: #fff; }
+.tp-seg-sm { font-size: 11px; border-radius: 6px; flex: none; }
+.tp-seg-sm button { padding: 3px 9px; }
+.tp-tags-btn { font-size: 13px; border: 1px solid #d5d8e3; background: #fff; color: #3d405c; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+.tp-tags-btn.tp-on { border-color: #5969ff; color: #3f4fe0; }
+.tp-badge { background: #5969ff; color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; margin-left: 4px; }
+.tp-search { display: flex; align-items: center; gap: 6px; border: 1px solid #d5d8e3; border-radius: 8px; padding: 5px 10px; color: #71748d; font-size: 13px; }
+.tp-search input { border: 0; outline: 0; width: 170px; color: #3d405c; }
+.tp-menu { width: 340px; padding: 10px 12px; font-size: 13px; border: 1px solid #d5d8e3; border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(30,32,60,.18); }
+.tp-tag-row { display: grid; grid-template-columns: 16px 10px minmax(0, 1fr) 64px 24px 18px; align-items: center; gap: 8px;
+    padding: 3px 2px; margin: 0; border-radius: 6px; cursor: pointer; }
+.tp-tag-row:hover { background: #f8f9fc; }
+.tp-tag-row input { margin: 0; }
+.tp-tag-row .tp-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tp-tag-row .tp-n { font-size: 12px; font-weight: 600; color: #71748d; text-align: right; }
+.tp-tag-row .tp-edit { color: #a3a6bb; visibility: hidden; text-align: center; }
+.tp-tag-row:hover .tp-edit { visibility: visible; }
+.tp-tag-row .tp-edit:hover { color: #5969ff; }
+.tp-untagged { border-top: 1px solid #f0f1f6; margin-top: 4px; padding-top: 6px; }
+.tp-meter { height: 6px; background: #f0f1f6; border-radius: 3px; overflow: hidden; }
+.tp-meter span { display: block; height: 6px; }
+.tp-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+.tp-dot-none { border: 1.5px dashed #a3a6bb; box-sizing: border-box; }
+.tp-menu-foot { display: flex; gap: 10px; border-top: 1px solid #f0f1f6; padding-top: 8px; margin-top: 6px; font-size: 12px; }
+.tp-menu-foot a { color: #5969ff; }
+.tp-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: #71748d; min-height: 22px; margin-bottom: 6px; }
+.tp-summary a { color: #5969ff; }
+.tp-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; border: 0; border-radius: 999px;
+    padding: 2px 9px; color: #3d405c; white-space: nowrap; cursor: pointer; }
+.tp-chip .tp-dot { width: 7px; height: 7px; }
+.tp-chip-add { border: 1px dashed #c9ccd8; background: none; color: #71748d; }
+.tp-chip-add:hover { color: #5969ff; border-color: #5969ff; }
+.tp-section { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin: 6px 0 8px; }
+.tp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; margin-bottom: 16px; }
+.tp-card { position: relative; isolation: isolate; background: #fff; border: 1px solid #e4e6ef; border-radius: 12px;
+    padding: 12px 14px; display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.tp-title { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 15px; color: #3d405c; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+.tp-title:hover { color: #5969ff; }
+.tp-shared, .tp-more { color: #71748d; padding: 0 3px; }
+.tp-more:hover { color: #3d405c; }
+.tp-path { flex: 1 1 auto; min-width: 0; font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px;
+    color: #71748d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.tp-copy { color: #a3a6bb; font-size: 12px; }
+.tp-copy:hover { color: #5969ff; }
+.tp-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; background: #fafbfd;
+    border: 1px solid #f0f1f6; border-radius: 8px; padding: 6px 10px; }
+.tp-stats div { display: flex; flex-direction: column; line-height: 1.25; }
+.tp-v { font-size: 16px; font-weight: 700; color: #3d405c; }
+.tp-v-run { color: #918516; }
+.tp-v-fail { color: #c0283d; }
+.tp-v-zero { color: #c9ccd8; }
+.tp-k { font-size: 10px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #71748d; }
+.tp-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 22px; }
+.tp-foot { display: flex; align-items: center; gap: 8px; border-top: 1px solid #f0f1f6; padding-top: 8px; font-size: 12px; color: #71748d; }
+.tp-btn { border: 1px solid #d5d8e3; color: #3d405c; border-radius: 6px; padding: 3px 10px; }
+.tp-btn:hover { background: #f0f1f6; color: #3d405c; text-decoration: none; }
+.tp-btn-primary { border-color: #c9cdfb; background: #f1f2ff; color: #3f4fe0; font-weight: 500; }
+.tp-btn-primary:hover { background: #e4e7ff; color: #2d3cc4; }
+.tp-picker { position: absolute; z-index: 1050; width: 260px; background: #fff; }
+.tp-color { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #d5d8e3; cursor: pointer; padding: 0; }
+.tp-color.active { box-shadow: 0 0 0 2px #3d405c; }
+
+/* Running project: the amber halo of a running job of the workflow page
+   (emflow pp-statusPulse) around the card */
+.tp-running { border-color: #FCCE62; }
+.tp-running::before {
+    content: ""; position: absolute; inset: -5px; border-radius: 17px; z-index: -2; pointer-events: none;
+    box-shadow: 0 0 16px 3px rgba(252, 206, 98, 0.55);
+    animation: tpRunningHalo 1400ms cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+@keyframes tpRunningHalo {
+    0% { transform: scale(0.98); opacity: 0.55; }
+    45% { transform: scale(1.02); opacity: 0.95; }
+    100% { transform: scale(0.98); opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) {
+    .tp-running::before { animation: none !important; } }
 </style>
 
 <script>
+    // Workspaces of the user, shown as tags: [{id, name, entries, color?}]
     var tomoWorkspaces = {{ workspaces|tojson }};
-    var WS_STORAGE_KEY = 'emhub.tomo_workspace';
+    // Same palette as the job tags of the workflow page
+    var TAG_COLORS = ['#ef4444', '#f97316', '#f59e0b', '#84cc16', '#22c55e', '#06b6d4',
+                      '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#64748b', '#111827'];
+    var TP_STORAGE_KEY = 'emhub.tomo_list';
+    var tpState = {tags: [], untagged: false, mode: 'any', scope: 'all', search: ''};
 
-    function createTomoProject(project_id){
-        showEntryForm(null, project_id, 'tomo_processing');
+    function escapeHtml(s) { return $('<span>').text(s).html(); }
+    function tagColor(w) { return w.color || TAG_COLORS[(w.id - 1) % TAG_COLORS.length]; }
+    function getTag(id) { return tomoWorkspaces.find(w => w.id === id); }
+    function entryTags(entryId) { return tomoWorkspaces.filter(w => w.entries.includes(entryId)); }
+    function allCards() { return $('.tp-card'); }
+    function cardId(card) { return parseInt($(card).data('entry-id')); }
+
+    function saveState() {
+        localStorage.setItem(TP_STORAGE_KEY, JSON.stringify(
+            {tags: tpState.tags, untagged: tpState.untagged, mode: tpState.mode, scope: tpState.scope}));
     }
 
-    function deleteTomoProject(entry_id, title){
-        var msg = `Do you want to DELETE Project '${title}'?<br><br>`
-        msg += "This will only remove the project from the EMhub data, you need " +
-            "to delete the project folder yourself. "
-        confirm("Delete Tomo Project", msg,
-             "Cancel", "Delete", function () {
-            send_ajax_json(Api.urls.entry.delete, {id: entry_id}, entryAjaxDone);
+    function loadState() {
+        try {
+            var s = JSON.parse(localStorage.getItem(TP_STORAGE_KEY) || '{}');
+            tpState.tags = (s.tags || []).filter(id => getTag(id));
+            tpState.untagged = !!s.untagged;
+            tpState.mode = s.mode === 'all' ? 'all' : 'any';
+            tpState.scope = ['mine', 'shared'].includes(s.scope) ? s.scope : 'all';
+        } catch (e) {}
+    }
+
+    // ---------------------- Filter ---------------------------------------
+    function cardMatches(card) {
+        var c = $(card);
+        if (tpState.scope === 'mine' && c.data('shared') == 1) return false;
+        if (tpState.scope === 'shared' && c.data('shared') != 1) return false;
+        if (tpState.search && !String(c.data('search')).includes(tpState.search)) return false;
+        // No tag checked: all the projects
+        if (!tpState.tags.length && !tpState.untagged) return true;
+        var ids = entryTags(cardId(card)).map(w => w.id);
+        if (tpState.untagged && !ids.length) return true;
+        if (!tpState.tags.length) return false;
+        return tpState.mode === 'any' ? tpState.tags.some(t => ids.includes(t))
+                                      : tpState.tags.every(t => ids.includes(t));
+    }
+
+    function applyFilter() {
+        var shown = 0;
+        allCards().each(function() {
+            var ok = cardMatches(this);
+            $(this).toggle(ok);
+            if (ok) shown++;
+        });
+        $('.tp-week').each(function() {
+            var n = $(this).find('.tp-card').filter(function() { return $(this).css('display') !== 'none'; }).length;
+            $(this).find('.tp-week-n').text(n);
+            $(this).toggle(n > 0);
+        });
+        $('#tp-empty').toggle(shown === 0);
+        renderSummary(shown);
+        renderTagRows();
+        var nf = tpState.tags.length + (tpState.untagged ? 1 : 0);
+        $('#tp-filter-n').text(nf).toggle(nf > 0);
+        $('.tp-tags-btn').toggleClass('tp-on', nf > 0);
+        $('#tp-scope button').each(function() { $(this).toggleClass('active', $(this).data('scope') === tpState.scope); });
+        $('#tp-mode button').each(function() { $(this).toggleClass('active', $(this).data('mode') === tpState.mode); });
+    }
+
+    function renderSummary(shown) {
+        var total = allCards().length;
+        var s = $('#tp-summary').empty();
+        var filtering = tpState.tags.length || tpState.untagged;
+        if (!filtering && !tpState.search && tpState.scope === 'all') {
+            s.append($('<span>').text(`All ${total} projects · click a tag on a card to show only that tag`));
+            return;
+        }
+        var how = tpState.tags.length > 1 ? (tpState.mode === 'any' ? ' · any of' : ' · all of') : (tpState.tags.length ? ' · tagged' : '');
+        s.append($('<span>').text(`Showing ${shown} of ${total}${how}`));
+        tpState.tags.forEach(function(id) {
+            var w = getTag(id);
+            var chip = $('<button type="button" class="tp-chip">').css('background', tagColor(w) + '26')
+                .append($('<span class="tp-dot">').css('background', tagColor(w)))
+                .append($('<span>').text(w.name)).append(' <i class="fas fa-times"></i>')
+                .on('click', function() { toggleTagFilter(id); });
+            s.append(chip);
+        });
+        if (tpState.untagged)
+            s.append($('<button type="button" class="tp-chip" style="background: #f0f1f6">')
+                .html('<span class="tp-dot tp-dot-none"></span><i>untagged</i> <i class="fas fa-times"></i>')
+                .on('click', function() { tpState.untagged = false; saveState(); applyFilter(); }));
+        if (filtering)
+            s.append($('<a href="javascript:clearTagFilter()">').text('Clear filter'));
+    }
+
+    function toggleTagFilter(id) {
+        var i = tpState.tags.indexOf(id);
+        if (i >= 0) tpState.tags.splice(i, 1); else tpState.tags.push(id);
+        saveState();
+        applyFilter();
+    }
+
+    function showOnlyTag(id) {
+        tpState.tags = [id];
+        tpState.untagged = false;
+        saveState();
+        applyFilter();
+    }
+
+    function clearTagFilter() {
+        tpState.tags = [];
+        tpState.untagged = false;
+        saveState();
+        applyFilter();
+    }
+
+    // ---------------------- Tags menu ------------------------------------
+    function tagCount(w) {
+        // Projects of the page with the tag (the entries list holds only those)
+        return w.entries.length;
+    }
+
+    function renderTagRows() {
+        var rows = $('#tp-tag-rows').empty();
+        var q = ($('#tp-tag-search').val() || '').trim().toLowerCase();
+        var untaggedN = allCards().filter(function() { return !entryTags(cardId(this)).length; }).length;
+        var maxN = Math.max(1, untaggedN, ...tomoWorkspaces.map(tagCount));
+        var tags = tomoWorkspaces.slice().sort((a, b) => a.name.localeCompare(b.name));
+
+        function row(checked, dot, name, n, color, onToggle, onEdit) {
+            var r = $('<label class="tp-tag-row">');
+            r.append($('<input type="checkbox">').prop('checked', checked).on('change', onToggle));
+            r.append(dot);
+            r.append(name);
+            r.append($('<span class="tp-meter">').append($('<span>').css({width: (100 * n / maxN) + '%', background: color})));
+            r.append($('<span class="tp-n">').text(n));
+            var edit = $('<span class="tp-edit">');
+            if (onEdit)
+                edit.attr('title', 'Rename, change color or delete').html('<i class="fas fa-pen"></i>')
+                    .on('click', function(e) { e.preventDefault(); e.stopPropagation(); onEdit(); });
+            r.append(edit);
+            return r;
+        }
+
+        tags.forEach(function(w) {
+            if (q && !w.name.toLowerCase().includes(q)) return;
+            rows.append(row(tpState.tags.includes(w.id),
+                            $('<span class="tp-dot">').css('background', tagColor(w)),
+                            $('<span class="tp-name">').text(w.name).attr('title', w.name),
+                            tagCount(w), tagColor(w),
+                            function() { toggleTagFilter(w.id); },
+                            function() { $('#tp-tags-dropdown').dropdown('hide'); tagDialog(w.id); }));
+        });
+        if (!tomoWorkspaces.length)
+            rows.append('<div class="tp-muted small py-1">No tags yet: create one here, or with the + on a project card.</div>');
+        var u = row(tpState.untagged, $('<span class="tp-dot tp-dot-none">'),
+                    $('<span class="tp-name"><i>Untagged</i></span>'), untaggedN, '#a3a6bb',
+                    function() { tpState.untagged = !tpState.untagged; saveState(); applyFilter(); }, null);
+        rows.append(u.addClass('tp-untagged'));
+    }
+
+    // ---------------------- Card tags ------------------------------------
+    function renderCardTags(entryId) {
+        $(`.tp-card[data-entry-id="${entryId}"] .tp-tags`).each(function() {
+            var box = $(this).empty();
+            var tags = entryTags(entryId);
+            tags.forEach(function(w) {
+                box.append($('<button type="button" class="tp-chip" title="Show only this tag">')
+                    .css('background', tagColor(w) + '26')
+                    .append($('<span class="tp-dot">').css('background', tagColor(w)))
+                    .append($('<span>').text(w.name))
+                    .on('click', function() { showOnlyTag(w.id); }));
+            });
+            box.append($('<button type="button" class="tp-chip tp-chip-add" title="Tags of this project">')
+                .text(tags.length ? '+' : '+ Add tag')
+                .on('click', function(e) { e.stopPropagation(); openPicker(entryId, this); }));
         });
     }
 
-    // ---------------------- Workspaces ----------------------------------
-    function currentWorkspace() {
-        var ws = localStorage.getItem(WS_STORAGE_KEY) || 'all';
-        if (ws !== 'all' && !tomoWorkspaces.some(w => String(w.id) === ws))
-            ws = 'all';
-        return ws;
-    }
-
-    function getWorkspace(ws) {
-        return tomoWorkspaces.find(w => String(w.id) === String(ws));
-    }
-
-    function showWorkspace(ws) {
-        ws = String(ws);
-        localStorage.setItem(WS_STORAGE_KEY, ws);
-        $('#ws-tabs .nav-link').removeClass('active');
-        $(`#ws-tabs .nav-link[data-ws="${ws}"]`).addClass('active');
-
-        $('.tomo-card').each(function() {
-            var wss = String($(this).data('workspaces')).split(',');
-            $(this).toggle(ws === 'all' || wss.includes(ws));
-        });
-        $('.ws-section').each(function() {
-            $(this).toggle($(this).find('.tomo-card').filter(function() {
-                return $(this).css('display') !== 'none';
-            }).length > 0);
-        });
-        $('.ws-empty').each(function() {
-            var anyVisible = $(this).siblings('.ws-section').filter(function() {
-                return $(this).css('display') !== 'none';
-            }).length > 0;
-            $(this).toggle(ws !== 'all' && !anyVisible);
-        });
-    }
-
-    function workspaceNameDialog(title, okText, name, callback) {
-        var input = $('<input type="text" class="form-control" id="ws-name-input">');
-        input.attr('value', name || '');
-        confirm(title, 'Name: ' + input.prop('outerHTML'), 'Cancel', okText, function() {
-            callback($('#ws-name-input').val().trim());
-        });
+    function renderAllCardTags() {
+        allCards().each(function() { renderCardTags(cardId(this)); });
     }
 
     function sendWorkspaces(attrs, onDone) {
         send_ajax_json(Api.urls.tomo_workspaces, attrs, function(json) {
-            if ('workspaces' in json)
-                onDone(json.workspaces);
+            if ('workspaces' in json) {
+                tomoWorkspaces = json.workspaces;
+                onDone && onDone(json.workspaces);
+            }
             else
                 showError(json.error || 'Unexpected response from server.');
         });
     }
 
-    function createWorkspace() {
-        // All projects in the page (a project is shown only once here)
-        var projects = {};
-        $('.tomo-card').each(function() {
-            var id = $(this).data('entry-id');
-            if (!(id in projects))
-                projects[id] = $(this).find('.card-header h5').first().text().trim();
-        });
-        var input = $('<input type="text" class="form-control mb-3" id="ws-name-input">');
-        var list = $('<div id="ws-new-projects" class="border rounded p-2" ' +
-                     'style="max-height: 300px; overflow-y: auto">');
-        $.each(projects, function(id, title) {
-            var cid = 'ws-new-' + id;
-            var item = $('<div class="custom-control custom-checkbox">');
-            item.append($('<input type="checkbox" class="custom-control-input">')
-                        .attr({id: cid, value: id}));
-            item.append($('<label class="custom-control-label">').attr('for', cid).text(title));
-            list.append(item);
-        });
-        if ($.isEmptyObject(projects))
-            list.append('<span class="text-muted small">No projects yet</span>');
-        var body = 'Name: ' + input.prop('outerHTML') +
-                   'Projects to include:' + list.prop('outerHTML');
+    // Workspaces come back with all the user entries, keep only those here
+    function pageEntries() { return allCards().map(function() { return cardId(this); }).get(); }
 
-        confirm('New Workspace', body, 'Cancel', 'Create', function() {
-            var name = $('#ws-name-input').val().trim();
-            var entries = $('#ws-new-projects input:checked').map(function() {
-                return parseInt(this.value);
-            }).get();
-            sendWorkspaces({action: 'create', name: name, entries: entries}, function(wss) {
-                localStorage.setItem(WS_STORAGE_KEY, String(wss[wss.length - 1].id));
-                location.reload();
-            });
-        });
+    function refreshTags() {
+        var ids = pageEntries();
+        tomoWorkspaces.forEach(w => { w.entries = w.entries.filter(i => ids.includes(i)); });
+        tpState.tags = tpState.tags.filter(id => getTag(id));
+        saveState();
+        renderAllCardTags();
+        applyFilter();
     }
 
-    function renameWorkspace(ws) {
-        var w = getWorkspace(ws);
-        workspaceNameDialog('Rename Workspace', 'Rename', w.name, function(name) {
-            sendWorkspaces({action: 'rename', id: w.id, name: name},
-                           function() { location.reload(); });
-        });
+    // Set the tags of the entries one after the other (a request each),
+    // tagIdsFor(entryId) gives the new full list of tags of each entry
+    function setEntriesTags(entryIds, tagIdsFor, onDone) {
+        var queue = entryIds.slice();
+        function next() {
+            if (!queue.length) { refreshTags(); onDone && onDone(); return; }
+            var id = queue.shift();
+            sendWorkspaces({action: 'set_entry', entry_id: id, workspace_ids: tagIdsFor(id)}, next);
+        }
+        next();
     }
 
-    function deleteWorkspace(ws) {
-        var w = getWorkspace(ws);
-        var name = $('<span>').text(w.name).html();
-        confirm('Delete Workspace',
-                `Do you want to DELETE workspace '${name}'?<br><br>` +
-                'Its projects are not deleted, they remain in the "All" tab.',
-                'Cancel', 'Delete', function() {
-            sendWorkspaces({action: 'delete', id: w.id}, function() {
-                localStorage.setItem(WS_STORAGE_KEY, 'all');
-                location.reload();
-            });
-        });
+    function openPicker(entryId, anchor) {
+        var picker = $('#tp-picker');
+        if (picker.is(':visible') && picker.data('entry-id') === entryId) { picker.hide(); return; }
+        picker.data('entry-id', entryId);
+        renderPicker();
+        var off = $(anchor).offset();
+        // Keep it inside the window (the "+" may be near the right edge)
+        var left = Math.min(off.left, $(window).scrollLeft() + $(window).width() - picker.outerWidth() - 16);
+        picker.show().offset({left: left, top: off.top + $(anchor).outerHeight() + 4});
     }
 
-    function setEntryWorkspaces(card) {
-        var entryId = card.data('entry-id');
-        var ids = card.find('.ws-check:checked').map(function() {
-            return parseInt(this.value);
-        }).get();
-        sendWorkspaces({action: 'set_entry', entry_id: entryId, workspace_ids: ids},
-                       function(wss) {
-            tomoWorkspaces = wss;
-            // The same project may appear twice (my projects + shared)
-            $(`.tomo-card[data-entry-id="${entryId}"]`).each(function() {
-                $(this).data('workspaces', ids.join(','));
-                $(this).attr('data-workspaces', ids.join(','));
-                $(this).find('.ws-check').each(function() {
-                    this.checked = ids.includes(parseInt(this.value));
-                });
+    function renderPicker() {
+        var picker = $('#tp-picker'), entryId = picker.data('entry-id');
+        var ids = entryTags(entryId).map(w => w.id);
+        picker.empty().append('<div class="tp-k mb-2">Tags · saved on click</div>');
+        tomoWorkspaces.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach(function(w) {
+            var r = $('<label class="d-flex align-items-center tp-gap8 mb-1" style="cursor: pointer">');
+            r.append($('<input type="checkbox" style="margin: 0">').prop('checked', ids.includes(w.id)).on('change', function() {
+                var on = this.checked;
+                setEntriesTags([entryId], function() {
+                    var cur = entryTags(entryId).map(x => x.id).filter(x => x !== w.id);
+                    return on ? cur.concat([w.id]) : cur;
+                }, renderPicker);
+            }));
+            r.append($('<span class="tp-dot">').css('background', tagColor(w))).append($('<span>').text(w.name));
+            picker.append(r);
+        });
+        picker.append($('<div class="tp-menu-foot">')
+            .append($('<a href="#">').html('<i class="fas fa-plus mr-1"></i>New tag').on('click', function(e) {
+                e.preventDefault(); picker.hide(); tagDialog(null, [entryId]); }))
+            .append($('<a href="#" class="ml-auto">').text('Done').on('click', function(e) { e.preventDefault(); picker.hide(); })));
+    }
+
+    // ---------------------- New / edit tag dialog -------------------------
+    var tagDialogColor = null;
+
+    function tagDialog(tagId, entryIds) {
+        var w = tagId ? getTag(tagId) : null;
+        $('#tp-tag-modal-title').text(w ? 'Edit tag' : 'New tag');
+        $('#tp-tag-name').val(w ? w.name : '');
+        tagDialogColor = w ? tagColor(w) : TAG_COLORS[tomoWorkspaces.length % TAG_COLORS.length];
+        var colors = $('#tp-tag-colors').empty();
+        TAG_COLORS.forEach(function(c) {
+            colors.append($('<button type="button" class="tp-color">').css('background', c).attr('aria-label', c)
+                .toggleClass('active', c === tagDialogColor).on('click', function() {
+                    tagDialogColor = c;
+                    colors.find('.tp-color').removeClass('active');
+                    $(this).addClass('active');
+                }));
+        });
+        var nSel = (!w && entryIds) ? entryIds.length : 0;
+        $('#tp-tag-add-sel-row').toggle(nSel > 0);
+        $('#tp-tag-sel-title').text(nSel === 1 ? cardTitle(entryIds[0]) : `${nSel} projects`);
+        $('#tp-tag-count').text(w ? `${tagCount(w)} projects have this tag. Deleting the tag keeps the projects.` : '');
+        $('#tp-tag-delete').toggle(!!w).off('click').on('click', function() {
+            $('#tp-tag-modal').modal('hide');
+            confirm('Delete Tag', `Do you want to DELETE tag '${escapeHtml(w.name)}'?<br><br>` +
+                    'Its projects are not deleted, they only lose the tag.', 'Cancel', 'Delete', function() {
+                sendWorkspaces({action: 'delete', id: w.id}, refreshTags);
             });
-            wss.forEach(function(w) {
-                $(`#ws-tabs .nav-link[data-ws="${w.id}"] .badge`).text(w.entries.length);
-            });
-            showWorkspace(currentWorkspace());
+        });
+        $('#tp-tag-save').off('click').on('click', function() {
+            var name = $('#tp-tag-name').val().trim();
+            var attrs = w ? {action: 'rename', id: w.id, name: name, color: tagDialogColor}
+                          : {action: 'create', name: name, color: tagDialogColor,
+                             entries: nSel && $('#tp-tag-add-sel').prop('checked') ? entryIds : []};
+            sendWorkspaces(attrs, function() { $('#tp-tag-modal').modal('hide'); refreshTags(); });
+        });
+        $('#tp-tag-modal').modal('show');
+        setTimeout(() => $('#tp-tag-name').trigger('focus'), 300);
+    }
+
+    // ---------------------- Projects -------------------------------------
+    function createTomoProject(project_id) {
+        showEntryForm(null, project_id, 'tomo_processing');
+    }
+
+    function cardTitle(entry_id) {
+        return $(`.tp-card[data-entry-id="${entry_id}"] .tp-title`).first().text();
+    }
+
+    function deleteTomoProject(entry_id) {
+        var title = cardTitle(entry_id);
+        var msg = `Do you want to DELETE Project '${escapeHtml(title)}'?<br><br>` +
+            "This will only remove the project from the EMhub data, you need " +
+            "to delete the project folder yourself. ";
+        confirm("Delete Tomo Project", msg, "Cancel", "Delete", function () {
+            send_ajax_json(Api.urls.entry.delete, {id: entry_id}, entryAjaxDone);
         });
     }
 
     (function(window, document, $, undefined) {
     "use strict";
-
-        $('#ws-tabs .nav-link[data-ws]').on('click', function(e) {
+        loadState();
+        refreshTags();
+        $('#tp-scope button').on('click', function() { tpState.scope = $(this).data('scope'); saveState(); applyFilter(); });
+        $('#tp-mode button').on('click', function(e) { e.stopPropagation(); tpState.mode = $(this).data('mode'); saveState(); applyFilter(); });
+        $('#tp-search').on('input', function() { tpState.search = this.value.trim().toLowerCase(); applyFilter(); });
+        $('#tp-tag-search').on('input', renderTagRows);
+        // Keep the menus open while checking tags
+        $('#tp-tags-menu').on('click', function(e) { e.stopPropagation(); });
+        $('#tp-tags-dropdown').on('shown.bs.dropdown', function() { $('#tp-tag-search').trigger('focus'); });
+        $('#tp-picker').on('click', function(e) { e.stopPropagation(); });
+        $(document).on('click', function() { $('#tp-picker').hide(); });
+        $('.tp-copy').on('click', function(e) {
             e.preventDefault();
-            showWorkspace($(this).data('ws'));
+            var a = $(this);
+            navigator.clipboard.writeText(a.data('path')).then(function() {
+                a.html('<i class="fas fa-check"></i>');
+                setTimeout(() => a.html('<i class="far fa-copy"></i>'), 1200);
+            });
         });
-        // Rename/delete icons, shown in the active workspace tab
-        $('#ws-tabs .ws-tab-actions i').on('click', function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            var ws = $(this).closest('.nav-link').data('ws');
-            if ($(this).data('action') === 'rename')
-                renameWorkspace(ws);
-            else
-                deleteWorkspace(ws);
-        });
-        // Keep the menu open while (un)checking workspaces
-        $('.ws-menu').on('click', function(e) { e.stopPropagation(); });
-        $('.ws-check').on('change', function() {
-            setEntryWorkspaces($(this).closest('.tomo-card'));
-        });
-
-        // Same height for all cards: the tallest one (measured while all
-        // are shown, the footer stays at the bottom since the body grows)
-        var maxHeight = 0;
-        $('.tomo-card').each(function() {
-            maxHeight = Math.max(maxHeight, $(this).outerHeight());
-        });
-        if (maxHeight > 0)
-            $('.tomo-card').css('height', maxHeight + 'px');
-
-        showWorkspace(currentWorkspace());
-
+        $('#tp-tag-name').on('keydown', function(e) { if (e.key === 'Enter') $('#tp-tag-save').click(); });
     })(window, document, window.jQuery);
 </script>
