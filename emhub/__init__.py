@@ -142,6 +142,22 @@ def create_app(test_config=None):
 
     app.jinja_loader = jinja2.FileSystemLoader(template_folders)
 
+    def sidebar_access():
+        """ Which optional sidebar links the current user can see.
+        Every route rendering main.html needs these (main and pages).
+        """
+        dm = app.dm
+        return {
+            'view_usage_report': dm.check_user_access('usage_report'),
+            'view_pucks': dm.check_user_access('pucks'),
+            'view_inventories': dm.check_user_access('inventories'),
+            # Instrument Help, only when 'config:issues' exists
+            'view_issue_report': (dm.check_user_access('issue_report') and
+                                  dm.get_form_by(name='config:issues') is not None)
+        }
+
+    app.sidebar_access = sidebar_access
+
     def register_basic_params(kwargs):
         kwargs['current_app'] = app
         kwargs['is_devel'] = app.is_devel
@@ -196,12 +212,7 @@ def create_app(test_config=None):
             if content_id == 'user_login':  # Redirects to Dashboard by default
                 kwargs['content_id'] = default_content()
             app.user.image = app.dc.user_profile_image(app.user)
-            kwargs['view_usage_report'] = dm.check_user_access('usage_report')
-            kwargs['view_pucks'] = dm.check_user_access('pucks')
-            kwargs['view_inventories'] = dm.check_user_access('inventories')
-            # Instrument Help, only when 'config:issues' exists
-            kwargs['view_issue_report'] = (dm.check_user_access('issue_report') and
-                                           dm.get_form_by(name='config:issues') is not None)
+            kwargs.update(app.sidebar_access())
         else:
             if not no_login_content(content_id, params):
                 kwargs = {'content_id': 'user_login',
