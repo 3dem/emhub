@@ -57,7 +57,7 @@
             <tr class="{{ 'prj-inactive' if p.status != 'active' }}" data-sessions="{{ n_sessions }}" data-created="{{ c_date }}">
                 <td>
                     <a class="lbe-title" href="{{ url }}">{{ p.display_title or p.title }}</a>
-                    <div class="lb-muted" style="font-size: 12px">#{{ p.id }} · {{ p.user|pairname }}{{ app }}{% if p.status != 'active' %} · {{ p.status }}{% endif %}</div>
+                    <div class="lb-muted" style="font-size: 12px">#{{ p.id }} · {{ p.user|pairname }}{{ app }}{% if p.status_label and p.status_label != 'Active' %} · {{ p.status_label }}{% elif p.status != 'active' %} · {{ p.status }}{% endif %}{% if p.to_review %} · <span class="text-info">sample to review</span>{% endif %}</div>
                 </td>
                 <td class="text-nowrap" data-order="{{ p.last_update_date.isoformat() if p.last_update_date else '' }}">
                     {{ p.last_update_date|pretty_date if p.last_update_date else '–' }}

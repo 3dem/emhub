@@ -29,7 +29,7 @@ from emhub.data.imports.test import TestData
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEST_JSON = os.path.join(HERE, '..', 'data', 'imports', 'test_instance_data.json')
-SCRIPT = os.path.join(HERE, '..', 'client', 'scripts', '20261204_release.py')
+SCRIPT = os.path.join(HERE, '..', 'client', 'scripts', '202612_updates_releaseJan27.py')
 
 # A tiny PNG image
 PNG = (b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00'

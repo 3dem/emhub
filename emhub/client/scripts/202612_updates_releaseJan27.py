@@ -16,12 +16,13 @@
 # **************************************************************************
 
 """
-Data updates for the release of Dec 4, 2026.
+Data updates for the release of Jan 27, 2027 (prepared in Dec 2026).
 
 1. Sample form: add the 'sample' project entry (Sample Description: sample
-   intake and biosafety declaration). Once its status is 'Ready', the entry
-   is locked (see the 'lock' option in the form config): only managers can
-   modify or delete it. It creates (or updates) the form 'entry_form:sample'
+   intake and biosafety declaration). Its status goes In preparation ->
+   Ready -> Approved. Once it is 'Ready', the entry is locked (see the
+   'lock' option in the form config): only managers can modify or delete it.
+   'Approved' is set by managers when the review is done (see 9.). It creates (or updates) the form 'entry_form:sample'
    and registers the 'sample' entry type in 'config:projects'
    (entries and entries_menu).
 
@@ -88,6 +89,21 @@ Data updates for the release of Dec 4, 2026.
    Overview only the microscopes and FIB-SEMs among them (tags 'microscope'
    and 'fibsem', i.e. TEM + FIBSEM).
 
+9. Project workflow (St. Jude extras, project_workflow.py): projects start
+   'in preparation' and become 'active' when the facility approves their
+   first sample; microscope (TEM and FIB-SEM) bookings and sessions need an
+   active project, and sessions an approved sample.
+   - Existing 'active' user projects get the 'legacy' flag: they keep
+     working as before (microscope bookings, and sessions without a sample)
+     until the cut-off. 'inactive' projects become 'closed'.
+   - 'workflow' in 'config:projects' is set to WORKFLOW below: enabled, not
+     enforced. The cut-off is done later by setting 'enforce' to true in
+     the config:projects form (Devel > Raw Tables > Forms, as admin); from
+     then on, legacy projects without an approved sample are 'in
+     preparation' and sessions need an approved sample. Setting it back to
+     false undoes it.
+   Deploy the code (emhub and the St. Jude extras) before this step.
+
 Every resource name used here is checked on the server before changing
 anything.
 
@@ -132,9 +148,9 @@ FORM_SAMPLE = """
             "params": [
                 {"id": "name", "label": "Name"},
                 {"id": "status", "label": "Status", "default": "In preparation",
-                 "enum": {"display": "radio", "choices": ["In preparation", "Ready"]}},
+                 "enum": {"display": "radio", "choices": ["In preparation", "Ready", "Approved"]}},
                 {"id": "status_note", "label": "", "type": "label", "layout": "wide",
-                 "default": "In preparation: the sample information can still be edited and saved. Ready: the sample information is final and becomes permanent; it can no longer be modified or deleted (only the facility managers can do it)."},
+                 "default": "In preparation: the sample information can still be edited and saved. Ready: the sample is waiting for the facility review; it can no longer be modified or deleted (the facility can ask for changes and set it back to 'In preparation'). Approved: reviewed by the facility, the project can be used for microscope bookings and sessions; the sample can not be modified anymore."},
                 {
                     "id": "instruments", "label": "Requested Instruments and Workflows",
                     "type": "custom", "template": "param_checkboxes_columns.html",
@@ -526,6 +542,12 @@ OLD_LOGBOOK_FORM = f'entry_form:{OLD_LOGBOOK_TYPE}'
 REPORTS_CONFIG_NAME = 'config:reports'
 
 
+# ---------------------------- Project workflow ---------------------------
+PROJECTS_CONFIG_NAME = 'config:projects'
+WORKFLOW = {'enabled': True, 'enforce': False,
+            'booking_tags': ['microscope', 'fibsem']}
+
+
 def log(message):
     print(f"{Pretty.now()}: {message}", flush=True)
 
@@ -792,6 +814,44 @@ def update_reports(dc, forms, dry_run):
         dc.request('update_form', jsonData={'attrs': form})
 
 
+def update_project_workflow(dc, forms, dry_run):
+    # 1. Existing projects: active -> legacy flag, inactive -> closed
+    legacy, closed = [], []
+    for p in dc.request('get_projects', jsonData={}).json():
+        status = p.get('status') or ''
+        extra = p.get('extra') or {}
+        if status == 'active' and not extra.get('legacy'):
+            attrs = {'id': p['id'], 'status': status,
+                     'extra': dict(extra, legacy=True)}
+            legacy.append(p['id'])
+        elif status == 'inactive':
+            attrs = {'id': p['id'], 'status': 'closed'}
+            closed.append(p['id'])
+        else:
+            continue
+        if not dry_run:
+            r = dc.request('update_project', jsonData={'attrs': attrs}).json()
+            if 'error' in r:
+                raise Exception(f"Project {p['id']}: {r['error']}")
+    log(Color.bold(f"Projects: {len(legacy)} active -> legacy, "
+                   f"{len(closed)} inactive -> closed"))
+
+    # 2. Workflow config: enabled, not enforced (keep the current values)
+    form = forms[PROJECTS_CONFIG_NAME]
+    config = form['definition']
+    current = config.get('workflow')
+    workflow = {**WORKFLOW, **(current or {}), 'enabled': True}
+    log(f"Current workflow: {json.dumps(current)}")
+    if workflow == current:
+        log(f"'{PROJECTS_CONFIG_NAME}' workflow is up to date")
+        return
+    config['workflow'] = workflow
+    log(Color.bold(f"Updating '{PROJECTS_CONFIG_NAME}' workflow (id={form['id']})"))
+    print(json.dumps({'workflow': workflow}, indent=4))
+    if not dry_run:
+        dc.request('update_form', jsonData={'attrs': form})
+
+
 def check_resources(dc):
     """ Check that all resources used in this script exist.
     Return the resources by name (stripped). """
@@ -823,6 +883,7 @@ def main():
         update_cancellation(dc, resources, args.dry_run)
         update_issues(dc, forms, resources, args.dry_run)
         update_reports(dc, forms, args.dry_run)
+        update_project_workflow(dc, forms, args.dry_run)
 
     log(Color.green("Done." if not args.dry_run else "Dry run, nothing changed."))
 

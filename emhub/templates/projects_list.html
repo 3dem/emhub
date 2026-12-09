@@ -67,6 +67,8 @@
             <div class="prj-mbars" id="prj-created-bars" role="group" aria-label="Projects created per month"></div>
             <div class="prj-axis"><span id="prj-axis-first"></span><span id="prj-axis-last"></span></div>
         </div>
+        {# Optional filters of the instance (extra templates) #}
+        {% include 'projects_list_filters.html' ignore missing %}
         {% if is_manager %}
             <label class="mb-0 d-flex align-items-center lb-muted" style="gap: 8px; font-size: 13px">PI
                 <select id="project-pid-select" class="selectpicker" data-width="260px" data-live-search="true" onchange="onPidChanged()">
@@ -118,14 +120,21 @@
 
     })(window, document, window.jQuery);
 
+    /* Reload the table for another PI or scope. The instance filters
+       (projects_list_filters.html) can define window.projectsListReload
+       to keep their own parameters. */
+    function reloadProjectsTable(params){
+        if (typeof window.projectsListReload === 'function')
+            return window.projectsListReload(params);
+        load_html_from_ajax('table-content', get_ajax_content('projects_list_table', params));
+    }
+
     function onPidChanged(){
-        var pid = $('#project-pid-select').selectpicker('val');
-        load_html_from_ajax('table-content', get_ajax_content('projects_list_table', {pid: pid}));
+        reloadProjectsTable({pid: $('#project-pid-select').selectpicker('val')});
     }
 
     function onScopeChanged(){
-        var scope = $('#project-scope-select').selectpicker('val');
-        load_html_from_ajax('table-content', get_ajax_content('projects_list_table', {scope: scope}));
+        reloadProjectsTable({scope: $('#project-scope-select').selectpicker('val')});
     }
 
     /* Show the sessions of a project (rendered with the table) */

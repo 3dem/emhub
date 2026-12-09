@@ -740,9 +740,9 @@ class DataContent:
                           or ({b.project_id: 1} if b.project_id else {}))
                 if not owners or not (b_days := _microscope_days(b)):
                     continue
-                for pid, d in split_days(b_days, owners).items():
-                    if pid in projects:
-                        project_days[pid] += d
+                for prj_id, d in split_days(b_days, owners).items():
+                    if prj_id in projects:
+                        project_days[prj_id] += d
 
             now = dm.now()
 

@@ -23,7 +23,7 @@ on the left and the history on the right, where staff add updates with a
 status, a comment and a picture.
 
 The problem areas, severities and notification settings come from the
-'config:issues' form (see client/scripts/20261204_release.py).
+'config:issues' form (see client/scripts/202612_updates_releaseJan27.py).
 
     issue_report                the report page for users
     issue_report_validate       validate_func of entry_form:issue_report

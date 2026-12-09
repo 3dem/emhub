@@ -240,7 +240,7 @@
 
 {# Badge class for the status of a 'sample' entry #}
 {% macro sample_status_class(status) -%}
-    {{ {'In preparation': 'badge-warning', 'Ready': 'badge-success'}.get(status, 'badge-secondary') }}
+    {{ {'In preparation': 'badge-warning', 'Ready': 'badge-info', 'Approved': 'badge-success'}.get(status, 'badge-secondary') }}
 {%- endmacro %}
 
 {# Status pill of a sample entry, it opens the entry form #}
