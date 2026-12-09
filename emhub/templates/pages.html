@@ -1,3 +1,7 @@
+{% if page.endswith('.html') %}
+    {# An .html page brings its own header and layout #}
+    {% include page %}
+{% else %}
 <div class="container-fluid  dashboard-content">
     <!-- Header -->
     {% include 'include_header.html' %}
@@ -14,3 +18,4 @@
 
 
 </div>
+{% endif %}

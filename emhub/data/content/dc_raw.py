@@ -242,17 +242,20 @@ def register_content(dc):
         if not dc.app.dm.check_page_access(page_id):
             raise Exception('Invalid access')
 
+        # A markdown page (.md) is rendered inside a card; an .html page
+        # is a full template with its own header and layout.
         try:
-            template = dc.app.jinja_env.get_template(f'pages/{page_id}.md')
-        except jinja2.TemplateNotFound:
+            template = dc.app.jinja_env.select_template(
+                [f'pages/{page_id}.md', f'pages/{page_id}.html'])
+        except jinja2.TemplatesNotFound:
             raise Exception(f"Page '{page_id}' not found")
 
-        # Use the .md file modification time as the last update
+        # Use the page file modification time as the last update
         mtime = os.path.getmtime(template.filename)
 
         return {
             'page_id': page_id,
-            'page': 'pages/%s.md' % page_id,
+            'page': template.name,
             'page_updated': dt.datetime.fromtimestamp(mtime)
         }
 

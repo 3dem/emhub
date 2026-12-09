@@ -18,10 +18,22 @@
 </div>
 {% endif %}
 
+{% if page.endswith('.html') %}
+{% include page %}
+{% else %}
 {% filter markdown %}
 
 {% include page %}
 
 {% endfilter %}
+{% endif %}
+
+<script>
+    // The page is loaded after the browser handled the URL hash: go to its section now
+    (function () {
+        var el = window.location.hash && document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
+        if (el) setTimeout(function () { el.scrollIntoView(); }, 0);
+    })();
+</script>
 
 </div>
