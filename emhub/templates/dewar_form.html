@@ -1,0 +1,52 @@
+{# Dewar dialog (managers only): add or edit a dewar of config:dewars #}
+{% set dw_word = storage.dewar_word %}
+<div class="modal-dialog modal-dialog-centered pk-dialog" role="document" style="max-width: 520px">
+    <div class="modal-content">
+        <div class="modal-header">
+            <div>
+                <h5 class="modal-title">{{ 'New ' ~ dw_word if is_new else 'Edit ' ~ storage.dewar_display_label(dewar) }}</h5>
+                {% if not is_new %}
+                    <div class="pk-help">{{ canes_count }} {{ storage.canes_word|lower if canes_count != 1 else storage.cane_word|lower }} · {{ pucks_count }} puck(s)</div>
+                {% endif %}
+            </div>
+            <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+        </div>
+        <div class="modal-body">
+            <form id="dewar-form" onsubmit="return false;"
+                  data-form-id="{{ form_id }}" data-dewar-id="{{ dewar['id'] }}" data-is-new="{{ 'true' if is_new else 'false' }}"
+                  data-pucks="{{ pucks_count }}">
+                <div class="pk-dpanel">
+                    <div class="pk-grid" style="grid-template-columns: 110px minmax(0, 1fr)">
+                        <div>
+                            <label class="pk-flabel" for="dewar-id-input">ID</label>
+                            <input type="number" class="form-control" id="dewar-id-input" value="{{ dewar['id'] }}"
+                                   min="1" step="1" {% if not is_new %}disabled{% endif %}>
+                        </div>
+                        <div>
+                            <label class="pk-flabel" for="dewar-label-input">Label</label>
+                            <input type="text" class="form-control" id="dewar-label-input" value="{{ dewar.get('label') or '' }}"
+                                   placeholder="Dewar {{ dewar['id'] }}" required>
+                        </div>
+                    </div>
+                </div>
+                <div class="pk-help mt-2">
+                    {% if is_new %}
+                        Add {{ storage.canes_word|lower }} to the {{ dw_word|lower }} after creating it.
+                    {% elif pucks_count %}
+                        A {{ dw_word|lower }} can only be deleted when it has no pucks.
+                    {% else %}
+                        Deleting the {{ dw_word|lower }} also removes its {{ storage.canes_word|lower }}.
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            {% if not is_new %}
+                <button type="button" class="btn btn-outline-danger btn-sm mr-auto" onclick="deleteDewar()"
+                        {% if pucks_count %}disabled title="The {{ dw_word|lower }} has pucks"{% endif %}>Delete</button>
+            {% endif %}
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveDewar()">Save</button>
+        </div>
+    </div>
+</div>

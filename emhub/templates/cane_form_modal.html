@@ -1,97 +1,91 @@
-<div class="modal-dialog modal-dialog-centered modal-lg" role="document">
-    <div class="modal-content" style="background-color: #f5f5f5">
+{# Cane (Rack) dialog, managers only. The word is set in config:dewars labels #}
+{% set cw = storage.cane_word %}
+<div class="modal-dialog modal-dialog-centered pk-dialog" role="document" style="max-width: 820px">
+    <div class="modal-content">
+        <div class="modal-header">
+            <div>
+                <h5 class="modal-title" id="cane-modal-title">{{ 'New ' ~ cw if is_new else 'Edit ' ~ cw ~ ' ' ~ cane_id }}</h5>
+                <div class="pk-help">{{ dewar_label }}{% if not is_new %} · {{ cane_pucks|length }} puck(s){% endif %}</div>
+            </div>
+            <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+        </div>
         <div class="modal-body">
-            <h3 class="row mb-3" id="cane-modal-title" style="margin-left: 5px;">
-                {% if is_new %}
-                    New Cane — {{ dewar_label }}
-                {% else %}
-                    Edit Cane — {{ dewar_label }}, Cane {{ cane_id }}
-                {% endif %}
-            </h3>
-
             <form id="cane-form" onsubmit="return false;">
                 <input type="hidden" id="cane-form-id" value="{{ form_id }}">
                 <input type="hidden" id="cane-dewar-id" value="{{ dewar_id }}">
                 <input type="hidden" id="cane-cane-id" value="{{ cane_id }}">
                 <input type="hidden" id="cane-is-new" value="{{ 'true' if is_new else 'false' }}">
-
-                <div class="form-group row">
-                    <label class="col-sm-3 col-form-label text-sm-right" for="cane-id-input">Cane ID</label>
-                    <div class="col-sm-9">
-                        <input type="number" class="form-control" id="cane-id-input"
-                               value="{{ cane.id }}" min="1" step="1" required>
+                <div class="pk-panels">
+                    <div class="pk-dpanel">
+                        <div class="pk-dpanel-title">{{ cw }}</div>
+                        <div class="pk-grid">
+                            <div>
+                                <label class="pk-flabel" for="cane-id-input">{{ cw }} ID</label>
+                                <input type="number" class="form-control" id="cane-id-input" value="{{ cane.id }}" min="1" step="1" required>
+                            </div>
+                            <div>
+                                <label class="pk-flabel" for="cane-color-input">Color</label>
+                                <input type="text" class="form-control" id="cane-color-input" value="{{ color_value }}" data-control="hue">
+                            </div>
+                            <div class="pk-span2">
+                                <label class="pk-flabel" for="cane-label-input">Label</label>
+                                <input type="text" class="form-control" id="cane-label-input" value="{{ cane.label or '' }}" required>
+                            </div>
+                            {% if not is_new %}
+                            <div class="pk-span2">
+                                <label class="pk-flabel" for="cane-location-select">Location</label>
+                                <select id="cane-location-select" class="selectpicker form-control"
+                                        data-live-search="true" data-width="100%" title="Select location">
+                                    {% for opt in location_options %}
+                                        <option value="{{ opt.value }}" {% if opt.value == location_value %}selected{% endif %}>{{ opt.label }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <!-- Users with any of these roles get access to the pucks in this cane -->
+                    <div class="pk-dpanel pk-alt">
+                        <div class="pk-dpanel-title">Roles access</div>
+                        <div class="pk-grid">
+                            <div class="pk-span2">
+                                <label class="pk-flabel" for="cane-roles-select">Roles</label>
+                                <select id="cane-roles-select" class="selectpicker form-control" multiple
+                                        data-width="100%" title="No roles (only labs access)">
+                                    {% for role in role_options %}
+                                        <option value="{{ role }}" {% if role in cane_roles %}selected{% endif %}>{{ role }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="pk-span2">
+                                <label class="pk-flabel" for="cane-roles-level">Level</label>
+                                {% set level_help = {
+                                    'read': 'only see content',
+                                    'occupancy': 'also change gridboxes',
+                                    'edit': 'also change label'
+                                } %}
+                                <select id="cane-roles-level" class="selectpicker form-control" data-width="100%" title="Access level">
+                                    {% for lvl in access_levels %}
+                                        <option value="{{ lvl }}" data-subtext="{{ level_help.get(lvl, '') }}"
+                                                {% if lvl == roles_level %}selected{% endif %}>{{ lvl }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="pk-span2 pk-help">Users with any of these roles get this access to all
+                                pucks in the {{ cw|lower }}, on top of the labs access of each puck.</div>
+                        </div>
                     </div>
                 </div>
-
-                <div class="form-group row">
-                    <label class="col-sm-3 col-form-label text-sm-right" for="cane-label-input">Label</label>
-                    <div class="col-sm-9">
-                        <input type="text" class="form-control" id="cane-label-input"
-                               value="{{ cane.label or '' }}" required>
-                    </div>
-                </div>
-
-                <div class="form-group row">
-                    <label class="col-sm-3 col-form-label text-sm-right" for="cane-color-input">Color</label>
-                    <div class="col-sm-9">
-                        <input type="text" class="form-control" id="cane-color-input"
-                               value="{{ color_value }}" data-control="hue">
-                    </div>
-                </div>
-
-                <!-- Users with any of these roles get access to the pucks in this cane -->
-                <div class="form-group row">
-                    <label class="col-sm-3 col-form-label text-sm-right" for="cane-roles-select">Roles access</label>
-                    <div class="col-sm-6">
-                        <select id="cane-roles-select" class="selectpicker form-control" multiple
-                                data-width="100%" title="No roles (only labs access)">
-                            {% for role in role_options %}
-                                <option value="{{ role }}" {% if role in cane_roles %}selected{% endif %}>{{ role }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="col-sm-3">
-                        {% set level_help = {
-                            'read': 'only see content',
-                            'occupancy': 'also change gridboxes',
-                            'edit': 'also change label'
-                        } %}
-                        <select id="cane-roles-level" class="selectpicker form-control" data-width="100%"
-                                title="Access level">
-                            {% for lvl in access_levels %}
-                                <option value="{{ lvl }}" data-subtext="{{ level_help.get(lvl, '') }}"
-                                        {% if lvl == roles_level %}selected{% endif %}>{{ lvl }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                </div>
-
-                {% if not is_new %}
-                <div class="form-group row">
-                    <label class="col-sm-3 col-form-label text-sm-right" for="cane-location-select">Location</label>
-                    <div class="col-sm-9">
-                        <select id="cane-location-select" class="selectpicker form-control"
-                                data-live-search="true" data-width="100%" title="Select location">
-                            {% for opt in location_options %}
-                                <option value="{{ opt.value }}"
-                                        {% if opt.value == location_value %}selected{% endif %}>
-                                    {{ opt.label }}
-                                </option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                </div>
-                {% endif %}
             </form>
             <script type="application/json" id="cane-pucks-json">{{ cane_pucks|tojson }}</script>
         </div>
 
         <div class="modal-footer">
             {% if not is_new %}
-            <button type="button" id="cane-btn-delete" class="btn btn-outline-danger mr-auto">Delete</button>
+            <button type="button" id="cane-btn-delete" class="btn btn-outline-danger btn-sm mr-auto">Delete</button>
             {% endif %}
-            <button type="button" id="cane-btn-cancel" class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
-            <button type="button" id="cane-btn-save" class="btn btn-outline-dark">Save</button>
+            <button type="button" id="cane-btn-cancel" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Cancel</button>
+            <button type="button" id="cane-btn-save" class="btn btn-primary btn-sm">Save</button>
         </div>
     </div>
 </div>

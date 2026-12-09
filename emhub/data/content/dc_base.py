@@ -1446,6 +1446,8 @@ def register_content(dc):
     @dc.content
     def pucks(**kwargs):
         dc.check_user_access('pucks')
+        # The page opens with the first cane selected (not the ajax parts)
+        kwargs.setdefault('default_cane', True)
 
         dm = app.dm  # shortcut
         dewar = cane = puck = None
@@ -1462,6 +1464,12 @@ def register_content(dc):
             dewar = storage.get_dewar(dewar_id)
             if cane_id := int(kwargs.get('cane', 0) or 0):
                 cane = storage.get_cane(dewar_id, cane_id)
+        elif kwargs.get('default_cane'):
+            # Open the page with the first visible cane selected
+            for d in storage.visible_dewars():
+                if d['canes']:
+                    dewar, cane = storage.get_dewar(d['id']), d['canes'][0]
+                    break
         if puck_id := int(kwargs.get('puck', 0) or 0):
             puck = storage.get_puck(puck_id)
             if not storage.can_view(puck):
@@ -1472,30 +1480,60 @@ def register_content(dc):
             'dewar': dewar,
             'cane': cane,
             'puck': puck,
-            'pucks_range': pucks_range
+            'pucks_range': pucks_range,
+            'dewars_form': dm.get_form_by_name('config:dewars'),
         }
 
     @dc.content
-    def pucks_cane(**kwargs): 
-        return pucks(**kwargs)
+    def pucks_cane(**kwargs):
+        return pucks(default_cane=False, **kwargs)
 
     @dc.content
     def pucks_cane_details(**kwargs):
-        return pucks(**kwargs)
+        return pucks(default_cane=False, **kwargs)
 
     @dc.content
     def pucks_all_table(**kwargs):
-        return pucks(**kwargs)
+        return pucks(default_cane=False, **kwargs)
 
     @dc.content
     def puck_details(**kwargs):
-        return pucks(**kwargs)
+        return pucks(default_cane=False, **kwargs)
 
     def _cane_role_options(cane):
         """ Roles that can be granted access to a cane's pucks (managers
         and admins already have full access), plus the ones already set. """
         roles = [r for r in app.dm.USER_ROLES if r not in ('admin', 'manager')]
         return roles + [r for r in cane.get('roles') or [] if r not in roles]
+
+    @dc.content
+    def dewar_form(**kwargs):
+        """ Add (dewar_id=0) or edit a dewar of config:dewars, managers only. """
+        dc.check_user_access('pucks')
+        _check_pucks_manager()
+
+        dm = app.dm
+        config_form = dm.get_form_by_name('config:dewars')
+        if config_form is None:
+            raise Exception("Missing config:dewars form")
+
+        pucks_range, condStr = _pucks_range_condition(kwargs)
+        storage = dm.PuckStorage(dm.get_pucks(condition=condStr, orderBy='id'))
+        dewar_id = int(kwargs.get('dewar_id', 0) or 0)
+        is_new = dewar_id <= 0
+        if is_new:
+            dewar = {'id': storage.next_dewar_id(), 'label': '', 'canes': []}
+        else:
+            dewar = storage.get_dewar(dewar_id)
+
+        return {
+            'dewar': dewar,
+            'is_new': is_new,
+            'form_id': config_form.id,
+            'canes_count': len(dewar.get('canes', [])),
+            'pucks_count': len(list(storage.pucks(dewar['id']))) if not is_new else 0,
+            'storage': storage,
+        }
 
     @dc.content
     def cane_form(**kwargs):
@@ -1549,6 +1587,7 @@ def register_content(dc):
             'roles_level': cane.get('roles_level') or dm.Puck.ACCESS_READ,
             'role_options': _cane_role_options(cane),
             'access_levels': dm.Puck.ACCESS_LEVELS,
+            'storage': storage,
         }
         if not is_new:
             result['location_value'] = location_value
@@ -1581,7 +1620,7 @@ def register_content(dc):
             dewar = storage.get_dewar(dewar_id)
             dewar_label = storage.dewar_display_label(dewar)
             cane = storage.get_cane(dewar_id, cane_id)
-            cane_label = cane.get('label') or ('cane %s' % cane_id)
+            cane_label = storage.cane_display_label(cane)
             location_value = storage.location_value(dewar_id, cane_id, position)
             location_options = [{
                 'value': location_value,
@@ -1661,6 +1700,8 @@ def register_content(dc):
             'modified_date': _gridbox_modified_date(gridbox),
             'gridboxes_snapshot': gridboxes_snapshot,
             'can_edit': puck.can_edit_occupancy(app.user),
+            'puck': puck,
+            'storage': dm.PuckStorage([puck]),
         })
         return data
 
