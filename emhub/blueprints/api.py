@@ -230,8 +230,10 @@ def update_user_form():
         if 'user-status-select' in f and is_manager:
             attrs['status'] = f['user-status-select']
 
+        # Unchecked checkboxes are not sent: 'user-roles-field' tells that the
+        # roles were rendered, so all of them can be cleared
         roles = [v.replace('role-', '') for v in f if v.startswith('role-')]
-        if roles and is_manager:
+        if is_manager and (roles or 'user-roles-field' in f):
             attrs['roles'] = roles
 
         if 'user-pi-select' in f and is_manager:

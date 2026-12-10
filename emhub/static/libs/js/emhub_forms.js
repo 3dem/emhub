@@ -311,10 +311,10 @@ function showUser(userId) {
     show_modal_from_ajax('user-modal', content);
 }  // function showUser
 
+// The profile view was merged into the User form; kept for old links
 function showUserProfile(userId) {
-    var content = get_ajax_content("user_profile", {user_id: userId});
-    show_modal_from_ajax('user-modal', content);
-}  // function showUser
+    showUser(userId);
+}
 
 
 /* Show the User Form */

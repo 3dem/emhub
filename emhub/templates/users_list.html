@@ -45,7 +45,6 @@
 .usr-pill.usr-role-pi { background: #f1f2ff; color: #3f4fe0; }
 .usr-pill.usr-role-staff { background: #e8f6ef; color: #1f7a4d; }
 .usr-pill.usr-ind { background: #fff4e0; color: #9a5b00; }
-.usr-pill.usr-ind-all { background: #e8f6ef; color: #1f7a4d; }
 .usr-none { color: #a3a6bb; }
 .usr-actions, .ul-actions { display: flex; justify-content: flex-end; gap: 2px; flex: none; }
 .usr-actions > a, .ul-actions > a { color: #71748d; width: 28px; height: 28px; display: inline-flex; align-items: center;
@@ -58,6 +57,8 @@
 .ul-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ul-avatar { width: 28px; height: 28px; flex: none; border-radius: 50%; object-fit: cover; background: #f0f1f6; }
 .ul-avatar-lg { width: 40px; height: 40px; }
+.ul-avatar-link { display: inline-flex; flex: none; border-radius: 50%; }
+.ul-avatar-link:hover img { box-shadow: 0 0 0 2px #c9cbe0; }
 .ul-empty { color: #71748d; font-size: 13px; padding: 18px; }
 .ul-split { display: flex; gap: 16px; align-items: flex-start; }
 .ul-nav { width: 280px; flex: none; padding: 6px; max-height: max(320px, calc(100vh - 410px)); overflow-y: auto; }
@@ -119,7 +120,7 @@
     {% if users is not none %}
     {% set n_pi = users|selectattr('is_pi')|list|length %}
     {% set ind_any = [] %}
-    {% for u in users %}{% if u.is_independent or u.independent_names %}{% set _ = ind_any.append(u) %}{% endif %}{% endfor %}
+    {% for u in users %}{% if u.independent_names %}{% set _ = ind_any.append(u) %}{% endif %}{% endfor %}
     <div id="view-list" class="ul-view" style="display: none">
         <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px">
             {% for key, label, n in [('all', 'All', users|length), ('pi', 'PIs', n_pi), ('member', 'Lab members', users|length - n_pi), ('independent', 'Independent', ind_any|length)] %}
@@ -146,12 +147,12 @@
                 <tbody>
                 {% for user in users %}
                     {% set kinds = ['pi' if user.is_pi else 'member'] %}
-                    {% if user.is_independent or user.independent_names %}{% set _ = kinds.append('independent') %}{% endif %}
+                    {% if user.independent_names %}{% set _ = kinds.append('independent') %}{% endif %}
                     <tr id="user-row-{{ user.id }}">
                         <td>
                             <span class="d-none usr-kind" data-kind="{{ kinds|join(' ') }}"></span>
                             <div class="usr-user">
-                                <img class="usr-avatar" src="{{ user.image }}" alt="">
+                                <a class="ul-avatar-link" href="javascript:showUser({{ user.id }})" tabindex="-1" aria-hidden="true"><img class="usr-avatar" src="{{ user.image }}" alt=""></a>
                                 <div style="min-width: 0">
                                     <a class="lbe-title" href="javascript:showUser({{ user.id }})">{{ user.name }}</a>
                                     <div class="usr-sub">{{ user.username }} · {{ user.email }}</div>
@@ -173,13 +174,11 @@
                             {% for code in user.project_codes %}<span class="usr-pill">{{ code }}</span>{% else %}<span class="usr-none">—</span>{% endfor %}
                         </td>
                         <td>
-                            {% if user.is_independent %}<span class="usr-pill usr-ind-all">All</span>{% endif %}
                             {% for name in user.independent_names %}<span class="usr-pill usr-ind">{{ name }}</span>{% endfor %}
-                            {% if not user.is_independent and not user.independent_names %}<span class="usr-none">—</span>{% endif %}
+                            {% if not user.independent_names %}<span class="usr-none">—</span>{% endif %}
                         </td>
                         <td>
                             <div class="usr-actions">
-                                <a href="javascript:showUserProfile({{ user.id }})" title="Profile"><i class="far fa-user"></i></a>
                                 <a href="javascript:showUser({{ user.id }})" title="Edit"><i class="far fa-edit"></i></a>
                                 {% if user.extra %}
                                     <a href="#" class="usr-extra" title="Extra (JSON)" data-name="{{ user.name }}"

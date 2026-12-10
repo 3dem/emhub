@@ -1,213 +1,332 @@
-<!-- ============================================================== -->
-<!-- User Modal Content -->
-<!-- ============================================================== -->
-{% set readonly = '' if current_user.is_manager else 'readonly' %}
-{% set disabled = '' if current_user.is_manager else 'disabled' %}
+{# User dialog (content 'user_form' in dc_users.py), opened by showUser(id)
+   for the own account ("My account" in the top bar) and from the Users page.
+   Layout of the Booking dialog: General panel on the left, a fixed-size
+   "Lab & access" panel on the right and a Manager panel for managers.
+   Users that are not managers can only edit their own account; any other
+   user is shown read-only. The field names are read by
+   api.update_user_form. #}
+{% set is_manager = current_user.is_manager %}
+{% set is_self = current_user.id == user.id %}
+{% set can_edit = is_manager or is_self %}
+{% set readonly = '' if can_edit else 'readonly' %}
+{% set status_style = {'active': 'background: #dff3e4; color: #1d6b34;',
+                       'pending': 'background: #fff4d6; color: #7a5600;'}.get(user.status, 'background: #eceef4; color: #555872;') %}
+{% set independent_ids = user.independent_resources %}
+{% set lab_pi = lab_members[0] if lab_members else None %}
+{% set members = lab_members[1:] if lab_members else [] %}
 
-  <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3 class="modal-title" id="user-modal-title"> User (id = {{ user.id }}) </h3>
-        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-          <span aria-hidden="true">&times;</span>
-        </button>
-      </div>
-      <div class="modal-body">
+{% macro label(title, for_id='') -%}
+    <label class="uf-label" {% if for_id %}for="{{ for_id }}"{% endif %}>{{ title }}{{ caller() if caller else '' }}</label>
+{%- endmacro %}
 
-            <!-- User Form -->
-            <form id="user-form" data-parsley-validate="" novalidate="">
-            <div class="row">
-            <div class="col-xl-2 col-lg-2 col-md-2 col-sm-2 col-2">
-                <div id="profile-container">
-                   <img id="user-profile-image" name="user-profile-image" src="{{ user.image }}" />
-                </div>
-                <input id="imageUpload" type="file"
-                       name="profile_photo" placeholder="Photo" required="" capture>
+<div class="modal-dialog modal-dialog-centered modal-xl uf-form" role="document">
+  <div class="modal-content">
+
+    <style>
+    .uf-form .modal-header { padding: 12px 20px; align-items: center; }
+    .uf-form .modal-body { padding: 16px 20px; }
+    .uf-form .modal-footer { padding: 10px 20px; }
+    .uf-form .uf-sub { font-size: 13px; color: #71748d; margin-top: 2px; }
+    .uf-form .uf-badge { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 11px; font-weight: 600; margin-left: 8px; vertical-align: 3px; }
+    .uf-form .uf-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin-bottom: 4px; }
+    .uf-form .uf-panels { display: flex; gap: 16px; align-items: stretch; }
+    .uf-form .uf-panel { flex: 1 1 0; min-width: 0; border: 1px solid #e6e6f2; border-radius: 6px; padding: 14px 16px; }
+    .uf-form .uf-panel-title { margin: 0 0 12px 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #3d405c; display: flex; align-items: center; justify-content: space-between; min-height: 20px; }
+    .uf-form .uf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+    .uf-form .uf-span2 { grid-column: span 2; }
+    .uf-form .form-control { height: 32px; font-size: 13px; padding: 4px 10px; }
+    .uf-form .form-control[readonly] { background: #f3f3f7; }
+    .uf-form .bootstrap-select .dropdown-toggle { background: #fff; border: 1px solid #ced4da; height: 32px; padding-top: 4px; font-size: 13px; }
+    .uf-form .uf-photo { flex: 0 0 112px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; }
+    .uf-form .uf-photo img { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; border: 1px solid #e6e6f2; }
+    .uf-form .uf-photo img.uf-can-change { cursor: pointer; }
+    .uf-form .uf-muted { color: #71748d; }
+    .uf-form .uf-line { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; background: #fafafb; border: 1px dashed #dcdce8; border-radius: 3px; font-size: 13px; color: #71748d; }
+    .uf-form .uf-side { flex: 0 0 360px; background: #fafafb; display: flex; flex-direction: column; gap: 12px; }
+    .uf-form .uf-side .uf-panel-title { margin: 0; }
+    .uf-form .uf-pill { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 12px; font-weight: 600; background: #eceef4; color: #3d405c; margin: 0 4px 4px 0; }
+    .uf-form .uf-members { font-size: 13px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .uf-form .uf-none { color: #9a9cb3; font-size: 13px; }
+    .uf-form .uf-manager { margin-top: 16px; background: #fafafb; position: relative; }
+    .uf-form .uf-manager .uf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; }
+    .uf-form .uf-chip { position: relative; display: inline-flex; align-items: center; height: 26px; padding: 0 10px; margin: 0 5px 5px 0; border: 1px solid #dcdce8; border-radius: 13px; font-size: 12px; background: #fff; color: #3d405c; cursor: pointer; user-select: none; font-weight: 500; }
+    .uf-form .uf-chip input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .uf-form .uf-chip:has(input:checked) { background: #3d405c; border-color: #3d405c; color: #fff; }
+    .uf-form .uf-chip:has(input:focus-visible) { outline: 2px solid #5969ff; outline-offset: 1px; }
+    .uf-form .uf-chip .uf-mode { opacity: .7; margin-left: 4px; font-weight: 400; }
+    .uf-form .uf-check { height: 32px; display: flex; align-items: center; font-size: 13px; }
+    .uf-form .uf-extra-box { position: absolute; z-index: 5; right: 16px; top: 40px; width: 460px; max-height: 260px; overflow: auto; margin: 0; padding: 10px 12px; background: #272822; color: #f8f8f2; border-radius: 4px; font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+    </style>
+
+    <!-- Modal header -->
+    <div class="modal-header">
+        <div class="d-flex align-items-center" style="min-width: 0">
+            <div style="min-width: 0">
+                <h3 class="modal-title" id="user-modal-title">{{ 'My account' if is_self else 'User (id = %s)'|format(user.id) }}<span class="uf-badge" style="{{ status_style }}">{{ user.status|capitalize }}</span>{% if not can_edit %}<span class="uf-badge" style="background: #eceef4; color: #555872;">Read-only</span>{% endif %}</h3>
+                <div class="uf-sub">{{ user.name }} &middot; {{ user.email }} &middot; since {{ user.created.strftime('%b %Y') }}</div>
             </div>
+        </div>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+        </button>
+    </div>
 
-            <div class="col-xl-10 col-lg-10 col-md-10 col-sm-10 col-10">
+    <!-- Modal body -->
+    <div class="modal-body">
+    <form id="user-form" data-parsley-validate="" novalidate="" onsubmit="return false;">
+        <input type="hidden" id="user-id" name="user-id" value="{{ user.id }}">
 
-                    <input type="hidden" id="user-id" name="user-id" value="{{ user.id }}">
-
-                    <!-- Created Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Created</label>
-                        <label class="col-12 col-sm-8 col-form-label text-sm-left">{{ user.created|pretty_datetime }}</label>
+        <div class="uf-panels">
+            <!-- General -->
+            <section class="uf-panel" aria-label="General">
+                <h4 class="uf-panel-title">General</h4>
+                <div class="d-flex" style="gap: 18px">
+                    <div class="uf-photo">
+                        <img id="user-profile-image" src="{{ user.image }}" alt="Photo of {{ user.name }}" class="{{ 'uf-can-change' if can_edit else '' }}">
+                        {% if can_edit %}
+                            <input id="imageUpload" type="file" name="profile_photo" accept="image/*" class="d-none">
+                            <a href="#" id="user-photo-change">Change photo</a>
+                            <span class="uf-muted" style="font-size: 11px">JPG or PNG, &le; 1 MB</span>
+                        {% endif %}
                     </div>
-
-                    <!-- Username Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Username</label>
-                        <label class="col-12 col-sm-8 col-form-label text-sm-left">{{ user.username }}</label>
-                    </div>
-
-                    <!-- Email Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Email</label>
-                        <label class="col-12 col-sm-8 col-form-label text-sm-left">{{ user.email }}</label>
-                    </div>
-
-                    <!-- Status Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Status</label>
-                        <div class="col-12 col-sm-8 col-form-label text-sm-left">
-                            <select id="user-status-select" name="user-status-select", class="selectpicker" {{disabled}}>
-                                {% for s in user_statuses %}
-                                    {% set selected = 'selected' if user.status == s else '' %}
-                                    <option value="{{ s }}" {{ selected }}>{{ s }} </option>
-                                {% endfor %}
-                            </select>
+                    <div class="uf-grid" style="flex: 1; min-width: 0">
+                        <div>
+                            {% call label('Name', 'user-name') %}{% endcall %}
+                            <input type="text" {{ readonly }} required="" id="user-name" name="user-name" class="form-control" value="{{ user.name }}">
                         </div>
-                    </div>
-
-                    <!-- Name Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Name</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <input type="text" required="" placeholder="Enter username" id="user-name" name="user-name" class="form-control" value="{{ user.name }}">
+                        <div>
+                            {% call label('Phone', 'user-phone') %}{% endcall %}
+                            <input type="text" {{ readonly }} id="user-phone" name="user-phone" class="form-control" value="{{ user.phone or '' }}" placeholder="{{ 'Enter phone' if can_edit else '' }}">
                         </div>
-                    </div>
-
-                    <!-- Phone Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Phone</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <input type="text" required="" placeholder="Enter phone" id="user-phone" name="user-phone" class="form-control" value="{{ user.phone }}">
+                        <div>
+                            {% call label('Username', 'user-username') %}{% endcall %}
+                            <input type="text" readonly id="user-username" class="form-control" value="{{ user.username }}">
                         </div>
-                    </div>
-
-                    <!-- New Password Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">New Password</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <input type="password" required="" placeholder="Enter new password" id="user-password" name="user-password" class="form-control" value="">
+                        <div>
+                            {% call label('Email', 'user-email') %}{% endcall %}
+                            <input type="text" readonly id="user-email" class="form-control" value="{{ user.email }}">
                         </div>
-                    </div>
-                    <!-- New Password Repeat Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Repeat new password</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <input type="password" required="" placeholder="Repeat new password" id="user-repeat-password" name="user-repeat-password" class="form-control" value="">
-                        </div>
-                    </div>
 
-                    <!-- Roles -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Roles</label>
-
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            {% for role_key, role_value in user.rolesmap.items() %}
-                                {% set checked = 'checked=""' if role_value else '' %}
-                                <label class="custom-control custom-checkbox custom-control-inline">
-                                    <input type="checkbox" name="role-{{ role_key }}"{{ checked }} class="custom-control-input" {{ disabled }}>
-                                    <span class="custom-control-label">{{ role_key }}</span>
-                                </label>
-                            {% endfor %}
+                        {% if can_edit %}
+                        <div class="uf-span2">
+                            {% call label('Password') %}{% endcall %}
+                            {# The password is only used with a local login (no LDAP, or
+                               the user's Local login flag); admins can turn it on below #}
+                            <div id="uf-pw-ldap" class="uf-line" style="{{ 'display: none' if password_used else '' }}">
+                                <i class="fas fa-lock"></i>
+                                {{ 'Signed in with your institutional account (LDAP); no EMhub password.' if is_self else 'Signs in with the institutional account (LDAP).' }}
+                            </div>
+                            <div id="uf-pw-link" class="uf-line" style="{{ '' if password_used else 'display: none' }}">
+                                <i class="fas fa-key"></i><a href="#" id="uf-pw-show">Change password</a>
+                            </div>
+                            <div id="uf-pw-fields" class="uf-grid" style="display: none">
+                                <input type="password" id="user-password" name="user-password" class="form-control" placeholder="New password" autocomplete="new-password" aria-label="New password">
+                                <input type="password" id="user-repeat-password" name="user-repeat-password" class="form-control" placeholder="Repeat new password" autocomplete="new-password" aria-label="Repeat new password">
+                            </div>
                         </div>
+                        {% else %}
+                        <div class="uf-span2">
+                            {% call label('Created') %}{% endcall %}
+                            <div class="uf-check">{{ user.created|pretty_datetime }}</div>
+                        </div>
+                        {% endif %}
                     </div>
+                </div>
+            </section>
 
-                    <!-- Local authentication (only admins) -->
-                    {% if current_user.is_admin %}
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Authentication</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <input type="hidden" name="user-auth-local-field" value="1">
-                            {% set checked = 'checked=""' if user.auth_local else '' %}
-                            <label class="custom-control custom-checkbox custom-control-inline">
-                                <input type="checkbox" name="user-auth-local" {{ checked }} class="custom-control-input">
-                                <span class="custom-control-label">Local login (use EMhub password instead of LDAP)</span>
-                            </label>
+            <!-- Lab & access -->
+            <section class="uf-panel uf-side" aria-label="Lab and access">
+                <h4 class="uf-panel-title">Lab &amp; access</h4>
+                {% if not is_manager %}
+                <div>
+                    {% call label('PI') %}{% endcall %}
+                    {% if user.is_pi %}<span style="font-size: 13px">Self</span>
+                    {% elif lab_pi %}<a href="javascript:showUser({{ lab_pi.id }})" style="font-size: 13px; font-weight: 600">{{ lab_pi.name }}</a>
+                    {% else %}<span class="uf-none">{{ pi_label or 'None' }}</span>{% endif %}
+                </div>
+                {% endif %}
+                <div>
+                    {% call label('Lab · %d member%s'|format(members|length, '' if members|length == 1 else 's')) %}{% endcall %}
+                    {% if members %}
+                        <div class="uf-members" title="{{ members|map(attribute='name')|join(', ') }}">
+                            {% for m in members %}<a href="javascript:showUser({{ m.id }})" style="color: #3d405c">{{ m.name }}</a>{{ ', ' if not loop.last }}{% endfor %}
                         </div>
+                    {% else %}<span class="uf-none">—</span>{% endif %}
+                </div>
+                <div class="uf-grid">
+                    <div>
+                        {% call label('Applications') %}{% endcall %}
+                        {% for a in applications %}<span class="uf-pill" style="background: #dff3e4; color: #1d6b34" title="{{ a.title }}">{{ a.code }}</span>{% else %}<span class="uf-none">—</span>{% endfor %}
+                    </div>
+                    {% if is_manager %}
+                    <div>
+                        {% call label('Bookings') %}{% endcall %}
+                        <span style="font-size: 13px">{{ bookings_count }}{% if last_booking %} &middot; last {{ last_booking.strftime('%b %Y') }}{% endif %}</span>
+                    </div>
+                    {% else %}
+                    <div>
+                        {% call label('Roles') %}{% endcall %}
+                        {% for r in user.roles %}<span class="uf-pill">{{ r }}</span>{% else %}<span class="uf-none">—</span>{% endfor %}
                     </div>
                     {% endif %}
-
-                    <!-- Independent On Resources -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Independent On</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-
-                            {% set independent_resources = user.extra.get('independent_resources', []) %}
-
-                            <select id="user-indepent-resources" name="user-indepent-resources" class="selectpicker show-tick" multiple data-width="100%" title="Independent Instruments..." {{ disabled }}>
-                                {% for r in resources %}
-                                    {% if r['name'] in independent_config %}
-                                        {% set selected = 'selected' if r['id'] in independent_resources else '' %}
-                                        <option value="{{r['id']}}" class="badge" {{ selected }} style="background: {{ r['color'] }}; color: #fff;">{{r['name']}}</option>
-                                
-                                    {% endif %}
-                                {% endfor %}
-                            </select> 
-
-                        </div>
-                    </div>
-
-                    <!-- PI -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">PI</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            {% if possible_pis %}
-                                <select id="user-pi-select" name="user-pi-select" class="selectpicker show-tick" data-width="100%" data-live-search="true">
-                                    <option value="0"></option>
-                                    {% for pi in possible_pis %}
-                                        {% set selected = 'selected' if pi['id'] == user.pi.id else '' %}
-                                        <option value="{{pi['id']}}" {{ selected }}>{{pi['name']}}</option>
-                                    {% endfor %}
-                                </select>
-                            {% else %}
-                                <input type="text" id="user-pi-text" class="form-control" value="{{ pi_label }}" readonly>
-                            {% endif %}
-                        </div>
-                    </div>
-
-            </div>
-
                 </div>
-            </form>
+                {% if not is_manager %}
+                <div>
+                    {% call label('Independent on') %}{% endcall %}
+                    {% for r in independent_resources %}<span class="uf-pill" style="background: #e2f4e6; color: #1d5e2b">{{ r.name }}</span>{% else %}<span class="uf-none">None</span>{% endfor %}
+                </div>
+                {% endif %}
+                <div class="uf-muted" style="margin-top: auto; font-size: 12px">
+                    {% if is_manager %}Read-only facts; PI, roles and independence are set below.
+                    {% elif is_self %}Set by the facility staff. Ask a manager to change them.
+                    {% else %}Only managers can change other users.{% endif %}
+                </div>
+            </section>
+        </div>
 
-        <!-- end User Form -->
-      </div>
+        {% if is_manager %}
+        <!-- Manager -->
+        <section class="uf-panel uf-manager" aria-label="Manager">
+            <h4 class="uf-panel-title">Manager
+                {% if extra_json %}
+                    <a href="#" id="uf-extra-toggle" style="font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none">&lt;/&gt; extra ({{ extra_count }} key{{ 's' if extra_count != 1 }})</a>
+                {% endif %}
+            </h4>
+            {% if extra_json %}<pre id="uf-extra-box" class="uf-extra-box" style="display: none">{{ extra_json }}</pre>{% endif %}
+            <div class="uf-grid">
+                <div>
+                    {% call label('Status', 'user-status-select') %}{% endcall %}
+                    <select id="user-status-select" name="user-status-select" class="selectpicker" data-width="100%">
+                        {% for s in user_statuses %}
+                            <option value="{{ s }}" {{ 'selected' if user.status == s }}>{{ s }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    {% call label('PI', 'user-pi-select') %}{% endcall %}
+                    {% if possible_pis %}
+                        <select id="user-pi-select" name="user-pi-select" class="selectpicker show-tick" data-width="100%" data-live-search="true" title="No PI">
+                            <option value="0">No PI</option>
+                            {% for pi in possible_pis %}
+                                <option value="{{ pi.id }}" {{ 'selected' if user.pi and pi.id == user.pi.id }}>{{ pi.name }}</option>
+                            {% endfor %}
+                        </select>
+                    {% else %}
+                        <input type="text" id="user-pi-text" class="form-control" value="{{ pi_label }}" readonly>
+                    {% endif %}
+                </div>
+                <div>
+                    {% call label('Authentication') %}{% endcall %}
+                    {% if current_user.is_admin %}
+                        <input type="hidden" name="user-auth-local-field" value="1">
+                        <label class="custom-control custom-checkbox uf-check mb-0">
+                            <input type="checkbox" id="user-auth-local" name="user-auth-local" class="custom-control-input" {{ 'checked' if user.auth_local }}>
+                            <span class="custom-control-label">Local login (EMhub password)</span>
+                        </label>
+                    {% else %}
+                        <div class="uf-check">{{ 'Local login (EMhub password)' if user.auth_local or not use_ldap else 'LDAP' }}</div>
+                    {% endif %}
+                </div>
+                <div class="uf-span2">
+                    {% call label('Roles') %}{% endcall %}
+                    <input type="hidden" name="user-roles-field" value="1">
+                    {% for role_key, role_value in user.rolesmap.items() %}
+                        {% set admin_locked = role_key == 'admin' and not current_user.is_admin %}
+                        <label class="uf-chip" {% if admin_locked %}title="Only admins can change the admin role" style="cursor: not-allowed; opacity: .6"{% endif %}>
+                            <input type="checkbox" name="role-{{ role_key }}" {{ 'checked' if role_value }} {{ 'disabled' if admin_locked }}>{{ role_key }}
+                        </label>
+                        {% if admin_locked and role_value %}<input type="hidden" name="role-admin" value="on">{% endif %}
+                    {% endfor %}
+                </div>
+                <div>
+                    {% call label('Independent on') %}{% endcall %}
+                    {% for r in independent_options %}
+                        <label class="uf-chip" title="Independent {{ r.mode }}">
+                            <input type="checkbox" class="uf-indep" value="{{ r.id }}" {{ 'checked' if r.id in independent_ids }}>{{ r.name }}<span class="uf-mode">{{ r.mode }}</span>
+                        </label>
+                    {% else %}<span class="uf-none">No instruments in config:resources 'independent'</span>{% endfor %}
+                </div>
+            </div>
+        </section>
+        {% endif %}
+    </form>
+    </div>
 
-      <div class="modal-footer">
-          {% if current_user.is_manager or current_user.id == user.id %}
-            <button type="button" id="user-btn-cancel"  class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
-            <button type="button" id="user-btn-ok" class="btn btn-outline-dark" onclick="javascript: onUserOkButtonClick()">Update</button>
-          {% else %}
-              <button type="button" id="user-btn-ok"  class="btn btn-outline-secondary" data-dismiss="modal">OK</button>
-          {% endif %}
-      </div>
+    <!-- Modal footer -->
+    <div class="modal-footer">
+        {% if is_manager and not is_self %}
+            <a href="javascript:deleteUser({{ user.id }})" class="mr-3" style="color: #b3261e; font-size: 13px">Delete user</a>
+            <a href="#" id="uf-switch" class="mr-auto" style="font-size: 13px; display: none">Switch to this user</a>
+        {% endif %}
+        {% if can_edit %}
+            <button type="button" id="user-btn-cancel" class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
+            <button type="button" id="user-btn-ok" class="btn btn-outline-dark" onclick="javascript: onUserOkButtonClick()">Save</button>
+        {% else %}
+            <button type="button" id="user-btn-ok" class="btn btn-outline-secondary" data-dismiss="modal">Close</button>
+        {% endif %}
     </div>
   </div>
-<!-- ============================================================== -->
-<!-- End of User Modal Content -->
-<!-- ============================================================== -->
+</div>
 
 <script>
-
 (function(window, document, $, undefined) {
 "use strict";
 
-    $("#user-profile-image").click(function(e) {
+    $('#user-form select').selectpicker();
+
+    // Photo: click on the image or on the link to pick a new one
+    $("#user-profile-image.uf-can-change, #user-photo-change").click(function(e) {
+        e.preventDefault();
         $("#imageUpload").click();
     });
 
-    function fasterPreview( uploader ) {
-        if ( uploader.files && uploader.files[0] ){
-            // Validate max image size
-            if (uploader.files[0].size > 1024 * 1024){
-                showMessage('ERROR', "Images over 1 Mb are not allowed!");
-            }
-            else {
-                $('#user-profile-image').attr('src',
-                    window.URL.createObjectURL(uploader.files[0]));
-            }
+    $("#imageUpload").change(function() {
+        var file = this.files && this.files[0];
+        if (!file)
+            return;
+        if (file.size > 1024 * 1024) {
+            showMessage('ERROR', "Images over 1 Mb are not allowed!");
+            this.value = '';
         }
-    }
-
-    $("#imageUpload").change(function(){
-        fasterPreview( this );
+        else
+            $('#user-profile-image').attr('src', window.URL.createObjectURL(file));
     });
 
-    $('select').selectpicker();
+    // Password: only shown when it is used (local login)
+    $('#uf-pw-show').click(function(e) {
+        e.preventDefault();
+        $('#uf-pw-link').hide();
+        $('#uf-pw-fields').css('display', 'grid');
+        $('#user-password').focus();
+    });
+
+    {% if is_manager and use_ldap %}
+    $('#user-auth-local').change(function() {
+        var local = this.checked;
+        $('#uf-pw-ldap').toggle(!local);
+        if (local) {
+            if (!$('#uf-pw-fields').is(':visible'))
+                $('#uf-pw-link').show();
+        }
+        else {
+            $('#uf-pw-link, #uf-pw-fields').hide();
+            $('#user-password, #user-repeat-password').val('');
+        }
+    });
+    {% endif %}
+
+    $('#uf-extra-toggle').click(function(e) {
+        e.preventDefault();
+        $('#uf-extra-box').toggle();
+    });
+
+    // Switching user is provided by the Users page
+    if (typeof window.switchUser === 'function') {
+        $('#uf-switch').show().click(function(e) {
+            e.preventDefault();
+            window.switchUser({{ user.username|tojson }}, {{ user.name|tojson }});
+        });
+    }
 
 })(window, document, window.jQuery);
 
@@ -241,32 +360,36 @@ function handleAjaxFail(jqXHR, textStatus) {
 }
 
 
-/** This function will be called when the OK button in the User form
- * is clicked. It can be either Create or Update action.
- */
+/** Called when the Save button in the User form is clicked. */
 function onUserOkButtonClick() {
     var frm = $('#user-form');
     var formData = new FormData(frm[0]);
-    var uploader = $('input[type=file]')[0];
-    if ( uploader.files && uploader.files[0] ){
+    var uploader = $('#imageUpload')[0];
+    if (uploader && uploader.files && uploader.files[0]) {
         formData.append('user-profile-image', uploader.files[0]);
     }
 
     // Validate passwords match
-    password = $('#user-password').val();
-    repeat_password = $('#user-repeat-password').val();
+    var password = $('#user-password').val() || '';
+    var repeat_password = $('#user-repeat-password').val() || '';
 
     if (password !== repeat_password) {
         showMessage('ERROR', 'Please type same password twice!');
         return;
     }
 
-    if (/\s/g.test(password)){
+    if (/\s/g.test(password)) {
         showMessage('ERROR', 'Password can not contains spaces');
         return;
     }
+    formData.set('user-password', password);
+    formData.delete('user-repeat-password');
 
-    formData.set('user-indepent-resources', $('#user-indepent-resources').val());
+    // Independent instruments (managers only): comma separated resource ids
+    if ($('.uf-indep').length) {
+        var ids = $('.uf-indep:checked').map(function () { return this.value; }).get();
+        formData.set('user-indepent-resources', ids.join(','));
+    }
 
     var ajaxContent = $.ajax({
         url: "{{ url_for('api.update_user_form') }}",

@@ -129,7 +129,35 @@ def register_content(dc):
 
         data['pi_label'] = pi_label
         data['user_statuses'] = dc.app.dm.User.STATUSES
-        data['independent_config'] = dc.app.dm.get_config('resources').get('independent', [])
+
+        # Lab & access panel
+        data['lab_members'] = dc.get_lab_members(user)
+        data['applications'] = user.get_applications()
+        resources = {r.id: r for r in dc.app.dm.get_resources()}
+        data['independent_resources'] = [
+            {'id': rid, 'name': resources[rid].name, 'color': resources[rid].color}
+            for rid in user.independent_resources if rid in resources]
+
+        # The password is only used with a local login
+        use_ldap = getattr(dc.app, 'use_ldap', False)
+        data['use_ldap'] = use_ldap
+        data['password_used'] = not use_ldap or user.auth_local
+
+        if dc.app.user.is_manager:
+            independent = dc.app.dm.get_config('resources').get('independent', {})
+            byname = {r.name.strip(): r for r in resources.values()}
+            data['independent_options'] = [
+                {'id': byname[name].id, 'name': name, 'mode': mode}
+                for name, mode in independent.items() if name in byname]
+            bookings = [b for b in dc.app.dm.get_user_bookings(user.id)
+                        if b.owner_id == user.id and b.type == 'booking']
+            data['bookings_count'] = len(bookings)
+            data['last_booking'] = max((b.start for b in bookings), default=None)
+            extra = {k: ('***' if k == 'reset_token' else v)
+                     for k, v in (user.extra or {}).items()}
+            data['extra_count'] = len(extra)
+            data['extra_json'] = json.dumps(extra, indent=2) if extra else ''
+
         return data
 
     @dc.content
@@ -141,14 +169,6 @@ def register_content(dc):
                              for u in dm.get_users() if u.is_pi],
             'pi_label': None,
             'roles': dm.USER_ROLES
-        }
-
-    @dc.content
-    def user_profile(**kwargs):
-        user = dc.app.dm.get_user_by(id=kwargs['user_id'])
-        return {
-            'lab_members': dc.get_lab_members(user),
-            'user': user
         }
 
     @dc.content

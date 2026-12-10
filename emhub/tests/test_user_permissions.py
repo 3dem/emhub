@@ -70,11 +70,11 @@ class TestUpdateUserPermissions(unittest.TestCase):
     def test_manager_updates_other_user(self):
         self._login(self.manager)
         self._update(id=self.other.id, status='inactive',
-                     roles=['user', 'independent'],
+                     roles=['user', 'pi'],
                      extra={'independent_resources': [1]})
         other = self.dm.get_user_by(id=self.other.id)
         self.assertEqual(other.status, 'inactive')
-        self.assertEqual(other.roles, ['user', 'independent'])
+        self.assertEqual(other.roles, ['user', 'pi'])
         self.assertEqual(other.extra['independent_resources'], [1])
 
     def test_manager_cannot_assign_admin(self):

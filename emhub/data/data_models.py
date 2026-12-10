@@ -343,7 +343,10 @@ def create_data_models(dm):
 
         @property
         def is_independent(self):
-            return 'independent' in self.roles
+            """ Independent on at least one instrument. Independence is
+            set per instrument (extra 'independent_resources'), there is
+            no global 'independent' role anymore. """
+            return bool(self.independent_resources)
 
         @property
         def is_application_manager(self):
@@ -488,12 +491,9 @@ def create_data_models(dm):
             self.__setExtra('independent_resources', value)
 
         def is_independent_for(self, resource_id):
-            """ Return True if the user is independent for the given resource.
-            Users with the global 'independent' role are independent for
-            all resources. (Not named 'is_independent' to avoid overriding
-            the role-based property above.)
-            """
-            return self.is_independent or resource_id in self.independent_resources
+            """ Return True if the user is independent for the given resource
+            (listed in the user's 'independent_resources'). """
+            return resource_id in self.independent_resources
 
     class Template(Base):
         """ Classes used as template to create Applications.

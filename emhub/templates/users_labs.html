@@ -8,7 +8,6 @@
 {% macro user_actions(u) -%}
     {% if is_manager %}
     <div class="ul-actions">
-        <a href="javascript:showUserProfile({{ u.id }})" title="Profile" aria-label="Profile of {{ u.name }}"><i class="far fa-user"></i></a>
         <a href="javascript:showUser({{ u.id }})" title="Edit" aria-label="Edit {{ u.name }}"><i class="far fa-edit"></i></a>
         <a href="javascript:deleteUser({{ u.id }})" class="ul-del" title="Delete" aria-label="Delete {{ u.name }}"><i class="far fa-trash-alt"></i></a>
     </div>
@@ -41,7 +40,7 @@
         {% for lab in labs %}
             <div class="ul-lab" data-lab="{{ lab.pi.id }}" {{ '' if lab.pi.id|string == lab_id else 'hidden' }}>
                 <div class="ul-lab-head">
-                    <img class="ul-avatar ul-avatar-lg" src="{{ lab.pi.image }}" alt="">
+                    <a class="ul-avatar-link" href="javascript:showUser({{ lab.pi.id }})" tabindex="-1" aria-hidden="true"><img class="ul-avatar ul-avatar-lg" src="{{ lab.pi.image }}" alt=""></a>
                     <div style="min-width: 0; flex: 1">
                         <a class="lbe-title" style="font-size: 17px" href="javascript:showUser({{ lab.pi.id }})">{{ lab.pi.name }}</a>
                         <div class="lb-muted ul-ellipsis" style="font-size: 12px">PI · {{ lab.pi.email }} · {{ count_label(lab.members|length) }}</div>
@@ -55,7 +54,7 @@
                         <tbody>
                         {% for m in lab.members %}
                             <tr>
-                                <td><div class="ul-user"><img class="ul-avatar" src="{{ m.image }}" alt="">
+                                <td><div class="ul-user"><a class="ul-avatar-link" href="javascript:showUser({{ m.id }})" tabindex="-1" aria-hidden="true"><img class="ul-avatar" src="{{ m.image }}" alt=""></a>
                                     <a class="lbe-title ul-ellipsis" href="javascript:showUser({{ m.id }})">{{ m.name }}</a></div></td>
                                 <td class="lb-muted"><span class="ul-ellipsis d-block" title="{{ m.email }}">{{ m.email }}</span></td>
                                 <td class="lb-muted"><span class="ul-ellipsis d-block">{{ m.username }}</span></td>
@@ -79,7 +78,7 @@
         {% set n = lab.members|length %}
         <div class="lb-panel ul-card" data-search="{{ search_text(lab) }}">
             <div class="ul-card-head">
-                <img class="ul-avatar ul-avatar-lg" src="{{ lab.pi.image }}" alt="">
+                <a class="ul-avatar-link" href="javascript:showUser({{ lab.pi.id }})" tabindex="-1" aria-hidden="true"><img class="ul-avatar ul-avatar-lg" src="{{ lab.pi.image }}" alt=""></a>
                 <div style="min-width: 0; flex: 1">
                     <a class="lbe-title ul-ellipsis d-block" style="font-size: 15px" href="javascript:showUser({{ lab.pi.id }})">{{ lab.pi.name }}</a>
                     <div class="lb-muted ul-ellipsis" style="font-size: 12px" title="{{ lab.pi.email }}">PI · {{ lab.pi.email }}</div>
@@ -89,7 +88,7 @@
             <div class="ul-card-body">
                 {% for m in lab.members %}
                     <div class="ul-row{{ ' ul-more' if loop.index > 8 }}" data-search="{{ (m.name ~ ' ' ~ m.email)|lower }}">
-                        <img class="ul-avatar" src="{{ m.image }}" alt="">
+                        <a class="ul-avatar-link" href="javascript:showUser({{ m.id }})" tabindex="-1" aria-hidden="true"><img class="ul-avatar" src="{{ m.image }}" alt=""></a>
                         <div style="min-width: 0; flex: 1">
                             <a class="ul-ellipsis d-block ul-row-name" href="javascript:showUser({{ m.id }})">{{ m.name }}</a>
                             <div class="lb-muted ul-ellipsis" style="font-size: 12px" title="{{ m.email }}">{{ m.email }}</div>

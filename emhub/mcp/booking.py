@@ -302,7 +302,8 @@ def register_tools(mcp, client, allow_admin=False):
                             pi_id: Optional[int] = None,
                             status: str = 'active') -> dict:
         """ (Admin) Create an EMhub user. Roles: 'user' (default), 'pi',
-        'independent', 'manager', 'head', 'admin', 'staff-<unit>'.
+        'manager', 'head', 'admin', 'staff-<unit>'. Independence is set per
+        instrument (extra 'independent_resources').
         Lab members must have pi_id set to their PI user id. """
         attrs = dict(username=username, email=email, name=name,
                      password=password, roles=roles or ['user'],
