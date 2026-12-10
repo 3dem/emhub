@@ -55,6 +55,7 @@ class TestUpdateUserPermissions(unittest.TestCase):
                       {'email': 'x@example.org'},
                       {'password_hash': 'x'},
                       {'extra': {'independent_resources': [1]}},
+                      {'extra': {'restricted_resources': []}},
                       {'extra': {'auth_local': True}},
                       {'extra': {'invoice': {'reference': 'x'}}},
                       {'extra': {'university': 'x'}},

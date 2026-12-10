@@ -137,6 +137,9 @@ def register_content(dc):
         data['independent_resources'] = [
             {'id': rid, 'name': resources[rid].name, 'color': resources[rid].color}
             for rid in user.independent_resources if rid in resources]
+        data['restricted_resources'] = [
+            {'id': rid, 'name': resources[rid].name}
+            for rid in user.restricted_resources if rid in resources]
 
         # The password is only used with a local login
         use_ldap = getattr(dc.app, 'use_ldap', False)
@@ -149,6 +152,12 @@ def register_content(dc):
             data['independent_options'] = [
                 {'id': byname[name].id, 'name': name, 'mode': mode}
                 for name, mode in independent.items() if name in byname]
+            # Any active instrument (or one already in the list) can be set
+            data['restricted_options'] = sorted(
+                ({'id': r.id, 'name': r.name.strip(), 'color': r.color}
+                 for r in resources.values()
+                 if r.is_active or r.id in user.restricted_resources),
+                key=lambda r: r['name'].lower())
             bookings = [b for b in dc.app.dm.get_user_bookings(user.id)
                         if b.owner_id == user.id and b.type == 'booking']
             data['bookings_count'] = len(bookings)

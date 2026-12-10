@@ -176,8 +176,12 @@
                     {% for r in independent_resources %}<span class="uf-pill" style="background: #e2f4e6; color: #1d5e2b">{{ r.name }}</span>{% else %}<span class="uf-none">None</span>{% endfor %}
                 </div>
                 {% endif %}
+                <div>
+                    {% call label('Restricted to') %}{% endcall %}
+                    {% for r in restricted_resources %}<span class="uf-pill" style="background: #fdecec; color: #9b2c2c">{{ r.name }}</span>{% else %}<span class="uf-none">Any instrument</span>{% endfor %}
+                </div>
                 <div class="uf-muted" style="margin-top: auto; font-size: 12px">
-                    {% if is_manager %}Read-only facts; PI, roles and independence are set below.
+                    {% if is_manager %}Read-only facts; PI, roles, independence and restrictions are set below.
                     {% elif is_self %}Set by the facility staff. Ask a manager to change them.
                     {% else %}Only managers can change other users.{% endif %}
                 </div>
@@ -246,6 +250,16 @@
                         </label>
                     {% else %}<span class="uf-none">No instruments in config:resources 'independent'</span>{% endfor %}
                 </div>
+                <div class="uf-span2">
+                    {% call label('Restricted to', 'user-restricted-resources') %}{% endcall %}
+                    {% set restricted_ids = user.restricted_resources %}
+                    <select id="user-restricted-resources" class="selectpicker show-tick" multiple data-width="100%" data-live-search="true" data-selected-text-format="values" title="No restriction">
+                        {% for r in restricted_options %}
+                            <option value="{{ r.id }}" {{ 'selected' if r.id in restricted_ids }}>{{ r.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="uf-muted" style="font-size: 12px; line-height: 1.45; align-self: end">Empty means no restriction. The user can only book and request these instruments; managers can still book any of them for the user.</div>
             </div>
         </section>
         {% endif %}
@@ -391,6 +405,11 @@ function onUserOkButtonClick() {
     }
     formData.set('user-password', password);
     formData.delete('user-repeat-password');
+
+    // Restricted instruments (managers only): comma separated resource ids
+    var restrictedSelect = $('#user-restricted-resources');
+    if (restrictedSelect.length)
+        formData.set('user-restricted-resources', (restrictedSelect.val() || []).join(','));
 
     // Independent instruments (managers only): comma separated resource ids
     if ($('.uf-indep').length) {

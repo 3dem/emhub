@@ -426,6 +426,8 @@ class DataContent:
                 u.project_codes = [p.code for p in u.get_applications()]
                 u.independent_names = [resources[rid] for rid in u.independent_resources
                                        if rid in resources]
+                u.restricted_names = [resources[rid] for rid in u.restricted_resources
+                                      if rid in resources]
                 users.append(u)
 
         return {'users': users}
@@ -623,7 +625,10 @@ class DataContent:
              'latest_cancellation': r.latest_cancellation,
              'color': r.color,
              'image': _image(r),
-             'user_can_book': dm.check_resource_access(r, 'create_booking'),
+             # Restricted users can only book (or request) some instruments
+             'user_allowed': user.is_manager or user.can_book_resource(r.id),
+             'user_can_book': (dm.check_resource_access(r, 'create_booking')
+                               and (user.is_manager or user.can_book_resource(r.id))),
              'is_microscope': r.is_microscope,
              'is_active': r.is_active,
              'min_booking': r.min_booking,
