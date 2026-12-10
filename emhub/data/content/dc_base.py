@@ -1917,47 +1917,6 @@ def register_content(dc):
 
         return dc.get_news(**kwargs)
 
-    @dc.content
-    def inventories(**kwargs):
-        dc.check_user_access('inventories')
-
-        return dc.get_inventories(**kwargs)
-
-    @dc.content
-    def inventory(**kwargs):
-        dc.check_user_access('inventories')
-
-        return dc.get_inventory(**kwargs)
-
-    @dc.content
-    def inventory_item_view(**kwargs):
-        dc.check_user_access('inventories')
-
-        return dc.get_inventory_item_details(kwargs['item_id'])
-
-    @dc.content
-    def inventory_item_history(**kwargs):
-        dc.check_user_access('inventories')
-
-        return dc.get_inventory_item_history(kwargs['item_id'])
-
-    @dc.content
-    def inventory_items(**kwargs):
-        dc.check_user_access('inventories')
-
-        project_id = (kwargs.get('inventory') or kwargs.get('project_id')
-                      or kwargs.get('entry_project_id'))
-        if not project_id:
-            return {'inventory_items': []}
-        project = dc.get_inventory_project(project_id)
-        return {
-            'inventory_items': dc.get_inventory_items_with_operations(project)
-        }
-
-    @dc.content
-    def inventory_stock_dialog(**kwargs):
-        """ Dialog to log a stock change of an inventory item: an
-        'inventory_add' or 'inventory_remove' entry. Arguments: entry_id (to
     # News types, when the 'entry_form:news' form does not list them
     NEWS_TYPES = ['info', 'warning', 'danger', 'success']
 
@@ -2015,6 +1974,47 @@ def register_content(dc):
     dc.entry_dialogs = getattr(dc, 'entry_dialogs', {})
     dc.entry_dialogs['news'] = 'news_dialog'
 
+    @dc.content
+    def inventories(**kwargs):
+        dc.check_user_access('inventories')
+
+        return dc.get_inventories(**kwargs)
+
+    @dc.content
+    def inventory(**kwargs):
+        dc.check_user_access('inventories')
+
+        return dc.get_inventory(**kwargs)
+
+    @dc.content
+    def inventory_item_view(**kwargs):
+        dc.check_user_access('inventories')
+
+        return dc.get_inventory_item_details(kwargs['item_id'])
+
+    @dc.content
+    def inventory_item_history(**kwargs):
+        dc.check_user_access('inventories')
+
+        return dc.get_inventory_item_history(kwargs['item_id'])
+
+    @dc.content
+    def inventory_items(**kwargs):
+        dc.check_user_access('inventories')
+
+        project_id = (kwargs.get('inventory') or kwargs.get('project_id')
+                      or kwargs.get('entry_project_id'))
+        if not project_id:
+            return {'inventory_items': []}
+        project = dc.get_inventory_project(project_id)
+        return {
+            'inventory_items': dc.get_inventory_items_with_operations(project)
+        }
+
+    @dc.content
+    def inventory_stock_dialog(**kwargs):
+        """ Dialog to log a stock change of an inventory item: an
+        'inventory_add' or 'inventory_remove' entry. Arguments: entry_id (to
         edit an operation), or entry_project_id (the inventory), entry_type
         and item_id (the item preselected) for a new one. """
         dc.check_user_access('inventories')
