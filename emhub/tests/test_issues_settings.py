@@ -25,7 +25,7 @@ from emhub.data import DataManager
 from emhub.data.imports.test import TestData
 from emhub.data.content.dc_issues_settings import merge_issues_config, make_id
 
-from emhub.tests.test_issue_report import TEST_JSON, as_json, load_script, FakeMail
+from emhub.tests.test_issue_report import TEST_JSON, as_json, load_script
 
 
 class TestIssuesSettings(unittest.TestCase):
@@ -41,7 +41,6 @@ class TestIssuesSettings(unittest.TestCase):
 
         from emhub import create_app
         cls.app = create_app({'TESTING': True, 'SECRET_KEY': 'test'})
-        cls.app.mm = FakeMail()
         dm = cls.app.dm
 
         def _ns(obj, *attrs):
@@ -55,8 +54,6 @@ class TestIssuesSettings(unittest.TestCase):
         script = load_script()
         resources = [{'name': r.name, 'tags': r.tags} for r in dm.get_resources()]
         config = script.build_issues_config(None, resources)
-        config['notify'] = {'email': ['staff@example.org'], 'resources': {'Krios01': ['k@example.org']},
-                            'reporter_updates': True}
         config['tags'] = ['k3', 'LN2']  # A key the page does not edit
         cls.config = config
         client = cls.client_for(cls.manager)
@@ -116,8 +113,7 @@ class TestIssuesSettings(unittest.TestCase):
     def page_settings(self):
         """ The settings the page edits, as it gets them. """
         return {'problem_areas': copy.deepcopy(self.config['problem_areas']),
-                'staff_phone': self.config['staff_phone'],
-                'notify_email': list(self.config['notify']['email'])}
+                'staff_phone': self.config['staff_phone']}
 
     def save(self, result, user=None):
         """ Save as the page does: update_form with the checked definition. """
@@ -151,7 +147,6 @@ class TestIssuesSettings(unittest.TestCase):
     def test_save_keeps_other_keys(self):
         s = self.page_settings()
         s['staff_phone'] = ' 555-0100 '
-        s['notify_email'] = ['a@example.org', 'b@example.org', 'a@example.org']
         s['problem_areas'][0]['label'] = 'Autoloader (renamed)'
         result = self.check(s)
         self.assertEqual(result['errors'], [])
@@ -159,14 +154,11 @@ class TestIssuesSettings(unittest.TestCase):
 
         saved = self.saved_config()
         self.assertEqual(saved['staff_phone'], '555-0100')
-        self.assertEqual(saved['notify']['email'], ['a@example.org', 'b@example.org'])
         self.assertEqual(saved['problem_areas'][0]['label'], 'Autoloader (renamed)')
         # Keys the page does not edit are kept
         for key in ['severities', 'instrument_types', 'instrument_groups', 'resource_types',
                     'exclude_resources', 'facility_name', 'tags', '_note']:
             self.assertEqual(saved[key], self.config[key], key)
-        self.assertEqual(saved['notify']['resources'], {'Krios01': ['k@example.org']})
-        self.assertTrue(saved['notify']['reporter_updates'])
         # Area keys the page does not show are kept too
         area = dict(self.config['problem_areas'][0], label='Autoloader (renamed)')
         self.assertEqual(saved['problem_areas'][0], area)
@@ -238,10 +230,9 @@ class TestIssuesSettings(unittest.TestCase):
         s['problem_areas'][2]['only_types'] = ['tem', 'spaceship']
         s['problem_areas'][3]['symptoms'].append({'label': ''})
         s['problem_areas'][4]['id'] = s['problem_areas'][5]['id']
-        s['notify_email'] = ['not-an-email']
         errors = self.check(s)['errors']
         for text in ['name can not be empty', "unknown urgency 'panic'", 'spaceship',
-                     'text can not be empty', 'duplicated id', 'not-an-email']:
+                     'text can not be empty', 'duplicated id']:
             self.assertTrue(any(text in e for e in errors), (text, errors))
 
     def test_merge_helpers(self):

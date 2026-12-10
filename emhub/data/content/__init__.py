@@ -17,7 +17,8 @@
 from .dc_base import DataContent, register_content
 from . import (dc_base, dc_raw, dc_users, dc_reports, dc_bookings,
                dc_projects, dc_sessions, dc_tomo, dc_fibsem, dc_cluster,
-               dc_tomo_otf, dc_issues, dc_issues_settings)
+               dc_tomo_otf, dc_issues, dc_issues_settings,
+               dc_notifications)
 
 dc = DataContent()
 
@@ -34,3 +35,4 @@ dc_cluster.register_content(dc)
 dc_tomo_otf.register_content(dc)
 dc_issues.register_content(dc)
 dc_issues_settings.register_content(dc)
+dc_notifications.register_content(dc)

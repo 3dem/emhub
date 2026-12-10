@@ -50,12 +50,18 @@ def load_script():
     return module
 
 
-class FakeMail:
-    def __init__(self):
-        self.sent = []
+class Outbox:
+    """ Messages captured by the memory mail backend (TESTING). """
+    def __init__(self, nm):
+        self.nm = nm
 
-    def send_mail(self, recipients, subject, body, sender=None, html_body=None):
-        self.sent.append({'to': list(recipients), 'subject': subject, 'body': body})
+    @property
+    def sent(self):
+        return [{'to': m['to'] + m['cc'] + m['bcc'], 'subject': m['subject'],
+                 'body': m['body'], 'name': m['name']} for m in self.nm.outbox]
+
+    def clear(self):
+        self.nm.outbox.clear()
 
 
 class ApiClient:
@@ -85,8 +91,7 @@ class TestIssueReport(unittest.TestCase):
 
         from emhub import create_app
         cls.app = create_app({'TESTING': True, 'SECRET_KEY': 'test'})
-        cls.mail = FakeMail()
-        cls.app.mm = cls.mail
+        cls.mail = Outbox(cls.app.nm)
         dm = cls.app.dm
 
         # Plain values: the DB objects are detached after each request
@@ -107,12 +112,14 @@ class TestIssueReport(unittest.TestCase):
         script = load_script()
         resources = [{'name': r.name, 'tags': r.tags} for r in dm.get_resources()]
         config = script.build_issues_config(None, resources)
-        config['notify'] = {'email': ['staff@example.org'],
-                            'resources': {'Krios01': ['krios@example.org']},
-                            'reporter_updates': True}
         cls.config = config
+        # Issue recipients, as the release script moves them from config:issues
+        notifications = script.build_notifications(None, {
+            'email': ['staff@example.org'], 'resources': {'Krios01': ['krios@example.org']},
+            'reporter_updates': True})
         client = cls.client_for(cls.manager)
         for name, definition in [('config:issues', config),
+                                 ('config:notifications', notifications),
                                  ('entry_form:issue_report', script.ISSUE_REPORT_FORM)]:
             resp = client.post('/api/create_form', json={'attrs': {
                 'name': name, 'definition': definition}})
@@ -135,7 +142,7 @@ class TestIssueReport(unittest.TestCase):
         shutil.rmtree(cls.instance, ignore_errors=True)
 
     def setUp(self):
-        self.mail.sent.clear()
+        self.mail.clear()
 
     # ------------------------- helpers ---------------------------------------
     @classmethod
@@ -207,11 +214,12 @@ class TestIssueReport(unittest.TestCase):
         self.assertEqual(data['photo1_file'], 'photo1.png')
         with self.app.app_context():
             self.assertTrue(os.path.exists(self.app.dm.get_entry_path(e, 'photo1.png')))
-        # Staff of the facility and of the instrument are notified
-        self.assertEqual(len(self.mail.sent), 1)
-        self.assertEqual(sorted(self.mail.sent[0]['to']),
-                         ['krios@example.org', 'staff@example.org'])
+        # Staff of the facility, and the instrument staff by its rule
+        self.assertEqual([(m['name'], m['to']) for m in self.mail.sent],
+                         [('issue.created', ['staff@example.org']),
+                          ('issue.created/krios01', ['krios@example.org'])])
         self.assertIn('Room 101', self.mail.sent[0]['body'])
+        self.assertIn('Krios01', self.mail.sent[0]['subject'])
 
     def test_severity_raised_to_minimum(self):
         r = self.report(problem_area='loader', symptoms='ln2', severity='question')
@@ -250,7 +258,7 @@ class TestIssueReport(unittest.TestCase):
 
     def test_staff_follow_up(self):
         entry_id = self.report()['entry']['id']
-        self.mail.sent.clear()
+        self.mail.clear()
         data = self.entry(entry_id).extra['data']
         first_date = data['actions'][0]['date']
         data['actions'].append({'date': first_date, 'status': 'solved',
@@ -442,7 +450,7 @@ class TestIssueReport(unittest.TestCase):
         script.update_issues(dc, forms, resources, dry_run=False)
         with self.app.app_context():
             config = self.app.dm.get_config('issues')
-        self.assertEqual(config['notify']['email'], ['staff@example.org'])
+        self.assertNotIn('notify', config)  # moved to config:notifications
         self.assertEqual(len(config['problem_areas']), 40)
         talos = self.logbook_of('Talos')
         self.assertEqual(len(talos), 1)

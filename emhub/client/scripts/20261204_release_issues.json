@@ -1848,10 +1848,5 @@
       ],
       "symptoms": []
     }
-  ],
-  "notify": {
-    "email": [],
-    "resources": {},
-    "reporter_updates": true
-  }
+  ]
 }

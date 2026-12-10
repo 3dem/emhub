@@ -22,8 +22,10 @@ In the Logbooks page issues open in their own dialog (form config 'dialog':
 on the left and the history on the right, where staff add updates with a
 status, a comment and a picture.
 
-The problem areas, severities and notification settings come from the
-'config:issues' form (see client/scripts/202612_updates_releaseJan27.py).
+The problem areas and severities come from the 'config:issues' form (see
+client/scripts/202612_updates_releaseJan27.py). The emails are the
+notification events 'issue.created' and 'issue.updated' (see
+notification_events.py), configured in the Notifications page.
 
     issue_report                the report page for users
     issue_report_validate       validate_func of entry_form:issue_report
@@ -547,44 +549,23 @@ def register_content(dc):
     # ------------------------- Notifications ---------------------------------
     @dc.content
     def issue_report_notify(entry, old_data=None):
-        """ Email the staff about a new issue, and the reporter when staff
-        add rows to its history (not for issues logged by staff). Called after the entry is saved
-        (form config 'notify_func'); errors are logged by the caller. """
+        """ Fire the notification events of issues reported by users (not
+        for issues logged by staff): 'issue.created' for a new report, and
+        'issue.updated' when staff add rows to its history. Recipients and
+        texts are in config:notifications. Called after the entry is saved
+        (form config 'notify_func'). """
         app = dc.app
         data = (entry.extra or {}).get('data') or {}
-        if app.mm is None or is_staff_issue(data):
+        if is_staff_issue(data):
             return
-        config = _config()
-        notify = config.get('notify') or {}
-        resource = _resource_of(entry)
-        name = resource.name if resource else ''
-        issue = _issue_summary(entry, config)
-        area = next((a for a in config.get('problem_areas', [])
-                     if a['id'] == data.get('problem_area')), {})
-        args = {'entry': entry, 'issue': issue, 'data': data, 'resource_name': name,
-                'area': area, 'reporter': entry.creation_user,
-                'staff_url': flask.url_for('main', content_id='logbook_content',
-                                           logbook=entry.project_id, _external=True),
-                'report_url': flask.url_for('main', content_id='issue_report',
-                                            _external=True)}
-
         if old_data is None:
-            to = list(notify.get('email') or []) + list(
-                (notify.get('resources') or {}).get(name, []))
-            if to:
-                subject = f"[{issue['severity'].get('label', 'Issue')}] {name}: {entry.title}"
-                body = flask.render_template('email/issue_report_created.txt', **args)
-                app.mm.send_mail(sorted(set(to)), subject, body)
+            app.notify('issue.created', entry=entry, user=entry.creation_user)
             return
 
         new_rows = (data.get('actions') or [])[len(old_data.get('actions') or []):]
-        reporter = entry.creation_user
-        if (new_rows and notify.get('reporter_updates', True) and reporter
-                and reporter.email and reporter.id != app.user.id):
+        if new_rows:
             users = {u.id: u.name for u in _dm().get_users()}
             rows = [dict(r, user_name=users.get(int(r.get('user') or 0), ''))
                     for r in new_rows]
-            subject = f"Update on your report #{entry.id} ({name}): {entry.title}"
-            body = flask.render_template('email/issue_report_updated.txt',
-                                         rows=rows, **args)
-            app.mm.send_mail([reporter.email], subject, body)
+            app.notify('issue.updated', entry=entry, user=entry.creation_user,
+                       rows=rows, old_data=old_data)

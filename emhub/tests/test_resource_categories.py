@@ -24,7 +24,7 @@ from emhub.data.imports.test import TestData
 from emhub.data.resource_categories import (clean_categories, group_by_category,
                                             legacy_categories, OTHER)
 
-from emhub.tests.test_issue_report import TEST_JSON, as_json, load_script, FakeMail
+from emhub.tests.test_issue_report import TEST_JSON, as_json, load_script
 
 
 class TestCategoryFunctions(unittest.TestCase):
@@ -81,7 +81,6 @@ class TestResourceCategories(unittest.TestCase):
 
         from emhub import create_app
         cls.app = create_app({'TESTING': True, 'SECRET_KEY': 'test'})
-        cls.app.mm = FakeMail()
         dm = cls.app.dm
         users = dm.get_users()
         cls.user = SimpleNamespace(id=next(u.id for u in users if u.roles == ['user'] and u.is_active))

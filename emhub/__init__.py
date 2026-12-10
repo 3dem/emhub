@@ -44,7 +44,8 @@ def create_app(test_config=None):
     from .utils import (datetime_to_isoformat,
                         pretty_date, pretty_datetime, pretty_quarter,
                         send_json_data, send_error, shortname, pairname)
-    from .utils.mail import MailManager
+    from .notifications import NotificationManager
+    from .notification_events import register_core_events
 
     from emtools.utils import Pretty, Path
 
@@ -316,25 +317,18 @@ def create_app(test_config=None):
             msg = "ERROR: email can not be empty."
         elif user is None:
             msg = "ERROR: this email does not seen registered with any user."
-        elif app.mm is None:
-            msg = ("ERROR: You need to configure a Mail server within EMhub"
-                   "to send reset password instructions. Please contact an "
-                   "admin to do it or set you a temporary password.")
         else:
-            msg = ("Instructions about how to reset your password has been "
-                   "sent to your email.")
-
             token = user.get_reset_password_token()
             app.dm.commit()  # store the user token
-
-            def _render(fn):
-                return flask.render_template(fn, user=user, token=token)
-
-            app.mm.send_mail(
-                [email],
-                "emhub: CryoEM Reset your Password",
-                _render('email/reset_password.txt'),
-                html_body=_render('email/reset_password.html'))
+            records = app.notify('account.password_reset', user=user,
+                                 token=token, actor=user)
+            if records and all(r.get('status') in ('sending', 'sent', 'captured')
+                               for r in records):
+                msg = ("Instructions about how to reset your password has been "
+                       "sent to your email.")
+            else:
+                msg = ("ERROR: The reset password instructions could not be "
+                       "sent. Please contact the facility staff.")
 
         flask.flash(msg)
         return _redirect('reset_password')
@@ -528,15 +522,11 @@ def create_app(test_config=None):
     login_manager = flask_login.LoginManager()
     login_manager.init_app(app)
 
-    app.mm = None
     app.r = None
 
     if app.use_ldap:
         import flask_ldap3_login
         app.ldap_manager = flask_ldap3_login.LDAP3LoginManager(app)
-
-    if app.config.get('MAIL_SERVER', None):
-        app.mm = MailManager(app)
 
     redis_config = os.path.join(emhub_instance_path, 'redis.conf')
     if os.path.exists(redis_config):
@@ -583,6 +573,12 @@ def create_app(test_config=None):
             extension_configs={'toc': {'toc_depth': '2-3'}}))
 
     app.jinja_env.filters['pretty_datetime'] = app.dm.local_datetime
+
+    # Email notifications (see notifications.py), before the extensions
+    # setup so they can register or change events
+    app.nm = NotificationManager(app)
+    register_core_events(app.nm)
+    app.notify = app.nm.notify
 
     app.booking_cost = booking_cost
     app.get_ldap_username = get_ldap_username

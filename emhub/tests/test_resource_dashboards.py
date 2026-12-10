@@ -28,7 +28,7 @@ from emhub.data.resource_dashboards import (clean_dashboards, resource_ids, visi
                                             dashboard_resources, dashboard_tabs, week_info,
                                             day_status)
 
-from emhub.tests.test_issue_report import TEST_JSON, as_json, FakeMail
+from emhub.tests.test_issue_report import TEST_JSON, as_json
 
 
 class TestDashboardFunctions(unittest.TestCase):
@@ -110,7 +110,6 @@ class TestResourceDashboards(unittest.TestCase):
 
         from emhub import create_app
         cls.app = create_app({'TESTING': True, 'SECRET_KEY': 'test'})
-        cls.app.mm = FakeMail()
         users = cls.app.dm.get_users()
         cls.user = SimpleNamespace(id=next(u.id for u in users if u.roles == ['user'] and u.is_active))
         cls.manager = SimpleNamespace(id=next(u.id for u in users if u.is_manager and not u.is_admin))
