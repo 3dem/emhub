@@ -233,3 +233,22 @@ a:active {
 .page-breadcrumb .breadcrumb { padding-top: var(--emh-crumb-pt); line-height: 16px; }
 /* Without a breadcrumb, keep its rule as a line under the title */
 .page-header.no-crumbs { border-bottom: 1px solid #e0e4ef; }
+
+/* ---------- Page height: scroll only when the content does not fit ----------
+   The theme gives .dashboard-wrapper a fixed min-height of 870px (plus the 60px
+   top bar and the footer) and the content 60px of bottom padding, so every page
+   scrolled at a 900px window. The wrapper now fills the window below the top
+   bar, with the footer kept at the bottom. */
+.dashboard-wrapper {
+    min-height: calc(100vh - 60px) !important;
+    display: flex;
+    flex-direction: column;
+}
+.dashboard-wrapper > #main-content { flex: 1 0 auto; }
+.dashboard-content { padding-bottom: 16px; }
+.footer { padding: 6px 30px; font-size: 12px; }
+/* Small screens: the sidebar stacks above the content, so no window-height minimum */
+@media only screen and (max-width: 768px) {
+    .dashboard-wrapper { min-height: 0 !important; }
+    .dashboard-content { padding-bottom: 16px; }
+}
