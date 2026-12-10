@@ -1,54 +1,108 @@
+{# Booking Calendar: a month view that fills the window, instrument filters
+   (instrument select in the header card, empty for all, remembered per browser) and an optional
+   Day details panel. Click a day to select it, then '+' (on the day or in
+   the panel) books it; dragging across days books those days. Clicking a
+   booking opens it, dragging a booking moves it. #}
+{% import "logbooks_macros.html" as lbm %}
 
+<div class="container-fluid dashboard-content lb-page" id="bc-page">
 
-<div class="container-fluid  dashboard-content">
-    <!-- Header -->
-{#    {% set title = "Booking Calendar" %}#}
-{#    {% include 'include_header.html' %}#}
+    {{ lbm.style() }}
 
-    <!-- ============================================================== -->
-    <!-- events calendar -->
-    <!-- ============================================================== -->
+<style>
+#bc-page .bootstrap-select > .dropdown-toggle { border: 1px solid #d5d8e3; border-radius: 8px; background: #fff;
+    font-size: 13px; padding: 5px 11px; color: #3d405c; }
+.bc-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+.bc-step { display: inline-flex; align-items: center; border: 1px solid #d5d8e3; border-radius: 8px; background: #fff;
+    overflow: hidden; font-size: 13px; }
+.bc-step button { border: 0; background: none; color: #71748d; padding: 5px 11px; }
+.bc-step button:hover { background: #f5f6fa; color: #3d405c; }
+.bc-step span { padding: 5px 12px; border-left: 1px solid #d5d8e3; border-right: 1px solid #d5d8e3; font-weight: 600;
+    min-width: 150px; text-align: center; }
+.bc-btn { border: 1px solid #d5d8e3; background: #fff; color: #3d405c; border-radius: 8px; padding: 5px 11px; font-size: 13px; }
+.bc-btn:hover { background: #f5f6fa; }
+.bc-btn.on { background: #eef0ff; border-color: #c9cdfb; color: #3f4fe0; }
+.bc-body { display: flex; gap: 12px; min-height: 420px; }
+.bc-cal { position: relative; flex: 1 1 auto; min-width: 0; padding: 0; overflow: hidden; }
+/* FullCalendar month view in the compact style */
+#booking_calendar .fc-head th { border: 0; font-size: 11px; font-weight: 600; color: #71748d; text-transform: uppercase;
+    letter-spacing: .05em; padding: 5px 0; }
+#booking_calendar .fc-unthemed td, #booking_calendar .fc-unthemed th, #booking_calendar .fc-unthemed .fc-row,
+#booking_calendar .fc-unthemed thead { border-color: #e4e6ef; }
+#booking_calendar .fc-day.fc-sat, #booking_calendar .fc-day.fc-sun { background: #fafbfd; }
+#booking_calendar .fc-unthemed td.fc-today { background: #f4f5ff; }
+#booking_calendar td.fc-day.bc-selected { box-shadow: inset 0 0 0 2px #5969ff; }
+#booking_calendar .fc-day-number { font-size: 12px; font-weight: 600; color: #3d405c; padding: 3px 6px 0 0 !important; }
+#booking_calendar .fc-other-month .fc-day-number { color: #b0b3c5; }
+#booking_calendar td.fc-today .fc-day-number { background: #5969ff; color: #fff; border-radius: 999px; padding: 0 7px !important;
+    margin: 3px 4px 0 0; }
+#booking_calendar .fc-other-month { opacity: 1; }
+#booking_calendar .fc-event { font-size: 11px; line-height: 15px; border-radius: 4px; border-width: 1px; padding: 0 4px;
+    margin: 1px 3px 0; }
+#booking_calendar .fc-event .fc-time { font-weight: 400; opacity: .85; }
+#booking_calendar .fc-event .fc-title b { font-weight: 600; }
+#booking_calendar .fc-event.bc-slot { border: 1.5px dashed; background: #fff !important; color: #3d405c !important; }
+#booking_calendar .fc-event.bc-down { background: repeating-linear-gradient(135deg, #fde4e4 0 6px, #f8c9c9 6px 12px) !important;
+    border-color: #f2b6b6 !important; color: #8a1c1c !important; }
+#booking_calendar .fc-event.bc-cryo { background: repeating-linear-gradient(135deg, #fff3d6 0 6px, #ffe6a8 6px 12px) !important;
+    border-color: #f5d68a !important; color: #6b4a00 !important; }
+#booking_calendar .fc-event.bc-special { background: #e9e3f5 !important; border-color: #d6cbeb !important; color: #4b2a7a !important; }
+#booking_calendar .fc-more { font-size: 11px; font-weight: 600; color: #5969ff; margin-left: 5px; }
+#booking_calendar .fc-popover { border-radius: 8px; box-shadow: 0 6px 24px rgba(29, 31, 51, .15); }
+#bc-plus { position: absolute; z-index: 10; width: 22px; height: 22px; border-radius: 6px; border: 0; background: #5969ff;
+    color: #fff; display: none; align-items: center; justify-content: center; padding: 0; font-size: 12px;
+    box-shadow: 0 1px 3px rgba(29, 31, 51, .25); }
+#bc-plus:hover { background: #3f4fe0; }
+.bc-panel { width: 330px; flex: none; padding: 12px 14px; overflow-y: auto; font-size: 12.5px; }
+.bc-panel-sec { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    margin: 12px 0 2px; }
+.bc-inst { padding: 6px 0; border-top: 1px solid #e4e6ef; }
+.bc-inst-name { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+.bc-line { display: flex; gap: 6px; align-items: baseline; line-height: 1.4; padding: 1px 2px; border-radius: 4px; cursor: pointer; }
+.bc-line:hover { background: #f5f6fa; }
+.bc-when { color: #71748d; width: 92px; flex: none; font-size: 11.5px; }
+.bc-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bc-now { margin-left: auto; font-size: 10px; font-weight: 700; color: #3f4fe0; background: #eef0ff; border-radius: 999px;
+    padding: 0 6px; flex: none; }
+.bc-free { margin-left: auto; font-weight: 600; font-size: 12px; color: #2e7d32; }
+.bc-badge { font-size: 11px; font-weight: 700; color: #3f4fe0; background: #eef0ff; border-radius: 999px; padding: 1px 8px; }
+</style>
 
-    <div class="row">
-        <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-            <div class="card">
-                <div class="card-body">
-
-                    <!-- Calendar selection header row -->
-                    <div class="row" style="margin-bottom: 20px;">
-                        <div class="col col-auto" style="margin-top: 7px;">
-                            <h3> Booking Calendar </h3>
-                        </div>
-                        <div class="col nopadding">
-
-                        </div>
-                        <div class="col text-right" style="margin-top: 7px;">
-                            <h5> Display </h5>
-                        </div>
-                        <div class="col col-auto nopadding">
-                            <select id="selectpicker-resource-display" class="selectpicker show-tick" multiple data-width="auto" data-selected-text-format="count > 2" title="Select Resource to display..."  data-actions-box="true"  onchange="filterBookingsByResources()">
-                            {% for r in resources %}
-                                {% set selected = 'selected' if r['id'] in selected_resources else '' %}
-                                <option {{ selected }} value="{{r['id']}}" class="badge" style="background: {{ r['color'] }}; color: #fff;">{{r['name']}}</option>
-                            {% endfor %}
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class='row'>
-                        <div class="col-12">
-                            <div id='booking_calendar'></div>
-                        </div>
-                        <div style='clear:both'></div>
-                    </div>
-                </div>
-            </div>
+    <div class="lb-panel d-flex flex-wrap align-items-center mb-2" style="gap: 14px; padding: 10px 16px">
+        <span class="lb-icon"><i class="fas fa-calendar-alt"></i></span>
+        <div style="flex: 1 1 260px; min-width: 0">
+            <div style="font-size: 17px; font-weight: 700">Booking Calendar</div>
+            <div class="lb-sub" id="bc-sub" style="font-size: 12.5px"></div>
         </div>
+        <select id="bc-resources" class="selectpicker show-tick" multiple data-width="230px" data-size="14"
+                data-actions-box="true" data-live-search="true" data-selected-text-format="count > 2"
+                data-count-selected-text="{0} instruments" title="All instruments" aria-label="Instruments">
+            {% for g in ['TEM', 'FIB-SEM', 'Prep'] %}
+                <optgroup label="{{ g }}">
+                {% for r in resources if r['group'] == g %}
+                    <option value="{{ r['id'] }}" data-content="<span class='bc-dot mr-1' style='background: {{ r['color'] }}'></span>{{ r['name'] }}">{{ r['name'] }}</option>
+                {% endfor %}
+                </optgroup>
+            {% endfor %}
+        </select>
+        <button type="button" class="bc-btn" id="bc-today">Today</button>
+        <div class="bc-step" role="group" aria-label="Month">
+            <button type="button" id="bc-prev" aria-label="Previous month"><i class="fas fa-chevron-left"></i></button>
+            <span id="bc-title"></span>
+            <button type="button" id="bc-next" aria-label="Next month"><i class="fas fa-chevron-right"></i></button>
+        </div>
+        <button type="button" class="bc-btn" id="bc-panel-toggle" aria-pressed="true">
+            <i class="far fa-window-maximize fa-rotate-90 mr-1"></i>Day details</button>
     </div>
-    <!-- ============================================================== -->
-    <!-- end events calendar -->
-    <!-- ============================================================== -->
+
+    <div class="bc-body" id="bc-body">
+        <div class="lb-panel bc-cal" id="bc-cal-wrap">
+            <div id="booking_calendar"></div>
+            <button type="button" id="bc-plus"><i class="fas fa-plus"></i></button>
+        </div>
+        <div class="lb-panel bc-panel" id="bc-panel"></div>
     </div>
+</div>
 
 <!-- Modal Message -->
 <div class="modal" id="message-modal" tabindex="-1" role="dialog" aria-labelledby="messageModal" aria-hidden="true">
@@ -68,44 +122,351 @@
   </div>
 </div>
 
-<!-- javascript  -->
 <script>
-
     var modify_all = false;
-    var original_range = null;
-    var hidden_events = [];
     var hide_slots = {{ slots|tojson }} == false;
 
-(function(window, document, $, undefined) {
+(function (window, document, $) {
     "use strict";
 
-    $('select').selectpicker();
+    var resources = {{ resources|tojson }};
+    var preselect = {{ selected_resources|tojson }};
+    var STORE = 'emhub.bookingCalendar';
+    var DAY = 86400000;
 
-   /* Create Calendar */
-    calendar = createCalendar();
+    var resById = {};
+    resources.forEach(function (r) { resById[r.id] = r; });
+
+    // ---------------------------------------------------------- state
+    // selected: instrument ids of the filter, empty for all
+    var state = {selected: [], panel: true};
+    try {
+        var saved = JSON.parse(window.localStorage.getItem(STORE) || 'null');
+        if (saved) {
+            if ($.isArray(saved.selected)) state.selected = saved.selected;
+            if (typeof saved.panel === 'boolean') state.panel = saved.panel;
+        }
+    } catch (e) { /* no storage: defaults */ }
+    if (preselect.length) state.selected = preselect.slice();  // ?r=1,3 (Resources page, dashboard) wins
+    state.selected = state.selected.filter(function (rid) { return resById[rid]; });
+    var loaded = [];      // events of the current range (raw JSON)
+    var selDay = startOfDay(new Date());
+
+    function save() {
+        try {
+            window.localStorage.setItem(STORE, JSON.stringify(state));
+        } catch (e) { /* ignore */ }
+    }
+
+    // ---------------------------------------------------------- helpers
+    function esc(v) {
+        return String(v === null || v === undefined ? '' : v)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&#34;');
+    }
+    function startOfDay(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+    function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+    function isoDay(d) {
+        return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    }
+    function hm(d) { return d.getHours() + ':' + ('0' + d.getMinutes()).slice(-2); }
+    function dayName(d, long) {  // 'Thu 3' or 'Thu, Dec 3'
+        if (long) return d.toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'});
+        return d.toLocaleDateString('en-US', {weekday: 'short'}) + ' ' + d.getDate();
+    }
+    // Resource colors come as rgb()/rgba()/hex: solid rgb + readable text color
+    function rgbOf(color) {
+        if (!color) return [130, 130, 130];
+        if (color[0] === '#') {
+            var h = color.length === 4 ? color.replace(/#(.)(.)(.)/, '#$1$1$2$2$3$3') : color;
+            return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16); });
+        }
+        var n = color.match(/[\d.]+/g) || [130, 130, 130];
+        return [+n[0], +n[1], +n[2]];
+    }
+    function solid(color) { return 'rgb(' + rgbOf(color).join(',') + ')'; }
+    function textOn(color) {
+        var l = rgbOf(color).map(function (c) {
+            c /= 255;
+            return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        });
+        return (0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]) > 0.28 ? '#1d1f33' : '#ffffff';
+    }
+    function kind(type) {
+        if (type === 'booking' || type === 'slot') return type;
+        if (type === 'cryo-cycle') return 'cryo';
+        if (type === 'training' || type === 'special') return 'special';
+        return 'down';  // downtime, maintenance, repair
+    }
+
+    function resourceVisible(rid) {
+        return !state.selected.length || state.selected.indexOf(rid) >= 0;
+    }
+    // p: event JSON or FullCalendar extendedProps
+    function eventVisible(p) {
+        if (!resourceVisible(p.resource.id)) return false;
+        return !(p.type === 'slot' && (hide_slots || p.booked));
+    }
+    // New bookings: only the filtered instruments, the first one selected
+    function bookingParams(params) {
+        var ids = resources.filter(function (r) { return state.selected.indexOf(r.id) >= 0; })
+                           .map(function (r) { return r.id; });
+        if (ids.length) {
+            params.resource_ids = ids.join(',');
+            params.resource_id = ids[0];
+        }
+        return params;
+    }
+    function eventText(p) {
+        if (p.type === 'booking') return p.label || '';
+        if (p.type === 'slot') return 'open slot';
+        return p.type + (p.label ? ' · ' + p.label : '');
+    }
+
+    // ---------------------------------------------------------- filter
+    function renderFilters() {
+        var n = state.selected.length;
+        $('#bc-sub').text((n ? n + ' of ' + resources.length + ' instruments' : 'All instruments') +
+                          ' · click a day, then + to book');
+    }
+
+    var $sel = $('#bc-resources');
+    $sel.selectpicker();
+    $sel.selectpicker('val', state.selected.map(String));
+    $sel.on('changed.bs.select', function () {
+        state.selected = ($sel.val() || []).map(Number);
+        applyFilters();
+    });
+
+    function applyFilters() {
+        save();
+        renderFilters();
+        calendar.rerenderEvents();
+        renderPanel();
+    }
+
+    // ---------------------------------------------------------- layout
+    // The calendar takes the window height left below the filters
+    // (down to the footer: the page then ends exactly at the window bottom)
+    function fitHeight() {
+        var body = document.getElementById('bc-body');
+        var top = body.getBoundingClientRect().top + window.scrollY;
+        var footer = document.querySelector('.footer');
+        var pad = parseFloat(getComputedStyle(document.getElementById('bc-page')).paddingBottom) || 0;
+        var h = Math.max(420, Math.floor(window.innerHeight - top - pad - (footer ? footer.offsetHeight : 0)));
+        function apply() {
+            body.style.height = h + 'px';
+            calendar.setOption('height', h - 2);
+        }
+        apply();
+        var over = document.documentElement.scrollHeight - window.innerHeight;
+        if (over > 0 && h - over >= 420) { h -= over; apply(); }
+        placePlus();
+    }
+
+    function setPanel(show) {
+        state.panel = show;
+        $('#bc-panel').toggle(show);
+        $('#bc-panel-toggle').toggleClass('on', show).attr('aria-pressed', show);
+        calendar.updateSize();
+        placePlus();
+        renderPanel();
+    }
+    $('#bc-panel-toggle').on('click', function () { setPanel(!state.panel); save(); });
+
+    // ---------------------------------------------------------- day selection
+    function bookDay(day) {
+        showBookingForm(bookingParams(paramsFromSelection({allDay: true, start: new Date(day), end: addDays(day, 1)})));
+    }
+
+    function selectDay(day) {
+        selDay = startOfDay(day);
+        placePlus();
+        renderPanel();
+    }
+
+    // Outline the selected day and put the '+' on its top-left corner
+    function placePlus() {
+        var calEl = document.getElementById('booking_calendar');
+        $(calEl).find('td.fc-day.bc-selected').removeClass('bc-selected');
+        var cell = calEl.querySelector('td.fc-day[data-date="' + isoDay(selDay) + '"]');
+        var plus = document.getElementById('bc-plus');
+        if (!cell) { plus.style.display = 'none'; return; }
+        cell.classList.add('bc-selected');
+        var wrap = document.getElementById('bc-cal-wrap').getBoundingClientRect();
+        var r = cell.getBoundingClientRect();
+        plus.style.left = (r.left - wrap.left + 4) + 'px';
+        plus.style.top = (r.top - wrap.top + 4) + 'px';
+        plus.style.display = 'flex';
+        var label = 'Book ' + dayName(selDay, true);
+        plus.title = label;
+        plus.setAttribute('aria-label', label);
+    }
+    $('#bc-plus').on('click', function () { bookDay(selDay); });
+
+    // ---------------------------------------------------------- day panel
+    function renderPanel() {
+        if (!state.panel) return;
+        var d0 = selDay, d1 = addDays(selDay, 1), now = new Date();
+        var isToday = isoDay(d0) === isoDay(now);
+        var html = '<div class="d-flex align-items-center" style="gap: 8px">' +
+            '<span style="font-size: 15px; font-weight: 700">' + esc(dayName(d0, true)) + '</span>' +
+            (isToday ? '<span class="bc-badge">TODAY</span>' : '') +
+            '<span class="ml-auto d-inline-flex" style="gap: 6px">' +
+            '<button type="button" class="bc-btn" id="bc-book-day" style="padding: 2px 9px; font-size: 12px">' +
+            '<i class="fas fa-plus mr-1"></i>Book this day</button>' +
+            '<button type="button" class="bc-btn" id="bc-panel-close" aria-label="Hide day details" ' +
+            'style="padding: 2px 8px; font-size: 12px"><i class="fas fa-times"></i></button></span></div>';
+
+        var byRes = {};
+        loaded.forEach(function (e) {
+            var s = new Date(e.start), t = new Date(e.end);
+            if (s < d1 && t > d0 && eventVisible(e)) (byRes[e.resource.id] = byRes[e.resource.id] || []).push(e);
+        });
+
+        function line(e) {
+            var s = new Date(e.start), t = new Date(e.end), when;
+            if (s < d0 && t > d1) when = 'until ' + dayName(t);
+            else if (s < d0) when = 'until ' + hm(t);
+            else if (t > d1) when = hm(s) + ' → ' + dayName(t);
+            else when = hm(s) + '–' + hm(t);
+            return '<div class="bc-line" data-bid="' + e.id + '"><span class="bc-when">' + esc(when) + '</span>' +
+                   '<span class="bc-what">' + esc(eventText(e)) + '</span>' +
+                   (s <= now && now < t ? '<span class="bc-now">NOW</span>' : '') + '</div>';
+        }
+        function block(r, list) {
+            list.sort(function (a, b) { return new Date(a.start) - new Date(b.start); });
+            return '<div class="bc-inst"><div class="bc-inst-name"><span class="bc-dot" style="background:' +
+                   solid(r.color) + '"></span>' + esc(r.name) + (list.length ? '' : '<span class="bc-free">Free</span>') +
+                   '</div>' + list.map(line).join('') + '</div>';
+        }
+
+        // Microscopes and FIB-SEMs always (Free when idle), other instruments when used that day
+        var main = '', prep = '';
+        resources.forEach(function (r) {
+            if (!resourceVisible(r.id)) return;
+            var list = byRes[r.id] || [];
+            if (r.group !== 'Prep') main += block(r, list);
+            else if (list.length) prep += block(r, list);
+        });
+        if (main) html += '<div class="bc-panel-sec">Microscopes &amp; FIB-SEMs</div>' + main;
+        if (prep) html += '<div class="bc-panel-sec">Other instruments</div>' + prep;
+        if (!main && !prep) html += '<div class="lb-muted" style="padding: 14px 0">Nothing booked on the shown instruments.</div>';
+
+        // Next bookings after this day
+        var next = loaded.filter(function (e) {
+            return e.type === 'booking' && new Date(e.start) >= d1 && eventVisible(e);
+        }).sort(function (a, b) { return new Date(a.start) - new Date(b.start); }).slice(0, 5);
+        if (next.length) {
+            html += '<div class="bc-panel-sec" style="border-top: 1px solid #e4e6ef; padding-top: 8px">Next</div>';
+            next.forEach(function (e) {
+                var r = resById[e.resource.id] || {name: '?', color: ''};
+                html += '<div class="bc-line" data-bid="' + e.id + '"><span class="bc-when" style="width: 70px">' +
+                        esc(dayName(new Date(e.start))) + '</span><span class="bc-dot" style="margin-top: 4px; background:' +
+                        solid(r.color) + '"></span><span class="bc-what">' + esc(r.name + ' · ' + eventText(e)) + '</span></div>';
+            });
+        }
+        $('#bc-panel').html(html);
+    }
+    $('#bc-panel').on('click', '#bc-book-day', function () { bookDay(selDay); });
+    $('#bc-panel').on('click', '#bc-panel-close', function () { setPanel(false); save(); });
+    $('#bc-panel').on('click', '[data-bid]', function () { showBookingForm({booking_id: $(this).data('bid')}); });
+
+    // ---------------------------------------------------------- calendar
+    calendar = new FullCalendar.Calendar(document.getElementById('booking_calendar'), {
+        plugins: ['interaction', 'dayGrid'],
+        defaultView: 'dayGridMonth',
+        header: false,
+        editable: true,
+        selectable: true,
+        eventLimit: true,
+        fixedWeekCount: false,
+        eventTimeFormat: {hour: 'numeric', minute: '2-digit', hour12: false},
+        eventSources: [{url: Api.urls.booking.range, method: 'POST', format: 'json'}],
+        eventSourceSuccess: function (events) {
+            var seen = {}, unique = [];
+            events.forEach(function (e) {
+                if (!seen[e.id]) { seen[e.id] = true; unique.push(e); }
+            });
+            // A slot with a booking of its instrument inside is drawn as the booking
+            unique.forEach(function (e) {
+                if (e.type !== 'slot') return;
+                var s = new Date(e.start), t = new Date(e.end);
+                e.booked = unique.some(function (o) {
+                    return o.type === 'booking' && o.resource.id === e.resource.id &&
+                           new Date(o.start) < t && new Date(o.end) > s;
+                });
+            });
+            loaded = unique;
+            setTimeout(renderPanel, 0);
+            return unique;
+        },
+        eventRender: function (info) {
+            var p = info.event.extendedProps;
+            if (!eventVisible(p)) return false;
+            var r = resById[p.resource.id] || {name: '?', color: '#828282'};
+            var el = info.el, k = kind(p.type);
+            if (k === 'booking') {
+                var c = solid(r.color);
+                el.style.backgroundColor = c;
+                el.style.borderColor = c;
+                el.style.color = textOn(r.color);
+            } else {
+                el.classList.add('bc-' + k);
+                if (k === 'slot') el.style.borderColor = solid(r.color);
+            }
+            var title = el.querySelector('.fc-title');
+            if (title) title.innerHTML = '<b>' + esc(r.name) + '</b> ' + esc(eventText(p));
+            el.title = r.name + ' · ' + eventText(p);
+        },
+        // Cells are rebuilt when the size changes: keep the selected day outlined
+        dayRender: function (info) {
+            if (isoDay(info.date) === isoDay(selDay)) info.el.classList.add('bc-selected');
+        },
+        dateClick: function (info) { selectDay(info.date); },
+        select: function (info) {
+            calendar.unselect();
+            if (info.end - info.start > DAY) showBookingForm(bookingParams(paramsFromSelection(info)));
+            else selectDay(info.start);
+        },
+        eventClick: function (info) { showBookingForm({booking_id: info.event.id}); },
+        eventAllow: function (info, draggedEvent) {
+            last_event = {id: draggedEvent.id, start: new Date(draggedEvent.start), end: new Date(draggedEvent.end)};
+            return true;
+        },
+        eventDrop: function (info) {
+            var e = info.event;
+            showBookingForm({booking_id: e.id, start: e.start.toISOString(), end: e.end.toISOString()});
+        },
+        datesRender: function (info) {
+            $('#bc-title').text(info.view.title);
+            var v = info.view;
+            if (selDay < v.activeStart || selDay >= v.activeEnd) {  // keep today, else the 1st of the month
+                var today = startOfDay(new Date());
+                selDay = (today >= v.currentStart && today < v.currentEnd) ? today : startOfDay(v.currentStart);
+            }
+            setTimeout(placePlus, 0);
+        },
+        windowResize: function () { fitHeight(); }
+    });
+
+    // After the Booking dialog: reload the range, so booked slots and the panel are up to date
+    on_bookings_created = on_bookings_updated = on_bookings_deleted = function () { calendar.refetchEvents(); };
+
+    $('#bc-prev').on('click', function () { calendar.prev(); });
+    $('#bc-next').on('click', function () { calendar.next(); });
+    $('#bc-today').on('click', function () { calendar.today(); selectDay(new Date()); });
+
+    renderFilters();
+    $('#bc-panel').toggle(state.panel);
+    $('#bc-panel-toggle').toggleClass('on', state.panel).attr('aria-pressed', state.panel);
     calendar.render();
-
-    on_bookings_created = function (jsonResponse){
-        add_bookings(jsonResponse.bookings_created);
-    };
-    on_bookings_updated = function (jsonResponse){
-        remove_bookings(jsonResponse.bookings_updated);
-        add_bookings(jsonResponse.bookings_updated);
-    };
-    on_bookings_deleted = function (jsonResponse){
-       remove_bookings(jsonResponse.bookings_deleted);
-    };
+    fitHeight();
 
     // Hack to enable multiple modals by making sure the .modal-open class
     // is set to the <body> when there is at least one modal open left
     $('body').on('hidden.bs.modal', function () {
-
-        if ($('.modal.show').length > 0)
-        {
-            $('body').addClass('modal-open');
-        }
+        if ($('.modal.show').length > 0) $('body').addClass('modal-open');
     });
 
 })(window, document, window.jQuery);
-
 </script>

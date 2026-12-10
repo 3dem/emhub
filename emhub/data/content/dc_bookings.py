@@ -152,10 +152,22 @@ def register_content(dc):
         dm = dc.app.dm  # shortcut
         data = dc.get_resources()
         selected = [int(v) for v in kwargs['r'].split(',')] if 'r' in kwargs else []
+        if not selected and kwargs.get('resource_id'):  # e.g. from the dashboard
+            selected = [int(kwargs['resource_id'])]
         data['selected_resources'] = selected
         data['applications'] = [{'id': a.id, 'code': a.code, 'alias': a.alias}
                                 for a in dm.get_applications() if a.is_active]
         data['slots'] = bool(int(kwargs.get('slots', 1)))  # 0 to disable
+
+        # Instrument groups of the filter select, from the resource tags
+        def _group(r):
+            tags = (r['tags'] or '').split()
+            if 'microscope' in tags:
+                return 'TEM'
+            return 'FIB-SEM' if 'fibsem' in tags else 'Prep'
+
+        for r in data['resources']:
+            r['group'] = _group(r)
         return data
 
     @dc.content
@@ -165,6 +177,10 @@ def register_content(dc):
         select_resource = int(kwargs.pop('select_resource', 1))
         read_only = bool(int(kwargs.pop('read_only', 0)))
         entry_resources = []
+        # New booking from the calendar filtered by instruments: only those
+        # instruments are offered (the first one is selected via resource_id)
+        resource_ids = [int(v) for v in str(kwargs.pop('resource_ids', '') or '').split(',')
+                        if v.strip()]
 
         if 'start' in kwargs and 'end' in kwargs:
             dates = {
@@ -223,6 +239,9 @@ def register_content(dc):
                 'read_only': read_only,
                 'select_resource': select_resource
                 }
+        if resource_ids and 'booking_id' not in kwargs and 'entry_id' not in kwargs:
+            data['resources'] = [r for r in dc.get_resources(image=True)['resources']
+                                 if r['id'] in resource_ids]
 
         data.update(dc.get_user_projects(user, status='active'))
         return data

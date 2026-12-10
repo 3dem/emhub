@@ -257,11 +257,14 @@ class DataContent:
         application_label = 'None'
 
         types_colors = BOOKING_TYPES_COLORS
+        # Short text for the calendar, shown after the resource name
+        label = b_title or ''
 
         if booking.type in types_colors:
             color = types_colors[booking.type]
             title = f"{resource.name} ({booking.type.upper()}): {b_title}"
         elif booking.type == 'slot':
+            label = ''
             color = color.replace('1.0', '0.5')  # transparency for slots
             title = "%s (SLOT): %s" % (resource.name,
                                        booking.slot_auth.get('applications', ''))
@@ -278,8 +281,14 @@ class DataContent:
             opStr = '' if emptyOp else ' -> ' + shortname(operator)
 
             extra = "%s%s%s%s" % (piStr, shortname(owner), appStr, opStr)
+            # Label: the operator only when it is not the owner
+            sameOp = emptyOp or (owner is not None and operator.id == owner.id)
+            label = "%s%s%s%s" % (piStr, shortname(owner), appStr,
+                                  '' if sameOp else ' → ' + shortname(operator))
             if user_can_view:
                 title = "%s (%s) %s" % (resource.name, extra, b_title)
+                if b_title:
+                    label += ' · ' + b_title
                 if a:
                     application_label = a.code
                     if a.alias:
@@ -298,7 +307,8 @@ class DataContent:
             'color': color,
             'textColor': 'white',
             'booking_title': b_title,
-            'type': booking.type
+            'type': booking.type,
+            'label': label
         }
 
         if kwargs.get('prettyDate', False):
