@@ -310,6 +310,8 @@ class DataContent:
             'type': booking.type,
             'label': label
         }
+        if booking.type == 'slot':  # slot -> booking keeps the slot's operator
+            bd['operator_id'] = operator.id if operator else None
 
         if kwargs.get('prettyDate', False):
             bd['pretty_start'] = pretty_datetime(booking.start)
