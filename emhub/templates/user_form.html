@@ -348,6 +348,13 @@ function handleUserAjaxDone(jsonResponse) {
         showMessage('ERROR', error);
     else {
         showMessage('SUCCESS', 'User updated successfully.');
+        // Own account: update the name and picture in the top bar
+        if (String(jsonResponse.user.id) === '{{ current_user.id }}') {
+            $('#topbar-user-name').text($('#user-name').val());
+            var upload = $('#imageUpload')[0];
+            if (upload && upload.files && upload.files[0])
+                $('#topbar-user-image').attr('src', $('#user-profile-image').attr('src'));
+        }
         $('#user-modal').modal('hide');
         // Let the current page (e.g. users tables) refresh the updated user
         $(document).trigger('emhub:user-updated', [jsonResponse.user.id]);

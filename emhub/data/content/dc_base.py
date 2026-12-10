@@ -401,8 +401,15 @@ class DataContent:
         return started and (now <= _local(b.end) or dm.now() - dm.dt_as_local(b.end) < grace)
 
     def user_profile_image(self, user):
-        if getattr(user, 'profile_image', None):
-            return flask.url_for('images.user_profile', user_id=user.id)
+        if image := getattr(user, 'profile_image', None):
+            # The file name is the same after a new upload: add its
+            # modification time so browsers do not show a cached one
+            try:
+                path = os.path.join(self.app.config['USER_IMAGES'], image)
+                version = int(os.path.getmtime(path))
+            except (KeyError, OSError):
+                version = 0
+            return flask.url_for('images.user_profile', user_id=user.id, v=version)
         else:
             return flask.url_for('images.static', filename='user-icon.png')
 

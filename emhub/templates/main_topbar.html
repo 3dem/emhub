@@ -17,7 +17,7 @@
                                 {% if current_user.is_authenticated %}
                                     <div class="d-flex align-items-center">
                                         <a class="nav-link nav-user-img pr-2" href="javascript:showUser({{ current_user.id }})" title="My account">
-                                            {{ current_user.name }} <img src="{{ current_user.image }}" alt="" class="user-avatar-md rounded-circle">
+                                            <span id="topbar-user-name">{{ current_user.name }}</span> <img id="topbar-user-image" src="{{ current_user.image }}" alt="" class="user-avatar-md rounded-circle">
                                         </a>
                                         <a class="nav-link px-2 mr-2" href="{{ url_for('do_logout') }}" title="Logout" aria-label="Logout"
                                            onclick="var url = this.href; confirm('Log out', 'Do you want to log out of EMhub?', 'Cancel', 'Log out', function () { window.location.href = url; }); return false;" style="font-size: 18px; color: #71748d">
