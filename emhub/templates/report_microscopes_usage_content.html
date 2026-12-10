@@ -132,8 +132,11 @@
             breadcrumbs: {position: {align: 'right'}},
             activeAxisLabelStyle: {textDecoration: 'none', color: '#3d405c', fontWeight: '400'},
             activeDataLabelStyle: {textDecoration: 'none', color: '#3d405c'},
+            // The users of a lab in the color of the lab's bar
             series: {{ drilldown_data|tojson }}.map(function (s) {
-                s.color = '#9aa3ff';
+                var parent = bars.find(function (b) { return b.drilldown === s.id; });
+                s.color = parent && parent.color ? parent.color : '#9aa3ff';
+                s.colorByPoint = false;
                 return s;
             })
         }
