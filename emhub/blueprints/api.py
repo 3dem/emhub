@@ -255,6 +255,18 @@ def update_user_form():
                 'independent_resources': [_val(v) for v in independent_resources.split(',') if _val(v)]
             }
 
+        # Only managers can restrict the instruments a user can book.
+        # An empty value removes the restriction
+        if 'user-restricted-resources' in f and is_manager:
+            def _rid(v):
+                try:
+                    return int(v)
+                except ValueError:
+                    return None
+            restricted = [_rid(v) for v in f['user-restricted-resources'].split(',')]
+            attrs.setdefault('extra', {})['restricted_resources'] = [
+                v for v in restricted if v]
+
         # Only admins can change the local authentication flag. An unchecked
         # checkbox is not sent, so the hidden field tells us it was rendered
         if 'user-auth-local-field' in f and app.user.is_admin:

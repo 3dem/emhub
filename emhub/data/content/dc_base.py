@@ -310,6 +310,8 @@ class DataContent:
             'type': booking.type,
             'label': label
         }
+        if booking.type == 'slot':  # slot -> booking keeps the slot's operator
+            bd['operator_id'] = operator.id if operator else None
 
         if kwargs.get('prettyDate', False):
             bd['pretty_start'] = pretty_datetime(booking.start)
@@ -401,8 +403,15 @@ class DataContent:
         return started and (now <= _local(b.end) or dm.now() - dm.dt_as_local(b.end) < grace)
 
     def user_profile_image(self, user):
-        if getattr(user, 'profile_image', None):
-            return flask.url_for('images.user_profile', user_id=user.id)
+        if image := getattr(user, 'profile_image', None):
+            # The file name is the same after a new upload: add its
+            # modification time so browsers do not show a cached one
+            try:
+                path = os.path.join(self.app.config['USER_IMAGES'], image)
+                version = int(os.path.getmtime(path))
+            except (KeyError, OSError):
+                version = 0
+            return flask.url_for('images.user_profile', user_id=user.id, v=version)
         else:
             return flask.url_for('images.static', filename='user-icon.png')
 
@@ -417,6 +426,8 @@ class DataContent:
                 u.project_codes = [p.code for p in u.get_applications()]
                 u.independent_names = [resources[rid] for rid in u.independent_resources
                                        if rid in resources]
+                u.restricted_names = [resources[rid] for rid in u.restricted_resources
+                                      if rid in resources]
                 users.append(u)
 
         return {'users': users}
@@ -614,7 +625,10 @@ class DataContent:
              'latest_cancellation': r.latest_cancellation,
              'color': r.color,
              'image': _image(r),
-             'user_can_book': dm.check_resource_access(r, 'create_booking'),
+             # Restricted users can only book (or request) some instruments
+             'user_allowed': user.is_manager or user.can_book_resource(r.id),
+             'user_can_book': (dm.check_resource_access(r, 'create_booking')
+                               and (user.is_manager or user.can_book_resource(r.id))),
              'is_microscope': r.is_microscope,
              'is_active': r.is_active,
              'min_booking': r.min_booking,

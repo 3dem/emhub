@@ -131,6 +131,7 @@
 
     var resources = {{ resources|tojson }};
     var preselect = {{ selected_resources|tojson }};
+    var isManager = {{ current_user.is_manager|tojson }};
     var STORE = 'emhub.bookingCalendar';
     var DAY = 86400000;
 
@@ -369,7 +370,21 @@
     }
     $('#bc-panel').on('click', '#bc-book-day', function () { bookDay(selDay); });
     $('#bc-panel').on('click', '#bc-panel-close', function () { setPanel(false); save(); });
-    $('#bc-panel').on('click', '[data-bid]', function () { showBookingForm({booking_id: $(this).data('bid')}); });
+    // Open an event: managers edit slots, other users book them (as on the dashboard)
+    function openEvent(id, p, start, end) {
+        if (p.type === 'slot' && !isManager) {
+            showBookingForm({resource_id: p.resource.id, select_resource: 0, operator_id: p.operator_id,
+                             start: new Date(start).toISOString(), end: new Date(end).toISOString()});
+        } else {
+            showBookingForm({booking_id: id});
+        }
+    }
+
+    $('#bc-panel').on('click', '[data-bid]', function () {
+        var id = $(this).data('bid');
+        var e = loaded.find(function (o) { return String(o.id) === String(id); });
+        if (e) openEvent(e.id, e, e.start, e.end); else showBookingForm({booking_id: id});
+    });
 
     // ---------------------------------------------------------- calendar
     calendar = new FullCalendar.Calendar(document.getElementById('booking_calendar'), {
@@ -428,7 +443,10 @@
             if (info.end - info.start > DAY) showBookingForm(bookingParams(paramsFromSelection(info)));
             else selectDay(info.start);
         },
-        eventClick: function (info) { showBookingForm({booking_id: info.event.id}); },
+        eventClick: function (info) {
+            var e = info.event;
+            openEvent(e.id, e.extendedProps, e.start, e.end);
+        },
         eventAllow: function (info, draggedEvent) {
             last_event = {id: draggedEvent.id, start: new Date(draggedEvent.start), end: new Date(draggedEvent.end)};
             return true;

@@ -490,6 +490,21 @@ def create_data_models(dm):
         def independent_resources(self, value):
             self.__setExtra('independent_resources', value)
 
+        @property
+        def restricted_resources(self):
+            """ Instruments (resource ids) that this user is restricted to
+            book. Empty means no restriction. """
+            return self.__getExtra('restricted_resources', [])
+
+        @restricted_resources.setter
+        def restricted_resources(self, value):
+            self.__setExtra('restricted_resources', value)
+
+        def can_book_resource(self, resource_id):
+            """ False if the user is restricted to other instruments. """
+            restricted = self.restricted_resources
+            return not restricted or resource_id in restricted
+
         def is_independent_for(self, resource_id):
             """ Return True if the user is independent for the given resource
             (listed in the user's 'independent_resources'). """

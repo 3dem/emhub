@@ -347,7 +347,7 @@ class DataManager(DbManager):
     USER_SELF_FIELDS = {'id', 'name', 'phone', 'password', 'profile_image',
                         'extra', 'log_operation'}
     # Keys in User.extra that only managers can change
-    USER_MANAGER_EXTRA = {'independent_resources', 'auth_local', 'reset_token',
+    USER_MANAGER_EXTRA = {'independent_resources', 'restricted_resources', 'auth_local', 'reset_token',
                           'invoice', 'university'}
 
     def __check_user_update(self, attrs):
@@ -1969,6 +1969,7 @@ class DataManager(DbManager):
             if not r.is_active:
                 raise Exception("Selected resource is inactive now. ")
 
+            self.__check_restricted_booking(r, booking)
             self.__check_independent_booking(r, booking)
 
             # Booking can not be made in the past
@@ -2124,6 +2125,28 @@ class DataManager(DbManager):
                 return True
             day += dt.timedelta(days=1)
         return False
+
+    def restricted_names(self, user):
+        """ Names of the instruments a user is restricted to (empty if the
+        user is not restricted). """
+        names = []
+        for rid in user.restricted_resources:
+            if r := self.get_resource_by(id=rid):
+                names.append(r.name.strip())
+        return names
+
+    def __check_restricted_booking(self, resource, booking):
+        """ Users with 'restricted_resources' can only book those. """
+        owner = self.get_user_by(id=booking.owner_id) or self._user
+
+        if owner.is_manager or owner.can_book_resource(resource.id):
+            return
+
+        names = self.restricted_names(owner)
+        allowed = (' and '.join([', '.join(names[:-1]), names[-1]])
+                   if len(names) > 1 else ''.join(names))
+        who = 'You' if owner.id == self._user.id else owner.name
+        raise Exception(f"{who} can only book {allowed or 'no instruments'}. ")
 
     def __check_independent_booking(self, resource, booking):
         """ Check the 'independent' rules from the 'resources' config, e.g:

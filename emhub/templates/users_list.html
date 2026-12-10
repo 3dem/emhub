@@ -45,6 +45,8 @@
 .usr-pill.usr-role-pi { background: #f1f2ff; color: #3f4fe0; }
 .usr-pill.usr-role-staff { background: #e8f6ef; color: #1f7a4d; }
 .usr-pill.usr-ind { background: #fff4e0; color: #9a5b00; }
+.usr-pill.usr-restricted { background: #fdecec; color: #9b2c2c; }
+.usr-pill.usr-restricted i { font-size: 9px; }
 .usr-none { color: #a3a6bb; }
 .usr-actions, .ul-actions { display: flex; justify-content: flex-end; gap: 2px; flex: none; }
 .usr-actions > a, .ul-actions > a { color: #71748d; width: 28px; height: 28px; display: inline-flex; align-items: center;
@@ -121,9 +123,10 @@
     {% set n_pi = users|selectattr('is_pi')|list|length %}
     {% set ind_any = [] %}
     {% for u in users %}{% if u.independent_names %}{% set _ = ind_any.append(u) %}{% endif %}{% endfor %}
+    {% set n_restricted = users|selectattr('restricted_names')|list|length %}
     <div id="view-list" class="ul-view" style="display: none">
         <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px">
-            {% for key, label, n in [('all', 'All', users|length), ('pi', 'PIs', n_pi), ('member', 'Lab members', users|length - n_pi), ('independent', 'Independent', ind_any|length)] %}
+            {% for key, label, n in [('all', 'All', users|length), ('pi', 'PIs', n_pi), ('member', 'Lab members', users|length - n_pi), ('independent', 'Independent', ind_any|length), ('restricted', 'Restricted', n_restricted)] %}
                 <button type="button" class="lbe-chip{{ ' active' if key == 'all' }}" data-filter="{{ key }}">{{ label }} · {{ n }}</button>
             {% endfor %}
             <span id="usr-export" class="ml-auto"></span>
@@ -140,7 +143,7 @@
                     <th style="min-width: 170px">Roles</th>
                     <th style="min-width: 130px">PI</th>
                     <th>Applications</th>
-                    <th style="min-width: 150px">Independent</th>
+                    <th style="min-width: 150px" title="Independent on, and restricted to (lock)">Instruments</th>
                     <th style="width: 170px"><span class="sr-only">Actions</span></th>
                 </tr>
                 </thead>
@@ -148,6 +151,7 @@
                 {% for user in users %}
                     {% set kinds = ['pi' if user.is_pi else 'member'] %}
                     {% if user.independent_names %}{% set _ = kinds.append('independent') %}{% endif %}
+                    {% if user.restricted_names %}{% set _ = kinds.append('restricted') %}{% endif %}
                     <tr id="user-row-{{ user.id }}">
                         <td>
                             <span class="d-none usr-kind" data-kind="{{ kinds|join(' ') }}"></span>
@@ -174,8 +178,9 @@
                             {% for code in user.project_codes %}<span class="usr-pill">{{ code }}</span>{% else %}<span class="usr-none">—</span>{% endfor %}
                         </td>
                         <td>
-                            {% for name in user.independent_names %}<span class="usr-pill usr-ind">{{ name }}</span>{% endfor %}
-                            {% if not user.independent_names %}<span class="usr-none">—</span>{% endif %}
+                            {% for name in user.independent_names %}<span class="usr-pill usr-ind" title="Independent on {{ name }}">{{ name }}</span>{% endfor %}
+                            {% for name in user.restricted_names %}<span class="usr-pill usr-restricted" title="Restricted to {{ name }}"><i class="fas fa-lock mr-1" aria-hidden="true"></i>{{ name }}</span>{% endfor %}
+                            {% if not user.independent_names and not user.restricted_names %}<span class="usr-none">—</span>{% endif %}
                         </td>
                         <td>
                             <div class="usr-actions">
