@@ -21,6 +21,7 @@ import MaskCreateWizard from "./MaskCreateWizard";
 import PyTomTemplateWizard from "./PyTomTemplateWizard";
 import GeometryMaskWizard from "./GeometryMaskWizard";
 import MaskDrawWizard from "./MaskDrawWizard";
+import ManualPickWizard from "./ManualPickWizard";
 
 export type WizardComponentProps = {
   inputs: Record<string, any>;
@@ -39,10 +40,12 @@ const WIZARD_COMPONENTS: Record<string, (props: WizardComponentProps) => JSX.Ele
   PyTomTemplateWizard,
   GeometryMaskWizard,
   MaskDrawWizard,
+  ManualPickWizard,
 };
 // Wider dialogs (md by default)
 const WIZARD_WIDTHS: Record<string, "md" | "lg" | "xl"> = { VolumeMaskWizard: "lg", MaskCreateWizard: "xl", PyTomTemplateWizard: "xl",
-                                                         GeometryMaskWizard: "xl", MaskDrawWizard: "xl" };
+                                                         GeometryMaskWizard: "xl", MaskDrawWizard: "xl",
+                                                         ManualPickWizard: "xl" };
 
 type WizardDialogProps = {
   wizard: WizardOpenResult | null;
