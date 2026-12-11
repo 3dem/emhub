@@ -12,6 +12,7 @@ from emhub.data.content.dc_cluster import (_load_cluster_folder,
                                            _aggregate_labs_usage,
                                            cluster_snapshot, usage_report,
                                            usage_report_lab)
+from emhub.data.content.report_data import hash_color, OTHERS_COLOR
 from emhub.data.data_cluster import DataCluster
 from emhub.data.cluster_snapshot import take_snapshot
 
@@ -265,6 +266,21 @@ class TestCluster(unittest.TestCase):
         self.assertEqual([x['lab'] for x in r['labs']], ['Lab B'])
         self.assertEqual(r['columns'][0]['total'], 10)
         self.assertEqual(r['total']['cores_pct'], 20)
+
+        # Fixed lab colours, whatever the metric, group or labs shown
+        colors = {'Lab A': '#123456', 'Lab B': '#654321'}
+        r1 = usage_report(dbc, 'lsf', start, end, 'day', lambda h: h.date(),
+                          lab_color=colors.get)
+        r2 = usage_report(dbc, 'lsf', start, end, 'month', lambda h: h.date(),
+                          metric='cores', group='CPU', lab_color=colors.get)
+        self.assertEqual(r1['colors']['Lab B'], '#654321')
+        self.assertEqual(r2['colors']['Lab B'], '#654321')
+        self.assertEqual(r1['colors']['Lab A'], '#123456')
+        self.assertEqual(r1['colors']['Others'], OTHERS_COLOR)
+        self.assertEqual({s['lab']: s['color'] for s in r1['series']},
+                         colors)
+        # Default: the hash colour of the lab name
+        self.assertEqual(r['colors']['Lab B'], hash_color('Lab B'))
 
         rows = usage_report_lab(dbc, 'lsf', start, end, 'Lab A')
         self.assertEqual([(x['account'], x['gpu_hours']) for x in rows],

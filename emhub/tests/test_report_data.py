@@ -8,7 +8,8 @@ from emhub.data.content.report_data import (
     TB, decimal_size, short_number, session_kind, chart_colors,
     granularities, bucket_key, time_buckets, aggregate, summary, per_day,
     size_bins, size_bin_index, kinds, top_groups, nice_max, CHART_COLORS,
-    in_service_since, tick_label, heat_step, HEAT_RAMP)
+    in_service_since, tick_label, heat_step, HEAT_RAMP, LabColors,
+    hash_color, LAB_COLORS, OTHERS_COLOR)
 
 
 def _item(day, rid, tb, images, kind=None, pi=None):
@@ -165,6 +166,65 @@ class TestReportData(unittest.TestCase):
         self.assertEqual(nice_max(35.8), (45, [0, 15, 30, 45]))
         self.assertEqual(nice_max(0), (1, [0, 1]))
         self.assertEqual(nice_max(0.4), (0.45, [0, 0.15, 0.3, 0.45]))
+
+
+class TestLabColors(unittest.TestCase):
+    GROUPS = {'ana@x.org': 'anagrp', 'bo@x.org': 'bogrp',
+              'cy@x.org': 'cygrp', 'Di@x.org': 'centergrp',
+              'ed@x.org': 'centergrp'}
+    CENTERS = {'di@x.org': 'Center', 'ed@x.org': 'Center',
+               'fa@x.org': 'Lone'}
+
+    def _colors(self, groups_colors=None):
+        return LabColors(groups_colors, self.GROUPS, self.CENTERS,
+                         pi_names={'Ana A': 'ana@x.org', 'Bo B': 'bo@x.org',
+                                   'Di D': 'di@x.org'})
+
+    def test_hash(self):
+        # Stable (not Python's randomised hash), from the palette
+        self.assertEqual(hash_color('anagrp'), hash_color('AnaGrp'))
+        self.assertIn(hash_color('anagrp'), LAB_COLORS)
+        # Not near-white nor the gray of Others
+        for c in LAB_COLORS:
+            rgb = [int(c[i:i + 2], 16) for i in (1, 3, 5)]
+            self.assertLess(sum(rgb) / 3, 200, c)
+            self.assertNotEqual(c, OTHERS_COLOR)
+
+    def test_same_color_any_labs(self):
+        """ A lab has the same colour with other labs, in another order. """
+        emails = ['ana@x.org', 'bo@x.org', 'cy@x.org', 'zz@x.org']
+        first = {e: self._colors().pi(e) for e in emails}
+        lc = self._colors()  # a new report, other labs, other order
+        for e in reversed(emails[1:]):
+            self.assertEqual(lc.pi(e), first[e])
+        self.assertEqual(first['ana@x.org'], hash_color('anagrp'))
+        self.assertEqual(first['zz@x.org'], hash_color('zz@x.org'))  # no group
+        self.assertEqual(lc.pi('ANA@x.org'), first['ana@x.org'])
+
+    def test_config_color_wins(self):
+        lc = self._colors({'anagrp': '#123456', 'centergrp': '#654321'})
+        self.assertEqual(lc.pi('ana@x.org'), '#123456')
+        self.assertEqual(lc.pi('bo@x.org'), hash_color('bogrp'))
+        # A center: the colour of its PIs group, whoever is met first
+        self.assertEqual(lc.pi('ed@x.org'), '#654321')
+        self.assertEqual(lc.pi('di@x.org'), '#654321')
+        self.assertEqual(lc.center('Center'), '#654321')
+
+    def test_centers(self):
+        lc = self._colors()
+        self.assertEqual(lc.pi('ed@x.org'), lc.pi('di@x.org'))
+        self.assertEqual(lc.center('Center'), hash_color('centergrp'))
+        # A center whose PIs have no group: the hash of the center
+        self.assertEqual(lc.center('Lone'), hash_color('center:Lone'))
+
+    def test_by_name(self):
+        lc = self._colors({'anagrp': '#123456'})
+        self.assertEqual(lc.by_name('Ana A'), '#123456')
+        self.assertEqual(lc.by_name('Bo B'), lc.pi('bo@x.org'))
+        self.assertEqual(lc.by_name('Di D'), lc.center('Center'))
+        self.assertEqual(lc.by_name('Center'), lc.center('Center'))
+        self.assertEqual(lc.by_name('acct_x'), hash_color('acct_x'))
+        self.assertEqual(lc.by_name('Others'), OTHERS_COLOR)
 
 
 if __name__ == '__main__':

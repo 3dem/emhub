@@ -380,17 +380,9 @@ def register_content(dc):
 
         dm = dc.app.dm  # shortcut
         report_group = _report_group()
-        groups = dm.get_config('sessions').get('groups', {})
 
-        colors = [
-            '#3cb44b', '#4363d8', '#f58231', '#911eb4', '#46f0f0', '#ffe119',
-            '#008080', '#f032e6', '#bcf60c', '#fabebe',  '#e6beff', '#9a6324',
-            '#fffac8', '#800000', '#aaffc3', '#808000', '#ffd8b1', '#000075',
-            '#808080', '#000000', '#e6194b'
-        ]
-
-        pi_colors = {}
-        groups_colors = dm.get_config('reports').get('groups_colors', None)
+        from .report_data import lab_colors
+        lab_color = lab_colors(dm)  # fixed colour of each lab
 
         types_colors = {
             'downtime': '#B22222',
@@ -400,14 +392,6 @@ def register_content(dc):
             'training': '#702963',
             'special': '#20B2AA'
         }
-
-        def _pi_color(pi_email):
-            if groups_colors:
-                return groups_colors.get(groups.get(pi_email, ''), '#E8F0F2')
-            else:
-                if pi_email not in pi_colors:  # e.g. center PIs
-                    pi_colors[pi_email] = colors[len(pi_colors) % len(colors)]
-                return pi_colors[pi_email]
 
         def _filter(b):
             return not b.is_slot
@@ -424,9 +408,6 @@ def register_content(dc):
             for pi in app.pi_list:
                 pi_list.append(pi.id)
                 pi_apps[pi.id] = app
-                if pi.email not in pi_colors:
-                    i = len(pi_colors) % len(colors)
-                    pi_colors[pi.email] = colors[i]
 
         bookings, range_dict = dc.get_booking_in_range(kwargs,
                                                        asJson=False,
@@ -525,7 +506,8 @@ def register_content(dc):
                 entry_app = pi_apps[pi.id].code if pi.id in pi_apps else ''
                 entry_label = group['label']
                 entry_email = pi.email
-                entry_color = _pi_color(entry_email)
+                entry_color = (lab_color.center(group['label'])
+                               if group['center'] else lab_color.pi(pi.email))
                 entries = entries_usage
                 _add_values(total_entry, b_values)
                 _register(b, "used")
