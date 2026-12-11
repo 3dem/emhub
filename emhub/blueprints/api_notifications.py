@@ -23,8 +23,10 @@ from ..notifications import CONFIG_NAME
 
 
 def _message(msg, matched=True):
-    return {k: msg.get(k) for k in ('id', 'name', 'subject', 'body', 'to', 'cc',
-                                    'bcc', 'status', 'error')} | {'matched': matched}
+    result = {k: msg.get(k) for k in ('id', 'name', 'subject', 'body', 'to', 'cc',
+                                      'bcc', 'status', 'error')}
+    result['matched'] = matched  # no dict union: the server runs Python 3.8
+    return result
 
 
 @api_bp.route('/notifications_preview', methods=['POST'])
