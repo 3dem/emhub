@@ -294,6 +294,18 @@
   margin: 0;
 }
 
+/* A text button of a panel (e.g. reset the contrast) */
+.panelLink {
+  margin: 0 0 6px 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--vv-accent);
+  font-size: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .panelSelect {
   display: flex;
   align-items: center;
@@ -1049,4 +1061,79 @@
 .outHint {
   font-size: 0.72rem;
   opacity: 0.8;
+}
+
+/* The zoom view of the pick tool (PickZoom), in the corner of the Slices */
+.pickZoom {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pickZoomHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.pickZoomAxes {
+  display: inline-flex;
+}
+
+.pickZoomAxes button {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--input);
+  margin-left: -1px;
+  background: var(--background);
+  color: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.pickZoomAxes button:first-child {
+  margin-left: 0;
+  border-radius: 4px 0 0 4px;
+}
+
+.pickZoomAxes button:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.pickZoomAxes button.active {
+  background: var(--vv-accent);
+  border-color: var(--vv-accent);
+  color: #fff;
+}
+
+.pickZoomInfo {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--vv-muted);
+  font-size: 0.72rem;
+}
+
+/* The help of the pick tool: wider than the other panels, a list */
+.helpPanel {
+  width: 310px;
+}
+
+.helpPanel dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 10px;
+  margin: 0;
+}
+
+.helpPanel dt {
+  font-weight: 600;
+}
+
+.helpPanel dd {
+  margin: 0;
 }

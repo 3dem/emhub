@@ -7,7 +7,15 @@
 //     lamella borders as lines on Y / X sections and moving the whole
 //     drawing, e.g. MaskDrawWizard); zoomed,
 //     the host's full-resolution crop of the view (`crop`) is drawn over the
-//     slice image.
+//     slice image. With the crops, `everySlice` shows the slice of the
+//     position (not the nearest slice image), a slab the mean of some slices
+//     around it (Display panel) and `linkedZoom` makes the Y and X sections
+//     follow the zoom of the Z section. With a host `onPicks`, the pick tool
+//     adds, moves and removes points (`picks`, e.g. the particles picked by
+//     hand in ManualPickWizard), each one drawn as a fine circle of
+//     `pickDiameter`; the free cell right of the Y section is then the zoom
+//     view of the selected pick (volume/PickZoom.tsx), where it is placed
+//     finely, and the toolbar has the help of the tool (? button).
 //   - 3D planes: three orthogonal planes in a rotatable scene, at most two
 //     shown, the volume around them (its densest voxels, from the `density`
 //     grid) and the particles as dots, spheres (oriented by an arrow) or
@@ -52,12 +60,14 @@ import {
 } from "react";
 import {
   ChartLine,
+  CircleHelp,
   Crosshair,
   Eye,
   Layers,
   Maximize,
   Minimize,
   Move,
+  MousePointerClick,
   Loader2,
   Rainbow,
   RefreshCw,
@@ -85,6 +95,9 @@ import { DETAILS } from "./volume/DensityPanel";
 import IterationsBar from "./volume/IterationsBar";
 import MaskPanel, { type MaskOptions } from "./volume/MaskPanel";
 import DrawPanel from "./volume/DrawPanel";
+import PickZoom from "./volume/PickZoom";
+import { ContrastFields, SlabFields, SLAB_MAX } from "./volume/SlabFields";
+import { PICK_RADIUS, type VolumePick } from "./volume/picking";
 import { contourSlices } from "./volume/maskDrawing";
 import OverlaysPanel, { SliceMapPanel, TILE_MAX } from "./volume/OverlaysPanel";
 import type { MapItem, OverlayOptions } from "./volume/MapsList";
@@ -112,6 +125,7 @@ import {
   rulerLength,
   scaleText,
   sectionSize,
+  imageSize,
   nearest,
   sliceKeys,
   volumeDataFromPane,
@@ -133,6 +147,7 @@ import {
 export type { VolumeData, VolumeDensity } from "./volume/volumeMath";
 export type { SliceBorder, SliceContour, SliceDrawing } from "./volume/VolumeSlices";
 export type { CoordinateSet } from "./volume/volumeMath";
+export type { VolumePick } from "./volume/picking";
 export { drawingTester } from "./volume/maskDrawing";
 
 export type VolumeViewerTab = "slices" | "view3d" | "volume3d";
@@ -163,6 +178,10 @@ export type VolumeViewerDefaults = {
   /** Inverted contrast, of every tab (false; iso.below when not given): in
    * 3D volume it encloses the dark density. */
   inverted?: boolean;
+  /** Slices: slices averaged around the shown one (1; needs the crops). */
+  slab?: number;
+  /** Denoise of the slice images: on (false) and its sigma in voxels (1.5). */
+  denoise?: { on?: boolean; sigma?: number };
   /** 3D volume: threshold or share of voxels enclosed, dark density, opacity,
    * color and detail of the grid (see IsoDefaults). */
   iso?: IsoDefaults;
@@ -264,12 +283,27 @@ export type VolumeViewerConfig = {
     crosshair?: boolean;
     /** Denoise of the slice images (Slices of tomograms, 3D planes). */
     denoise?: boolean;
+    /** Slab of the Slices (the mean of some slices; needs the crops): by
+     * default only with everySlice. */
+    slab?: boolean;
+    /** Contrast and brightness of the section images of the Slices. */
+    contrast?: boolean;
     /** Show / hide the box outline and the background color (3D tabs). */
     box?: boolean;
     background?: boolean;
   };
   initialTool?: Mode;
   defaults?: VolumeViewerDefaults;
+  /** Slices: show the slice of the position, not the nearest slice image
+   * (false; needs the crops: the slices without an image are read by the
+   * host, as the zoomed ones). */
+  everySlice?: boolean;
+  /** Slices: the Y and X sections follow the zoom of the Z section, centred
+   * on the position (false). */
+  linkedZoom?: boolean;
+  /** Slices: the mouse wheel zooms the section under the pointer (by
+   * default with the pick tool, onPicks). */
+  wheelZoom?: boolean;
   /** Mask over the 3D volume and the slices (with a toolbar button and its
    * options there). */
   mask?: VolumeMask | null;
@@ -320,6 +354,23 @@ export type VolumeViewerProps = VolumeViewerConfig & {
    * coordinates (same particles, `set` the index in `sets` of each one):
    * e.g. MaskDrawWizard, in / outside of the mask being drawn. */
   coordinateSets?: { set: number[]; sets: CoordinateSet[] } | null;
+  /** Points picked in the Slices tab (VolumePick: voxels as the particles),
+   * drawn on every section as the circle where the slice cuts a sphere of
+   * `pickDiameter` voxels (16), in the color of their set (`pickSets`, by
+   * the `set` of each pick). With onPicks, the pick tool is in its toolbar
+   * (with its help) and the zoom view of the selected pick in the corner of
+   * the sections: it is called with the new picks on every change and the
+   * one to select (-1: none); the host keeps them and gives them back.
+   * `selectedPick` is the selected one (the host's, with onSelectPick; the
+   * zoom view follows it). `pickTemplate`: the fields of a new pick (e.g.
+   * its set). */
+  picks?: VolumePick[] | null;
+  onPicks?: (picks: VolumePick[], selected: number) => void;
+  pickDiameter?: number;
+  pickSets?: CoordinateSet[] | null;
+  selectedPick?: number;
+  onSelectPick?: (index: number) => void;
+  pickTemplate?: Record<string, unknown> | null;
 };
 
 /** The mask options chosen by the user. */
@@ -335,7 +386,7 @@ export type VolumeViewerHandle = {
   setTool: (tool: Mode) => void;
 };
 
-const MODES: Exclude<Mode, null>[] = ["select", "ruler", "zoom", "pan", "contour", "border", "move"];
+const MODES: Exclude<Mode, null>[] = ["select", "ruler", "zoom", "pan", "contour", "border", "move", "pick"];
 // Volume of the 3D planes: opacity and share of the voxels start in the
 // middle of their sliders (5-100%, 1-40%)
 const VOL_OPACITY = 0.52;
@@ -571,11 +622,14 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     const toolsCfg = {
       select: true, ruler: true, zoom: true, pan: true, particles: "auto" as boolean | "auto",
       volume: true, invert: true, lines: true, crosshair: true, denoise: true, box: true, background: true,
+      slab: Boolean(props.everySlice), contrast: true,
       ...props.tools,
       // Only for a host that keeps the drawing
       contour: Boolean(props.onDrawing),
       border: Boolean(props.onDrawing),
       move: Boolean(props.onDrawing),
+      // ... or the picks
+      pick: Boolean(props.onPicks),
     };
     if (!toolsCfg.crosshair) toolsCfg.lines = false;
     const defaults = props.defaults ?? {};
@@ -1114,8 +1168,20 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     const cropSrc = volume.crop ?? null;
     const loadCrop = useMemo(() => {
       if (!cropSrc) return null;
+      // The contrast of a slice without an image: between those of the
+      // two with one around it, so it does not jump along the slices
+      const levels = (r: CropRequest) => {
+        const k = keys[r.axis], lv = volume.levels?.[r.axis];
+        if (!lv) return null;
+        if (!k.length) return lv[String(r.index)] ?? null;
+        const i = nearest(k, r.index), j = k[i] === r.index ? i : k[i] < r.index ? i + 1 : i - 1;
+        const a = lv[String(k[i])] ?? null, b = j >= 0 && j < k.length ? lv[String(k[j])] ?? null : null;
+        if (!a || !b || j === i) return a;
+        const t = (r.index - k[i]) / (k[j] - k[i]);
+        return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      };
       return (r: CropRequest): Promise<VolumeCrop> => loader.load<any>(cropSrc.path, {
-        ...cropSrc.payload, ...r, levels: volume.levels?.[r.axis]?.[String(r.index)] ?? null,
+        ...cropSrc.payload, ...r, levels: levels(r),
       }).then((res) => {
         const c = res?.crop ?? res;
         // No image: the host skipped it (e.g. too slow to read), the slice
@@ -1123,11 +1189,16 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         if (!c?.image) throw new Error(c?.skipped || "The crop has no image");
         return loader.image(c.image).then((image) => ({ image, x0: c.x0, y0: c.y0, w: c.w, h: c.h, binning: c.binning || 1 }));
       });
-    }, [cropSrc, loader, volume.levels]);
+    }, [cropSrc, loader, volume.levels, keys]);
     // Denoise: Gaussian low-pass of the sections (Slices and 3D planes)
-    const [filterOn, setFilterOn] = useState(false);
-    const [filterSigma, setFilterSigma] = useState(FILTER_SIGMA);
+    const [filterOn, setFilterOn] = useState(Boolean(defaults.denoise?.on));
+    const [filterSigma, setFilterSigma] = useState(defaults.denoise?.sigma || FILTER_SIGMA);
     const shownSigma = filterOn ? filterSigma : 0;
+    // Slices: the slab (the host's crops), and the contrast of the images
+    const hasSlab = Boolean(toolsCfg.slab && cropSrc);
+    const [slab, setSlab] = useState(() => Math.max(1, Math.min(SLAB_MAX, Math.round(defaults.slab ?? 1))));
+    const [contrast, setContrast] = useState(1);
+    const [brightness, setBrightness] = useState(1);
     // Display panel (eye button): box outline and background of the 3D tabs
     const [background, setBackground] = useState<SceneBackground>("black");
     const [showBox, setShowBox] = useState(true);
@@ -1163,8 +1234,88 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       } else if (h.type === "drawing") {
         slicesRef.current?.clearPending();
         props.onDrawing?.(h.prev ?? { contours: [], borders: [] });
+      } else if (h.type === "picks") {
+        slicesRef.current?.clearPending();
+        ownPicks.current = true;
+        props.onPicks?.(h.prev, -1);
       }
     };
+    /* ---------- picks ---------- */
+    const picks = props.picks ?? null;
+    const pickRadius = props.pickDiameter && props.pickDiameter > 0 ? props.pickDiameter / 2 : PICK_RADIUS;
+    const pickColors = useMemo(() => props.pickSets?.map((c) => c.color) ?? null, [props.pickSets]);
+    // Each change of the picks is an undo step. Picks changed by the host
+    // (e.g. one removed in its list) are not: the steps before them would
+    // bring back picks that are no longer the host's, so they are dropped
+    const ownPicks = useRef(false);
+    const onPicks = props.onPicks ? (next: VolumePick[], selected: number) => {
+      history.current.push({ type: "picks", prev: picks ?? [] });
+      ownPicks.current = true;
+      props.onPicks!(next, selected);
+    } : undefined;
+    useEffect(() => {
+      if (ownPicks.current) ownPicks.current = false;
+      else history.current = history.current.filter((h) => h.type !== "picks");
+    }, [picks]);
+    // With the pick tool (not while typing in a field): Delete (or
+    // Backspace) removes the selected pick, the up and down arrows go one Z
+    // slice up or down (ten with shift)
+    const picksRef = useRef({ picks, selected: props.selectedPick ?? -1, onPicks });
+    picksRef.current = { picks, selected: props.selectedPick ?? -1, onPicks };
+    const pickKeys = mode === "pick" && Boolean(props.onPicks) && tab === "slices";
+    useEffect(() => {
+      if (!pickKeys) return undefined;
+      const onKey = (e: KeyboardEvent) => {
+        const step = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+        if (!step && e.key !== "Delete" && e.key !== "Backspace") return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const t = e.target as HTMLElement | null;
+        if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)
+                  || t.closest?.('[role="combobox"], [role="listbox"], [role="textbox"], [role="menu"]'))) return;
+        if (step) {
+          e.preventDefault();
+          const z = clampVox(dim, "z", posRef.current.z + step * (e.shiftKey ? 10 : 1));
+          if (z !== posRef.current.z) setPos({ z }, true);
+          return;
+        }
+        const { picks: all, selected, onPicks: emit } = picksRef.current;
+        if (!all || !emit || selected < 0 || selected >= all.length) return;
+        e.preventDefault();
+        emit(all.filter((_p, i) => i !== selected), -1);
+      };
+      document.addEventListener("keydown", onKey);
+      return () => document.removeEventListener("keydown", onKey);
+    }, [pickKeys, dim, setPos]);
+    // The help of the pick tool
+    const [helpOpen, setHelpOpen] = useState(false);
+    const helpRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      if (!helpOpen) return undefined;
+      const onDown = (e: MouseEvent) => {
+        const t = e.target as Node;
+        if (helpRef.current?.contains(t)) return;
+        if ((t as Element).closest?.("[data-help-button]")) return;
+        setHelpOpen(false);
+      };
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        e.preventDefault();
+        setHelpOpen(false);
+      };
+      document.addEventListener("mousedown", onDown);
+      document.addEventListener("keydown", onKey, true);
+      return () => {
+        document.removeEventListener("mousedown", onDown);
+        document.removeEventListener("keydown", onKey, true);
+      };
+    }, [helpOpen]);
+    // Voxels per pixel of the slice images of an axis (the contrast of
+    // the crops follows them)
+    const thumbBinning = useCallback((a: Axis) => {
+      const k = keys[a], img = k.length ? getImage(a, k[nearest(k, posRef.current[a])]) : null;
+      return img ? Math.round((size[a][0] / imageSize(img)[0]) * 100) / 100 : 1;
+    }, [keys, getImage, size]);
     // Each change of the drawing is an undo step
     // The slice of the contour edited last (where the Contours tool goes
     // back), and the section slice of the border line edited last
@@ -1453,6 +1604,10 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         "Y / X: click the start and the end · drag an end · right-click removes a line")}</>;
     } else if (mode === "move" && props.onDrawing) {
       readout = <><b>Move</b> · {hint("drag on any slice to move all the contours and borders")}</>;
+    } else if (mode === "pick" && props.onPicks) {
+      const s = props.selectedPick ?? -1, pk = s >= 0 ? picks?.[s] : null;
+      readout = <><b>Picks</b> {picks?.length ?? 0}{pk ? <> · <b>{s + 1}</b> ({pk.x}, {pk.y}, {pk.z})</> : null} · {hint(
+        "click: pick · drag: move · right-click or Delete: remove · wheel: zoom · shift + drag: move the view · ? for more")}</>;
     } else if (mode === "ruler") {
       const meas = AXES.filter((a) => rulers[a]).map((a) => rulerLength(vs, a, rulers[a]!));
       readout = meas.length ? <><b>Length</b> {meas[meas.length - 1]}</> : "Ruler: click two points to measure";
@@ -1505,6 +1660,17 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
                        if (o.on !== undefined) setFilterOn(o.on);
                        if (o.sigma !== undefined) setFilterSigma(o.sigma);
                      }} />
+    );
+    // The slab and the contrast of the Slices, in its Display panel
+    const slabFields = hasSlab && (
+      <SlabFields slab={slab} angpix={vs?.z ?? vs?.x ?? null} onChange={setSlab} />
+    );
+    const contrastFields = toolsCfg.contrast && (
+      <ContrastFields contrast={contrast} brightness={brightness}
+                      onChange={(o) => {
+                        if (o.contrast !== undefined) setContrast(o.contrast);
+                        if (o.brightness !== undefined) setBrightness(o.brightness);
+                      }} />
     );
     // The display options of a tab (eye button): contrast, the slice lines
     // (lines) or the box outline and background (scene: the three.js tabs),
@@ -1628,17 +1794,46 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     const modeButton = (t: Exclude<Mode, null>, title: string, icon: ReactNode) =>
       toolsCfg[t] && <ToolButton title={title} active={mode === t} onClick={() => setTool(t)}>{icon}</ToolButton>;
 
+    // How the pick tool is used, with what the host turned on
+    const pickHelp = toolsCfg.pick && (
+      <span className={styles.panelAnchor} data-help-button>
+        <ToolButton title="Help: how to pick, zoom and move the view" active={helpOpen}
+                    onClick={() => setHelpOpen((v) => !v)}>
+          <CircleHelp size={16} />
+        </ToolButton>
+        {helpOpen && tab === "slices" && (
+          <div ref={helpRef} className={`${styles.panel} ${styles.helpPanel}`} role="dialog" aria-label="Help">
+            <dl>
+              <dt>Pick</dt>
+              <dd>Click a particle, on any section.</dd>
+              <dt>Move</dt>
+              <dd>Click a pick to select it, drag it (on Y or X: along Z).</dd>
+              <dt>Remove</dt>
+              <dd>Right-click a pick, or Delete the selected one.</dd>
+              <dt>Zoom view</dt>
+              <dd>Drag the selected pick, or click where its centre is.</dd>
+              <dt>Zoom</dt>
+              <dd>Mouse wheel. Shift + drag moves the view.</dd>
+              <dt>Slices</dt>
+              <dd>Sliders, or ↑ / ↓ along Z (Shift: ten).</dd>
+            </dl>
+          </div>
+        )}
+      </span>
+    );
     const slicesToolbar = (
       <div className={styles.toolbar}>
+        {modeButton("pick", "Pick particles: click to pick, drag to move, right-click to remove (see the help)",
+          <MousePointerClick size={16} />)}
         {modeButton("select", "Select a point: moves the sliders there", <Crosshair size={16} />)}
         {modeButton("ruler", "Ruler: click two points to measure", <RulerIcon size={16} />)}
         {modeButton("zoom", "Zoom: drag a rectangle over the region to enlarge", <ZoomIn size={16} />)}
         {modeButton("pan", "Move the zoomed section: drag it with the mouse", <Move size={16} />)}
         {displayButton("slices", {
-          title: "Display: contrast, slice lines, denoise",
+          title: "Display: contrast, slice lines, denoise, slab",
           lines: true,
           // Denoise: only for slice images (tomograms), not for maps
-          sections: [volume.axes && denoiseFields],
+          sections: [contrastFields, volume.axes && denoiseFields, slabFields],
         })}
         {gridSlices && iters && sliceIter !== null && (
           <label className={styles.iterSelect} title="Iteration of the map shown in the Slices">
@@ -1652,12 +1847,13 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         {particlesButton(false)}
         {maskButton("slices")}
         {resolutionButton("slices")}
-        {(toolsCfg.ruler || toolsCfg.zoom || toolsCfg.pan || toolsCfg.invert) && (
-          <ToolButton title="Clean: undo the last zoom, measurement or contrast change, or deactivate the tool"
+        {(toolsCfg.ruler || toolsCfg.zoom || toolsCfg.pan || toolsCfg.invert || toolsCfg.pick) && (
+          <ToolButton title="Clean: undo the last zoom, measurement, contrast change or pick, or deactivate the tool"
                       onClick={clean}>
             <Undo2 size={16} />
           </ToolButton>
         )}
+        {pickHelp}
       </div>
     );
     const view3dToolbar = (
@@ -1850,9 +2046,36 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
               colorBy={sliceColorBy}
               drawing={props.drawing ?? null}
               onDrawing={onDrawing}
+              picks={picks}
+              onPicks={onPicks}
+              pickRadius={pickRadius}
+              pickColors={pickColors}
+              pickSel={props.selectedPick ?? -1}
+              onPickSelect={props.onSelectPick}
+              pickTemplate={props.pickTemplate}
+              everySlice={Boolean(props.everySlice)}
+              slab={hasSlab ? slab : 1}
+              linkedZoom={Boolean(props.linkedZoom)}
+              wheelZoom={props.wheelZoom ?? Boolean(props.onPicks)}
+              contrast={toolsCfg.contrast ? contrast : 1}
+              brightness={toolsCfg.contrast ? brightness : 1}
               corner={props.onDrawing
                 ? <><DrawPanel mode={mode} drawing={props.drawing ?? null} onTool={drawTool} />{sliceKey}</>
-                : sliceKey}
+                : props.onPicks
+                  ? <><PickZoom dim={dim} side={Math.round(Math.max(120, Math.min(380, Z * scale - 26)))}
+                                pos={pos} picks={picks} selected={props.selectedPick ?? -1}
+                                onPicks={mode === "pick" ? onPicks : undefined}
+                                onPosition={(p) => setPos(p, true)}
+                                pickRadius={pickRadius} pickColors={pickColors} pickTemplate={props.pickTemplate}
+                                loadCrop={loadCrop} sigma={shownSigma} slab={hasSlab ? slab : 1}
+                                thumbBinning={thumbBinning}
+                                filter={[
+                                  toolsCfg.contrast && contrast !== 1 ? `contrast(${contrast})` : "",
+                                  toolsCfg.contrast && brightness !== 1 ? `brightness(${brightness})` : "",
+                                  inverted ? "invert(1)" : "",
+                                ].filter(Boolean).join(" ")}
+                                angpix={vs?.x ?? null} />{sliceKey}</>
+                  : sliceKey}
               voxelSize={vs}
               getImage={getImage}
               loadImage={loadImage}
