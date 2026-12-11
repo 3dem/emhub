@@ -1,0 +1,197 @@
+{# Content of the Data Generation report (reloaded when the filters
+   change): tiles, data / images / sessions over time stacked by
+   instrument, the numbers of each instrument, top labs, largest datasets,
+   session sizes and SPA vs tomography. Sizes in decimal TB (10^12 bytes).
+   Every bar, row and dataset opens its sessions (dgSessions). #}
+
+{% macro sq(color) -%}<span class="dg-sq" style="background: {{ color }}"></span>{%- endmacro %}
+{% macro num(v, d=2) -%}{{ ('{:,.%df}' % d).format(v) }}{%- endmacro %}
+
+{% set t = total %}
+{% set kinds_d = {} %}{% for k in kinds %}{% set _ = kinds_d.update({k.key: k}) %}{% endfor %}
+{% set period_str = start_date.strftime('%b %-d, %Y') ~ ' – ' ~ end_date.strftime('%b %-d, %Y') %}
+{% set metric_names = {'size': 'Data', 'images': 'Images', 'sessions': 'Sessions'} %}
+{% set gran_names = {'day': 'day', 'month': 'month', 'year': 'year'} %}
+
+<div class="dg-tiles">
+    {% for k, v, note in [
+        ('Total data', dsize(t.size), '{:,.0f} TiB · {:,} sessions'.format(tib, t.sessions)),
+        ('Images', short_number(t.images), 'in {:,} data sessions'.format(t.data_sessions)),
+        ('Per day', dsize(t.per_day), '{} images · {:,} days'.format(short_number(t.images_per_day|round|int), t.days)),
+        ('Per session', dsize(t.size_per_session), '{:,} images on average'.format(t.images_per_session|round|int)),
+        ('Per image', dsize(t.size_per_image), 'average of the data sessions'),
+        ('Tomography', '{:,} sessions'.format(kinds_d.tomo.count), dsize(kinds_d.tomo.size) ~ ' · ' ~ short_number(kinds_d.tomo.images) ~ ' tilt images'),
+    ] %}
+        <div class="lb-panel dg-tile">
+            <div class="dg-k">{{ k }}</div>
+            <div class="dg-v">{{ v }}</div>
+            <div class="dg-note" title="{{ note }}">{{ note }}</div>
+        </div>
+    {% endfor %}
+</div>
+
+<div class="dg-row" style="grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr)">
+    <div class="lb-panel dg-card">
+        <div class="dg-head">
+            <div class="dg-title">{{ metric_names[metric_view] }} per {{ gran_names[gran] }}{{ ' · TB' if metric_view == 'size' }}</div>
+            {% for m, label in [('size', 'TB'), ('images', 'Images'), ('sessions', 'Sessions')] %}
+                <button type="button" class="dg-chip dg-opt{{ ' active' if metric_view == m }}" aria-pressed="{{ 'true' if metric_view == m else 'false' }}" onclick="dgOption('metric', '{{ m }}')">{{ label }}</button>
+            {% endfor %}
+            <span style="width: 8px"></span>
+            {% for g, label in [('day', 'Day'), ('month', 'Month'), ('year', 'Year')] %}
+                <button type="button" class="dg-chip dg-opt{{ ' active' if gran == g }}" aria-pressed="{{ 'true' if gran == g else 'false' }}" {{ 'disabled title="Too many days for this period"'|safe if g not in grans }} onclick="dgOption('gran', '{{ g }}')">{{ label }}</button>
+            {% endfor %}
+        </div>
+        {% if instruments %}
+            <div class="dg-chart" role="img" aria-label="{{ metric_names[metric_view] }} per {{ gran_names[gran] }}, by instrument">
+                {% for tick in ticks %}
+                    <div class="dg-grid{{ ' dg-base' if loop.first }}" style="bottom: {{ 100 * tick.value / vmax }}%"><span>{{ tick.label }}</span></div>
+                {% endfor %}
+                <div class="dg-bars">
+                    {% for b in buckets %}
+                        <div class="dg-col">
+                            {% for s in b.segments %}
+                                {% set name = resources_dict[s.rid]['name'] %}
+                                <button type="button" class="dg-seg{{ ' dg-top' if loop.last }}" style="height: calc((100% - 16px) * {{ s.frac }}); background: {{ colors[s.rid] }}"
+                                        onclick="dgSessions({rid: {{ s.rid }}, bucket: '{{ b.key }}'})"
+                                        title="{{ name }} · {{ b.key }}: {{ metric_label(s.value) }}" aria-label="{{ name }}, {{ b.key }}: {{ metric_label(s.value) }}"></button>
+                            {% endfor %}
+                            {% if b.total[metric_view] %}
+                                <button type="button" class="dg-total" onclick="dgSessions({bucket: '{{ b.key }}'})"
+                                        title="{{ b.key }}: {{ metric_label(b.total[metric_view]) }}{% for s in b.segments %} · {{ resources_dict[s.rid]['name'] }} {{ metric_label(s.value) }}{% endfor %}"><b>{{ (num(b.total[metric_view] / TB, 0 if b.total[metric_view] >= 10 * TB else 1) if metric_view == 'size' else short_number(b.total[metric_view])) if few_buckets else '' }}</b></button>
+                            {% endif %}
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="dg-xlabels">{% for b in buckets %}<span>{{ b.label if b.show_label else '' }}</span>{% endfor %}</div>
+            <div class="dg-legend">
+                {% for r in instruments %}<span>{{ sq(r.color) }}{{ r.name }}</span>{% endfor %}
+                <span class="dg-sub" style="margin-left: auto">Click a bar for its sessions</span>
+            </div>
+        {% else %}
+            <div class="dg-sub" style="padding: 40px 0; text-align: center">No sessions in this period.</div>
+        {% endif %}
+    </div>
+
+    <div class="lb-panel dg-card">
+        <div class="dg-head"><div class="dg-title">Per instrument</div><span class="dg-sub">Click a name for its sessions</span></div>
+        <table class="dg-table">
+            <thead><tr>
+                <th>Instrument</th><th>TB</th><th>Share</th><th>Images</th><th title="Sessions with more than 100 images (the averages are over them)">Sessions</th>
+                <th title="TB per session (average of the data sessions)">TB/ses</th><th title="Images per session">Img/ses</th><th title="MB per image">MB/img</th><th title="TB per day: the days of the period up to today">TB/day</th>
+            </tr></thead>
+            <tbody>
+                {% for r in instruments %}
+                    <tr>
+                        <td class="dg-name">{{ sq(r.color) }}<button type="button" class="dg-btn" onclick="dgSessions({rid: {{ r.rid }}})">{{ r.name }}</button></td>
+                        <td><b>{{ num(r.size / TB, 1) }}</b></td>
+                        <td><span class="dg-share"><span style="width: {{ 100 * r.share }}%; background: {{ r.color }}"></span></span>{{ '{:.0f}'.format(100 * r.share) }}%</td>
+                        <td>{{ short_number(r.images) }}</td>
+                        <td>{{ '{:,}'.format(r.data_sessions) }}</td>
+                        <td>{{ num(r.size_per_session / TB) }}</td>
+                        <td>{{ '{:,}'.format(r.images_per_session|round|int) }}</td>
+                        <td>{{ '{:,.0f}'.format(r.size_per_image / 10 ** 6) }}</td>
+                        <td title="{{ r.days }} days{{ ', since ' ~ r.since.strftime('%b %-d') if r.since }}">{{ num(r.per_day / TB) }}{{ '*' if r.since }}</td>
+                    </tr>
+                {% endfor %}
+                {% if instruments|length > 1 %}
+                    <tr class="dg-all">
+                        <td><button type="button" class="dg-btn" onclick="dgSessions({})">All</button></td>
+                        <td>{{ num(t.size / TB, 1) }}</td><td>100%</td>
+                        <td>{{ short_number(t.images) }}</td><td>{{ '{:,}'.format(t.data_sessions) }}</td>
+                        <td>{{ num(t.size_per_session / TB) }}</td><td>{{ '{:,}'.format(t.images_per_session|round|int) }}</td>
+                        <td>{{ '{:,.0f}'.format(t.size_per_image / 10 ** 6) }}</td><td>{{ num(t.per_day / TB) }}</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+        {% set since = instruments|selectattr('since')|list %}
+        {% set notes = [] %}
+        {% for r in since %}{% set _ = notes.append('* ' ~ r.name ~ ' since ' ~ r.since.strftime('%b %-d') ~ ': per day over its days in service') %}{% endfor %}
+        {% if no_data %}{% set _ = notes.append('No sessions: ' ~ no_data|join(', ')) %}{% endif %}
+        {% if t.no_size %}{% set _ = notes.append('{:,} session{} without size'.format(t.no_size, 's' if t.no_size != 1 else '')) %}{% endif %}
+        {% if notes %}<div class="dg-note mt-1" title="{{ notes|join(' · ') }}">{{ notes|join(' · ') }}</div>{% endif %}
+        {% if labs %}
+            <div class="dg-head mt-2 mb-1"><div class="dg-title">Top labs by data</div></div>
+            <div class="dg-labs">
+                {% for g in labs %}
+                    <div><button type="button" class="dg-btn" onclick="dgSessions({pi: {{ g.key }}})" title="{{ g.count }} sessions · {{ short_number(g.images) }} images">{{ g.name }}</button><b>{{ dsize(g.size) }}</b></div>
+                {% endfor %}
+            </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="dg-row" style="grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr) minmax(0, 0.9fr)">
+    <div class="lb-panel dg-card">
+        <div class="dg-head"><div class="dg-title">Largest datasets</div>
+            {% if t.sessions %}<button type="button" class="dg-btn dg-sub" onclick="dgSessions({order: 'size'})">All {{ '{:,}'.format(t.sessions) }} by size ›</button>{% endif %}
+        </div>
+        <table class="dg-table">
+            <thead><tr><th>Session</th><th style="text-align: left">PI</th><th>Date</th><th>Images</th><th>Data</th></tr></thead>
+            <tbody>
+                {% for it in largest %}
+                    <tr>
+                        <td class="dg-name" style="max-width: 150px">{{ sq(colors[it.rid]) }}{% if it.can_view %}<a href="{{ url_for_content('session_default', session_id=it.session.id) }}" target="_blank" rel="noopener" title="{{ it.session.name }} · {{ it.resource }}">{{ it.session.shortname }}</a>{% else %}<span title="Session of another lab · {{ it.resource }}">{{ it.session.shortname }}</span>{% endif %}</td>
+                        <td class="dg-left" style="max-width: 90px" title="{{ it.owner.name if it.owner }}">{{ (it.pi.name|shortname) if it.pi else '–' }}</td>
+                        <td>{{ it.date.strftime('%b %-d') }}</td>
+                        <td>{{ '{:,}'.format(it.images) }}</td>
+                        <td><b>{{ dsize(it.size) }}</b></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="5" class="dg-sub">No sessions in this period.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="lb-panel dg-card">
+        <div class="dg-head"><div class="dg-title">Session sizes</div><span class="dg-sub">{{ '{:,}'.format(t.data_sessions) }} data sessions</span></div>
+        <div class="dg-hist">
+            {% for b in size_bins %}
+                <button type="button" class="dg-hbar" {{ 'disabled' if not b.count }} onclick="dgSessions({bin: {{ loop.index0 }}})"
+                        title="{{ b.label }} TB: {{ b.count }} sessions · {{ dsize(b.size) }}" aria-label="{{ b.label }} TB per session: {{ b.count }} sessions">
+                    <b>{{ b.count }}</b>
+                    <div style="height: calc((100% - 16px) * {{ (b.count / size_bins_max) if size_bins_max else 0 }})"></div>
+                </button>
+            {% endfor %}
+        </div>
+        <div class="dg-xlabels" style="margin-left: 0; gap: 4px">{% for b in size_bins %}<span style="max-width: none">{{ b.label }}</span>{% endfor %}</div>
+        <div class="dg-sub" style="text-align: center; margin-top: 2px">TB per session</div>
+    </div>
+
+    <div class="lb-panel dg-card">
+        <div class="dg-head"><div class="dg-title">SPA vs tomography</div></div>
+        {% set data_size = kinds_d.spa.size + kinds_d.tomo.size %}
+        <div class="dg-split" role="img" aria-label="Data: SPA {{ dsize(kinds_d.spa.size) }}, tomography {{ dsize(kinds_d.tomo.size) }}">
+            {% if data_size %}
+                <span style="flex: {{ kinds_d.spa.size }} 1 0; background: #2370cd"></span>
+                {% if kinds_d.tomo.size %}<span style="flex: {{ kinds_d.tomo.size }} 1 0; min-width: 6px; background: #9887ef"></span>{% endif %}
+            {% else %}
+                <span style="flex: 1; background: #eef0f5"></span>
+            {% endif %}
+        </div>
+        <table class="dg-table">
+            <thead><tr><th></th><th>Sessions</th><th>Images</th><th>Data</th></tr></thead>
+            <tbody>
+                {% for k, color in [('spa', '#2370cd'), ('tomo', '#9887ef'), ('other', none)] %}
+                    {% set e = kinds_d[k] %}
+                    <tr>
+                        <td>{% if color %}{{ sq(color) }}{% endif %}<button type="button" class="dg-btn" {{ 'disabled' if not e.count }} onclick="dgSessions({kind: '{{ k }}'})"
+                            title="{{ 'Sessions with 100 images or fewer: atlases, screening' if k == 'other' else ('Sessions with .mdoc files' if k == 'tomo' else 'Sessions with more than 100 images and no .mdoc files') }}">{{ 'No movies' if k == 'other' else e.label }}</button></td>
+                        <td>{{ '{:,}'.format(e.count) }}</td>
+                        <td>{{ short_number(e.images) if k != 'other' else '–' }}</td>
+                        <td>{{ dsize(e.size) }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <div class="dg-sub mt-2">Tomography: sessions with .mdoc files; its images are tilt images. Sizes in TB = 10<sup>12</sup> bytes.</div>
+    </div>
+</div>
+
+<script>
+    dgGran = {{ gran|tojson }};
+    dgMetric = {{ metric_view|tojson }};
+</script>

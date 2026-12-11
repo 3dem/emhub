@@ -57,8 +57,9 @@
     {% endif %}
 {%- endmacro %}
 
-{# The month groups and rows, for a dialog's modal-body.sdl-body #}
-{% macro rows(groups) -%}
+{# The month groups and rows, for a dialog's modal-body.sdl-body; size_fmt:
+   a function for the sizes (pretty_size by default) #}
+{% macro rows(groups, size_fmt=none) -%}
     <div class="sdl-head">
         <span class="sdl-date">Date</span>
         <span class="sdl-session">Session</span>
@@ -70,7 +71,7 @@
     {% for g in groups %}
         <div class="sdl-month">
             <span>{{ g.month }}</span>
-            <span class="sdl-month-total">{{ g.count }} · {{ g.size|pretty_size }} · {{ images_label(g.images) }}</span>
+            <span class="sdl-month-total">{{ g.count }} · {{ size_fmt(g.size) if size_fmt else g.size|pretty_size }} · {{ images_label(g.images) }}</span>
         </div>
         {% for it in g['items'] %}
             <div class="sdl-row" data-ts="{{ it.date.timestamp()|int if it.date else 0 }}" data-month="{{ g.month }}"
@@ -86,7 +87,7 @@
                 {{ user_cell(it.owner) }}
                 {{ staff_cell(it.staff) }}
                 <span class="sdl-res" title="{{ it.resource }}">{{ it.resource }}</span>
-                <span class="sdl-data"><span>{{ it.size|pretty_size }}</span><span class="lb-muted">{{ images_label(it.images) }}</span></span>
+                <span class="sdl-data"><span>{{ size_fmt(it.size) if size_fmt else it.size|pretty_size }}</span><span class="lb-muted">{{ images_label(it.images) }}</span></span>
             </div>
         {% endfor %}
     {% endfor %}

@@ -1,0 +1,298 @@
+{# Data Generation report: filters (dashboard, instruments, period with the
+   year, quarter and month shortcuts, applied when they change) above the
+   report content, reloaded with 'report_data_generation_content'. Bars,
+   rows and datasets open their sessions ('report_data_generation_sessions'). #}
+{% import "logbooks_macros.html" as lbm %}
+{% import "sessions_dialog_macros.html" as sdl %}
+
+<div class="container-fluid dashboard-content lb-page">
+    <!-- Header -->
+    {% set title = "Data Generation" %}
+    {% include 'include_header.html' %}
+
+    {{ lbm.style() }}
+    {{ sdl.style() }}
+
+<style>
+.dg-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; }
+.dg-label { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.dg-label > span, .dg-k { font-size: 11px; font-weight: 600; color: #71748d; letter-spacing: .04em; text-transform: uppercase; line-height: 1.2; }
+.dg-period { margin-left: auto; }
+.dg-shortcuts { display: grid; grid-template-columns: 64px repeat(12, 30px); grid-template-rows: 24px 24px; gap: 6px 3px; }
+#dg-year { grid-row: 1; grid-column: 1; height: 24px; padding: 0 4px; font-size: 12px; }
+.dg-chip { border: 1px solid #ced4da; border-radius: 999px; padding: 0; font-size: 12px; background: #fff; color: #3d405c;
+    cursor: pointer; text-align: center; line-height: 22px; }
+.dg-chip.dg-y { grid-row: 2; grid-column: 1; font-weight: 600; background: #f4f5fa; }
+.dg-chip.dg-q { font-weight: 600; background: #f4f5fa; }
+.dg-chip:hover:not(:disabled) { border-color: #5969ff; color: #3f4fe0; }
+.dg-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+.dg-chip:disabled { color: #c2c4d2; cursor: default; }
+.dg-chip:focus-visible, .dg-btn:focus-visible { outline: 2px solid #5969ff; outline-offset: 1px; }
+.dg-opt { padding: 0 10px; }
+.dg-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.dg-tile { padding: 9px 14px; min-width: 0; }
+.dg-v { font-size: 21px; font-weight: 600; color: #3d405c; font-variant-numeric: tabular-nums; line-height: 1.3; white-space: nowrap; }
+.dg-note { font-size: 11.5px; color: #71748d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dg-row { display: grid; gap: 10px; margin-top: 10px; }
+.dg-card { padding: 10px 14px; min-width: 0; }
+.dg-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; margin-bottom: 6px; }
+.dg-title { font-size: 13.5px; font-weight: 600; color: #3d405c; margin-right: auto; }
+.dg-legend { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 12px; color: #3d405c; margin-top: 6px; }
+.dg-sq { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
+/* Stacked bars: one column per time step, segments per instrument */
+.dg-chart { position: relative; height: 172px; margin: 14px 0 0 34px; }
+.dg-grid { position: absolute; left: -34px; right: 0; border-top: 1px solid #eef0f5; }
+.dg-grid.dg-base { border-top-color: #d5d8e3; }
+.dg-grid span { position: absolute; left: 0; top: -15px; font-size: 10.5px; color: #71748d; font-variant-numeric: tabular-nums; }
+.dg-bars { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 3px; }
+.dg-col { flex: 1 1 0; min-width: 0; max-width: 56px; height: 100%; margin: 0 auto; display: flex; flex-direction: column-reverse; }
+.dg-col b { font-size: 10.5px; font-weight: 500; color: #71748d; text-align: center; white-space: nowrap; line-height: 14px; }
+.dg-seg { display: block; width: 100%; border: 0; padding: 0; margin-top: 2px; cursor: pointer; min-height: 1px; }
+.dg-seg:first-child { margin-top: 0; }
+.dg-seg.dg-top { border-radius: 4px 4px 0 0; }
+.dg-seg:hover { filter: brightness(0.85); }
+.dg-seg:focus-visible { outline: 2px solid #3d405c; outline-offset: 1px; }
+.dg-total { border: 0; background: none; padding: 0; cursor: pointer; }
+.dg-total:hover b { color: #3f4fe0; }
+.dg-xlabels { display: flex; gap: 3px; margin: 4px 0 0 34px; }
+.dg-xlabels span { flex: 1 1 0; min-width: 0; max-width: 56px; margin: 0 auto; text-align: center; font-size: 11px; color: #71748d; white-space: nowrap; overflow: visible; display: flex; justify-content: center; }
+.dg-table { width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dg-table th { font-size: 11px; font-weight: 600; color: #71748d; padding: 3px 4px; border-bottom: 1px solid #e4e6ef; white-space: nowrap; text-align: right; }
+.dg-table td { padding: 4px 4px; border-top: 1px solid #f0f1f6; white-space: nowrap; text-align: right; color: #3d405c; }
+.dg-table th:first-child, .dg-table td:first-child { text-align: left; }
+.dg-table tr.dg-all td { font-weight: 700; border-top: 1px solid #e4e6ef; }
+.dg-table .dg-name { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.dg-table td.dg-left { text-align: left; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.dg-share { display: inline-block; width: 30px; height: 6px; border-radius: 3px; background: #eef0f5; vertical-align: 1px; margin-right: 4px; overflow: hidden; }
+.dg-share span { display: block; height: 6px; border-radius: 3px; }
+.dg-btn { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: inherit; max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 3px; }
+.dg-btn:hover { color: #3f4fe0; text-decoration: underline; }
+.dg-labs { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; font-size: 12px; }
+.dg-labs > div { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid #f0f1f6; padding: 3px 0; min-width: 0; }
+.dg-labs b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dg-hist { display: flex; height: 140px; align-items: flex-end; gap: 4px; border-bottom: 1px solid #d5d8e3; }
+.dg-hbar { flex: 1 1 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border: 0; background: none; padding: 0 3px; cursor: pointer; }
+.dg-hbar b { font-size: 11px; font-weight: 500; color: #3d405c; }
+.dg-hbar div { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: #5969ff; }
+.dg-hbar:hover div { background: #3f4fe0; }
+.dg-hbar:disabled { cursor: default; }
+.dg-hbar:disabled div { background: #e1e2ee; }
+.dg-split { display: flex; gap: 2px; height: 12px; border-radius: 4px; overflow: hidden; margin: 4px 0 8px; }
+.dg-sub { font-size: 11.5px; color: #71748d; }
+.dg-loading { opacity: .5; }
+</style>
+
+    <div class="lb-panel dg-filters">
+        {% if dashboards %}
+            <label class="dg-label"><span>Dashboard</span>
+                <select id="dg-dashboard" class="selectpicker" data-width="130px" title="Select a dashboard...">
+                    {% for d in dashboards %}
+                        <option value="{{ d.id }}" {{ 'selected' if dashboard and d.id == dashboard.id }}>{{ d.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+        {% endif %}
+        <label class="dg-label"><span>Instruments</span>
+            <select id="selectpicker-resource" class="selectpicker show-tick" data-width="190px" data-key="resource_id"
+                    title="Select instruments..." multiple data-actions-box="true"
+                    data-selected-text-format="count > 3" data-count-selected-text="{0} instruments">
+                {% for rid in shown_resources %}
+                    {% set r = resources_dict[rid] %}
+                    <option {{ 'selected' if rid in selected_resources }} value="{{ rid }}" title="{{ r['name'] }}" data-content="<span class='dg-sq' style='background: {{ colors[rid] }}'></span>{{ r['name'] }}">{{ r['name'] }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="dg-label dg-period"><span>Period</span>
+            <input class="form-control form-control-sm" type="text" id="daterange" style="width: 180px" value="{{ start }} - {{ end }}" />
+        </label>
+
+        <div class="dg-shortcuts" role="group" aria-label="Period shortcuts">
+            <select id="dg-year" class="form-control form-control-sm" aria-label="Year"></select>
+            <button type="button" class="dg-chip dg-y" data-key="Year" onclick="dgShortcut('Year')" title="The whole year">Year</button>
+            {% for q in ['Q1', 'Q2', 'Q3', 'Q4'] %}
+                <button type="button" class="dg-chip dg-q" style="grid-column: {{ 3 * loop.index0 + 2 }} / span 3" data-key="{{ q }}" onclick="dgShortcut('{{ q }}')">{{ q }}</button>
+            {% endfor %}
+            {% for m in ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] %}
+                <button type="button" class="dg-chip" style="grid-row: 2; grid-column: {{ loop.index + 1 }}" data-key="{{ m }}" onclick="dgShortcut('{{ m }}')">{{ m }}</button>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div id="report-content">
+        {% include 'report_data_generation_content.html' %}
+    </div>
+</div>
+
+<div class="modal fade" id="dg-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document" style="max-width: {{ sdl.dialog_width }}">
+        <div class="modal-content"></div>
+    </div>
+</div>
+
+<script>
+    var start_date = {{ start|tojson }};
+    var end_date = {{ end|tojson }};
+    var DG_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    // Chart options (kept when the filters change; the time step falls
+    // back to the default one when the period does not allow it)
+    var dgGran = {{ gran|tojson }};
+    var dgMetric = {{ metric_view|tojson }};
+
+    $('#selectpicker-resource').selectpicker();
+
+    // Years for the shortcuts: this year and the four before, plus the one shown
+    (function () {
+        var shown = parseInt(start_date.substr(0, 4)), now = new Date().getFullYear();
+        var years = [];
+        for (var y = now; y >= now - 4; --y) years.push(y);
+        if (years.indexOf(shown) < 0) years.push(shown);
+        years.sort().reverse().forEach(function (y) {
+            $('#dg-year').append($('<option>').val(y).text(y).prop('selected', y === shown));
+        });
+    })();
+
+    $('#daterange').daterangepicker({
+        "locale": {
+            "format": "YYYY/MM/DD",
+            "firstDay": 1
+        },
+        opens: 'left',
+        ranges: {
+            'Last 30 Days': [moment().subtract(29, 'days'), moment()],
+            'Last 6 Months': [moment().subtract(6, 'months'), moment()],
+            'This Year': [moment().startOf('year'), moment().endOf('year')],
+            'Last Year': [moment().subtract(1, 'year').startOf('year'), moment().subtract(1, 'year').endOf('year')],
+            'All': [moment('2020-01-01'), moment().endOf('year')]
+        }
+    }, function(start, end, label) {
+        start_date = start.format('YYYY/MM/DD');
+        end_date = end.format('YYYY/MM/DD');
+        dgGran = null;  // the default one of the new period
+        updateReport();
+    });
+
+    // Instruments: reload when the dropdown closes with a different selection
+    var dgResources = JSON.stringify($('#selectpicker-resource').selectpicker('val'));
+    $('#selectpicker-resource').on('hidden.bs.select', function () {
+        var val = JSON.stringify($(this).selectpicker('val'));
+        if (val !== dgResources) {
+            dgResources = val;
+            updateReport();
+        }
+    });
+
+    // Dashboard: show its instruments, all selected, and reload
+    var DG_DASHBOARDS = {{ dashboards|tojson }};
+    var DG_RESOURCES = {
+        {% for d in dashboards %}{% for rid in d.instruments %}{% set r = resources_dict[rid] %}
+        "{{ rid }}": {name: {{ r['name']|tojson }}, color: {{ colors[rid]|tojson }}},{% endfor %}{% endfor %}
+    };
+    $('#dg-dashboard').selectpicker();
+    $('#dg-dashboard').on('changed.bs.select', function () {
+        var did = $(this).selectpicker('val');
+        var d = DG_DASHBOARDS.find(function (x) { return String(x.id) === did; });
+        var select = $('#selectpicker-resource').empty();
+        (d ? d.instruments : []).forEach(function (rid) {
+            var r = DG_RESOURCES[rid];
+            if (!r) return;
+            var dot = "<span class='dg-sq' style='background: " + r.color + "'></span>";
+            select.append($('<option>').val(rid).text(r.name).attr('title', r.name).attr('data-content', dot + $('<span>').text(r.name).html())
+                .prop('selected', true));
+        });
+        select.selectpicker('refresh');
+        dgResources = JSON.stringify(select.selectpicker('val'));
+        updateReport();
+    });
+
+    // Another year: same quarter or month in that year
+    $('#dg-year').on('change', function () {
+        var active = $('.dg-shortcuts .dg-chip.active').data('key');
+        if (active) dgShortcut(active);
+    });
+
+    /* [first month, last month] of a shortcut key (Year, Q1..Q4, Jan..Dec) */
+    function shortcutMonths(key) {
+        if (key === 'Year')
+            return [0, 11];
+        if (key[0] === 'Q') {
+            var q = parseInt(key[1]) - 1;
+            return [3 * q, 3 * q + 2];
+        }
+        var m = DG_MONTHS.indexOf(key);
+        return [m, m];
+    }
+
+    function dgShortcut(key) {
+        var months = shortcutMonths(key);
+        var year = parseInt($('#dg-year').val());
+        var start = new Date(year, months[0], 1);
+        var end = new Date(year, months[1] + 1, 0);  // last day of the month
+        start_date = dateStr(start);
+        end_date = dateStr(end);
+        $('#daterange').data('daterangepicker').setStartDate(start);
+        $('#daterange').data('daterangepicker').setEndDate(end);
+        dgGran = null;
+        updateReport();
+    }
+
+    /* Highlight the shortcut that matches the period, if any */
+    function markShortcut() {
+        $('.dg-shortcuts .dg-chip').removeClass('active').attr('aria-pressed', 'false');
+        var year = parseInt($('#dg-year').val());
+        $('.dg-shortcuts .dg-chip').each(function () {
+            var months = shortcutMonths($(this).data('key'));
+            if (dateStr(new Date(year, months[0], 1)) === start_date &&
+                dateStr(new Date(year, months[1] + 1, 0)) === end_date)
+                $(this).addClass('active').attr('aria-pressed', 'true');
+        });
+    }
+
+    function getArgs() {
+        var args = {
+            start: start_date,
+            end: end_date,
+            // As JSON: a plain array would be posted as 'selected_resources[]'
+            selected_resources: JSON.stringify(($('#selectpicker-resource').selectpicker('val') || []).map(Number)),
+            metric_view: dgMetric
+        };
+        if (dgGran) args.gran = dgGran;
+        return args;
+    }
+
+    /* Chart options: metric (size, images, sessions) and time step */
+    function dgOption(name, value) {
+        if (name === 'metric') dgMetric = value;
+        else dgGran = value;
+        updateReport();
+    }
+
+    /* Each reload has its number, so a late answer of a previous one is dropped */
+    var dgLoad = 0;
+
+    function updateReport() {
+        markShortcut();
+        var load = ++dgLoad;
+        $('#report-content').addClass('dg-loading');
+        get_ajax_content('report_data_generation_content', getArgs()).done(function (html) {
+            if (load === dgLoad)
+                $('#report-content').html(html).removeClass('dg-loading');
+        }).fail(ajax_request_failed);
+    }
+
+    /* Sessions of a bar, row or dataset: the filters plus `extra`
+       (rid, bucket, kind, bin, pi, order) */
+    function dgSessions(extra) {
+        var args = Object.assign(getArgs(), extra || {});
+        var content = $('#dg-modal .modal-content').empty()
+            .append('<div class="modal-body lb-muted" style="font-size: 13px">Loading the sessions…</div>');
+        $('#dg-modal').modal('show');
+        get_ajax_content('report_data_generation_sessions', args).done(function (html) {
+            content.html(html);
+            // Sessions open in a new window, keeping the report
+            content.find('.sdl-body a[href]').attr({target: '_blank', rel: 'noopener'});
+        }).fail(ajax_request_failed);
+    }
+
+    markShortcut();
+</script>

@@ -421,34 +421,7 @@ def register_content(dc):
         selected_entry = None
         resources_data_usage = defaultdict(lambda: list())
 
-        all_resources = dc.get_resources()['resources']
-        # All resources, an instrument of a dashboard may not be in the list
-        resources_dict = {r['id']: r for r in all_resources}
-        report_resources = (dm.get_config('reports') or {}).get('resources')
-        if report_resources is not None:
-            resources = [r for r in all_resources
-                         if r['name'] in report_resources]
-        else:
-            # The instruments of the dashboards (config:resources), in order
-            from emhub.data.resource_dashboards import get_dashboards
-            ids = []
-            for d in get_dashboards(dm):
-                ids.extend(i for i in d['instruments']
-                           if i in resources_dict and i not in ids)
-            resources = ([resources_dict[i] for i in ids] if ids
-                         else all_resources)
-        # Only resources with any of these tags (e.g. microscopes for the
-        # Sessions Overview), also when selecting all of them by default
-        if resource_tags := kwargs.get('resource_tags'):
-            resources = [r for r in resources
-                         if set(r['tags'].split()) & set(resource_tags)]
-
-        if 'r' in kwargs:
-            selected_resources = [int(v) for v in kwargs['r'].split(',')]
-        elif 'selected_resources' in kwargs:
-            selected_resources = [int(v) for v in json.loads(kwargs['selected_resources'])]
-        else:
-            selected_resources = [r['id'] for r in resources]
+        resources_dict, resources, selected_resources = _report_resources(kwargs)
 
         def _entry(key, label, app='', email='', total_days=0, color=''):
             return {
@@ -696,6 +669,42 @@ def register_content(dc):
                      'view': ('matrix' if kwargs.get('view') == 'matrix'
                               else 'pie')})
         return data
+
+    def _report_resources(kwargs):
+        """ Instruments of the reports: (resources_dict with all the
+        resources, the ones of the reports (config:reports 'resources',
+        else the instruments of the dashboards, in order; only the ones
+        with any of kwargs['resource_tags']), the selected ids). """
+        dm = dc.app.dm
+        all_resources = dc.get_resources()['resources']
+        # All resources, an instrument of a dashboard may not be in the list
+        resources_dict = {r['id']: r for r in all_resources}
+        report_resources = (dm.get_config('reports') or {}).get('resources')
+        if report_resources is not None:
+            resources = [r for r in all_resources
+                         if r['name'] in report_resources]
+        else:
+            # The instruments of the dashboards (config:resources), in order
+            from emhub.data.resource_dashboards import get_dashboards
+            ids = []
+            for d in get_dashboards(dm):
+                ids.extend(i for i in d['instruments']
+                           if i in resources_dict and i not in ids)
+            resources = ([resources_dict[i] for i in ids] if ids
+                         else all_resources)
+        # Only resources with any of these tags (e.g. microscopes for the
+        # Sessions Overview), also when selecting all of them by default
+        if resource_tags := kwargs.get('resource_tags'):
+            resources = [r for r in resources
+                         if set(r['tags'].split()) & set(resource_tags)]
+
+        if 'r' in kwargs:
+            selected_resources = [int(v) for v in kwargs['r'].split(',')]
+        elif 'selected_resources' in kwargs:
+            selected_resources = [int(v) for v in json.loads(kwargs['selected_resources'])]
+        else:
+            selected_resources = [r['id'] for r in resources]
+        return resources_dict, resources, selected_resources
 
     def _report_dashboards(dashboard_id, resources_dict):
         """ Dashboards (config:resources) the user can see, each with its
@@ -1024,6 +1033,289 @@ def register_content(dc):
     @dc.content
     def report_sessions_distribution_content(**kwargs):
         return report_sessions_distribution(**kwargs)
+
+    def _data_generation_filters(kwargs):
+        """ Filters of the Data Generation report: period (local dates,
+        this year by default), dashboards and instruments with sessions
+        (microscopes and FIB-SEMs), the selected ones, their chart colours
+        and the time step ('day', 'month' or 'year') of the charts. """
+        from .report_data import granularities
+
+        dm = dc.app.dm
+        today = dm.dt_as_local(dm.now()).date()
+
+        def _date(key, default):
+            v = kwargs.get(key)
+            return (datetime_from_isoformat(v.replace('/', '-')).date()
+                    if v else default)
+
+        start = _date('start', dt.date(today.year, 1, 1))
+        end = _date('end', dt.date(today.year, 12, 31))
+        if end < start:
+            start, end = end, start
+
+        args = {k: v for k, v in kwargs.items() if k != 'selected_resources'}
+        args['resource_tags'] = SESSION_RESOURCE_TAGS
+        resources_dict, resources, _ = _report_resources(args)
+        tagged = [r['id'] for r in resources]
+        tags = set(SESSION_RESOURCE_TAGS)
+        dashboards, dashboard = _report_dashboards(kwargs.get('dashboard_id'),
+                                                   resources_dict)
+        # Only the instruments with sessions of each dashboard
+        for d in dashboards:
+            d['instruments'] = [
+                rid for rid in d['instruments']
+                if set(resources_dict[rid]['tags'].split()) & tags]
+        dashboards = [d for d in dashboards if d['instruments']]
+        if dashboard is not None and dashboard not in dashboards:
+            dashboard = dashboards[0] if dashboards else None
+        shown = dashboard['instruments'] if dashboard else tagged
+
+        if 'selected_resources' in kwargs:
+            selected = [int(v) for v in json.loads(kwargs['selected_resources'])]
+        else:
+            selected = list(shown)
+        selected = [rid for rid in selected if rid in resources_dict]
+
+        default_gran, grans = granularities(start, end)
+        gran = kwargs.get('gran')
+        if gran not in grans:
+            gran = default_gran
+        return {
+            'start': start.strftime('%Y/%m/%d'),
+            'end': end.strftime('%Y/%m/%d'),
+            'start_date': start,
+            'end_date': end,
+            'today': today,
+            'resources_dict': resources_dict,
+            'dashboards': dashboards,
+            'dashboard': dashboard,
+            'shown_resources': shown,
+            'selected_resources': selected,
+            # Report instruments, then the others of the dashboards
+            'instrument_order': list(dict.fromkeys(
+                tagged + [rid for d in dashboards for rid in d['instruments']])),
+            'gran': gran,
+            'grans': grans,
+            'metric_view': (kwargs.get('metric_view')
+                            if kwargs.get('metric_view') in ('size', 'images', 'sessions')
+                            else 'size'),
+        }
+
+    def _data_generation_items(filters, dialog=False):
+        """ Sessions of the selected instruments whose (local) start date
+        is in the period, as report items, and the date of the first
+        session of each selected instrument (to count its days in
+        service; None for the other instruments with sessions).
+        With dialog=True the items have what the sessions dialog shows. """
+        from .report_sessions import session_people
+        from .report_data import session_kind
+
+        dm = dc.app.dm
+        rids = set(filters['selected_resources'])
+        start, end = filters['start_date'], filters['end_date']
+        resources_dict = filters['resources_dict']
+        users = {u.id: u for u in dm.get_users()}
+        sessions = dm.get_sessions()
+        # Set s.booking for all sessions at once (instead of a query each)
+        dm.preload_bookings_sessions(dm.get_bookings(), sessions)
+
+        first_dates = {}
+        items = []
+        for s in sessions:
+            if s.start is None:
+                continue
+            if s.resource_id not in rids:
+                first_dates.setdefault(s.resource_id, None)
+                continue
+            local = dm.dt_as_local(s.start)
+            d = local.date()
+            if first_dates.get(s.resource_id) is None or d < first_dates[s.resource_id]:
+                first_dates[s.resource_id] = d
+            if d < start or d > end:
+                continue
+            extra = s.extra or {}
+            raw = extra.get('raw') or {}
+            b = s.booking
+            owner_id = int(extra.get('owner_id') or 0)
+            owner = users.get(owner_id) or (b.owner if b else None)
+            images = raw.get('movies') or 0
+            it = {
+                'session': s,
+                'date': local,
+                'rid': s.resource_id,
+                'resource': resources_dict.get(s.resource_id, {}).get('name', ''),
+                'size': s.total_size,
+                'images': images,
+                'kind': session_kind(raw.get('files'), images),
+                'owner': owner,
+                'pi': owner.get_pi() if owner else None,
+            }
+            if dialog:
+                it['staff'] = session_people(b)[1]
+                it['can_view'] = dm.can_view_session(s)
+            items.append(it)
+        return items, first_dates
+
+    def _data_generation(**kwargs):
+        """ Data Generation report: data (decimal TB) and images of the
+        sessions in the period, over time and per instrument. """
+        from .report_data import (TB, TIB, time_buckets, aggregate, summary,
+                                  per_day, size_bins, kinds, top_groups,
+                                  nice_max, decimal_size, short_number,
+                                  chart_colors, in_service_since, tick_label)
+
+        dc.check_user_access('usage_report')
+        data = _data_generation_filters(kwargs)
+        items, first_dates = _data_generation_items(data)
+        rids = data['selected_resources']
+        resources_dict = data['resources_dict']
+        start, end, today = data['start_date'], data['end_date'], data['today']
+        gran, metric = data['gran'], data['metric_view']
+        # Colours in a fixed order, so they don't change with the filters:
+        # the instruments with sessions first (in the report order)
+        order = data['instrument_order']
+        data['colors'] = chart_colors(
+            [rid for rid in order if rid in first_dates] +
+            [rid for rid in order if rid not in first_dates], resources_dict)
+
+        total = summary(items)
+        total['per_day'], total['images_per_day'], total['days'] = per_day(
+            total['size'], total['images'], start, end, today=today)
+
+        # Per instrument, in the order of the selection
+        instruments, no_data = [], []
+        for rid in rids:
+            r_items = [it for it in items if it['rid'] == rid]
+            if not r_items:
+                no_data.append(resources_dict[rid]['name'])
+                continue
+            row = summary(r_items)
+            row.update({'rid': rid, 'name': resources_dict[rid]['name'],
+                        'color': data['colors'].get(rid),
+                        'share': row['size'] / total['size'] if total['size'] else 0})
+            row['since'] = in_service_since(start, first_dates.get(rid))
+            row['per_day'], _, row['days'] = per_day(
+                row['size'], row['images'], start, end, row['since'], today)
+            instruments.append(row)
+        chart_rids = [r['rid'] for r in instruments]
+
+        # Data, images or sessions per time step, stacked by instrument
+        buckets = aggregate(items, chart_rids, time_buckets(start, end, gran), gran)
+        div = TB if metric == 'size' else 1
+        vmax, ticks = nice_max(max([b['total'][metric] for b in buckets] or [0]) / div)
+        for b in buckets:
+            b['segments'] = [{'rid': rid, 'value': b['values'][rid][metric],
+                              'frac': b['values'][rid][metric] / div / vmax}
+                             for rid in chart_rids if b['values'][rid][metric]]
+            b['frac'] = b['total'][metric] / div / vmax
+
+        def _metric_label(v):
+            if metric == 'size':
+                return decimal_size(v)
+            return short_number(v)
+
+        bins = size_bins(items)
+        for b in bins:
+            b.pop('items')
+        labs = top_groups(items, lambda it: it['pi'].id if it['pi'] else None, 4)
+        pis = {it['pi'].id: it['pi'] for it in items if it['pi']}
+        for g in labs:
+            g['name'] = pis[g['key']].name
+        largest = sorted((it for it in items if it['size']),
+                         key=lambda it: -it['size'])[:6]
+        for it in largest:
+            it['can_view'] = dc.app.dm.can_view_session(it['session'])
+
+        data.update({
+            'total': total,
+            'tib': total['size'] / TIB,
+            'instruments': instruments,
+            'no_data': no_data,
+            'buckets': buckets,
+            'few_buckets': len(buckets) <= 24,
+            'ticks': [{'value': t, 'label': tick_label(t)} for t in ticks],
+            'vmax': vmax,
+            'metric_label': _metric_label,
+            'size_bins': bins,
+            'size_bins_max': max([b['count'] for b in bins] or [0]),
+            'kinds': kinds(items),
+            'labs': labs,
+            'largest': largest,
+            'dsize': decimal_size,
+            'short_number': short_number,
+            'TB': TB,
+        })
+        return data
+
+    @dc.content
+    def report_data_generation(**kwargs):
+        """ Data Generation report page: filters and the report content. """
+        return _data_generation(**kwargs)
+
+    @dc.content
+    def report_data_generation_content(**kwargs):
+        return _data_generation(**kwargs)
+
+    @dc.content
+    def report_data_generation_sessions(**kwargs):
+        """ Sessions dialog of the Data Generation report: the sessions of
+        a time step ('bucket' of 'gran'), an instrument ('rid'), a kind
+        (spa, tomo, other), a size bin ('bin'), a PI ('pi'), or all of them
+        ('order': 'size' for the largest first). """
+        from .project_activity import group_sessions_by_month
+        from .report_data import (KINDS, decimal_size, bucket_key,
+                                  size_bin_index, size_bins)
+
+        dc.check_user_access('usage_report')
+        filters = _data_generation_filters(kwargs)
+        items, _ = _data_generation_items(filters, dialog=True)
+        resources_dict = filters['resources_dict']
+        gran = filters['gran']
+        parts = []
+
+        if rid := int(kwargs.get('rid') or 0):
+            items = [it for it in items if it['rid'] == rid]
+            parts.append(resources_dict.get(rid, {}).get('name', ''))
+        if bucket := kwargs.get('bucket'):
+            items = [it for it in items if bucket_key(it['date'], gran) == bucket]
+            fmt = {'day': '%Y-%m-%d', 'month': '%Y-%m', 'year': '%Y'}[gran]
+            label = {'day': '%b %-d, %Y', 'month': '%B %Y', 'year': '%Y'}[gran]
+            parts.append(dt.datetime.strptime(bucket, fmt).strftime(label))
+        if kind := kwargs.get('kind'):
+            items = [it for it in items if it['kind'] == kind]
+            parts.append(KINDS.get(kind, kind))
+        if (b := kwargs.get('bin')) not in (None, ''):
+            b = int(b)
+            items = [it for it in items
+                     if it['kind'] != 'other' and size_bin_index(it['size']) == b]
+            parts.append(size_bins([])[b]['label'] + ' TB per session')
+        if pi := int(kwargs.get('pi') or 0):
+            items = [it for it in items if it['pi'] and it['pi'].id == pi]
+            if items:
+                parts.append(items[0]['pi'].name + ' lab')
+
+        by_size = kwargs.get('order') == 'size'
+        if by_size:
+            items = sorted(items, key=lambda it: -(it['size'] or 0))
+            groups = [{'month': 'Largest first', 'count': len(items),
+                       'images': sum(it['images'] for it in items),
+                       'size': sum(it['size'] or 0 for it in items),
+                       'items': items}] if items else []
+            parts.append('largest first')
+        else:
+            groups = group_sessions_by_month(items)
+
+        return {
+            'title': ' · '.join(p for p in parts if p) or 'All sessions',
+            'count': len(items),
+            'size': sum(it['size'] or 0 for it in items),
+            'images': sum(it['images'] for it in items),
+            'groups': groups,
+            'start_date': filters['start_date'],
+            'end_date': filters['end_date'],
+            'dsize': decimal_size,
+        }
 
     def _activity_labs():
         """ Labs of the Labs Activity report: the ones of get_pi_labs (all
