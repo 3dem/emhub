@@ -2,6 +2,7 @@
    quarter and month shortcuts, applied when they change) and one card per
    selected instrument, each loaded with 'report_microscopes_usage_content'. #}
 {% import "logbooks_macros.html" as lbm %}
+{% import "period_macros.html" as pm %}
 {% import "sessions_dialog_macros.html" as sdl %}
 
 <div class="container-fluid dashboard-content lb-page">
@@ -10,6 +11,8 @@
     {% include 'include_header.html' %}
 
     {{ lbm.style() }}
+    {{ pm.style() }}
+    {{ pm.script() }}
     {{ sdl.style() }}
 
 <style>
@@ -17,15 +20,6 @@
 .mu-label { display: flex; flex-direction: column; gap: 2px; margin: 0; }
 .mu-label > span { font-size: 11px; font-weight: 600; color: #71748d; letter-spacing: .04em; text-transform: uppercase; line-height: 1.2; }
 .mu-period { margin-left: auto; }
-.mu-shortcuts { display: grid; grid-template-columns: 64px repeat(12, 30px); grid-template-rows: 24px 24px; gap: 6px 3px; }
-#mu-year { grid-row: 1; grid-column: 1; height: 24px; padding: 0 4px; font-size: 12px; }
-.mu-chip.mu-y { grid-row: 2; grid-column: 1; font-weight: 600; background: #f4f5fa; }
-.mu-chip { border: 1px solid #ced4da; border-radius: 999px; padding: 0; font-size: 12px; background: #fff; color: #3d405c;
-    cursor: pointer; text-align: center; line-height: 22px; }
-.mu-chip.mu-q { font-weight: 600; background: #f4f5fa; }
-.mu-chip:hover { border-color: #5969ff; color: #3f4fe0; }
-.mu-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
-.mu-chip:focus-visible { outline: 2px solid #5969ff; outline-offset: 1px; }
 .mu-card { padding: 12px 16px; margin-top: 10px; }
 .mu-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 6px; }
 .mu-name { font-size: 15px; font-weight: 600; color: #3d405c; }
@@ -115,20 +109,8 @@ table.mu-mx tfoot td { padding-top: 3px; border-top: 1px solid #e4e6ef; font-wei
                 {% endfor %}
             </select>
         </label>
-        <label class="mu-label mu-period"><span>Period</span>
-            <input class="form-control form-control-sm" type="text" id="daterange" style="width: 180px" value="{{ start }} - {{ end }}" />
-        </label>
-
-        <div class="mu-shortcuts" role="group" aria-label="Period shortcuts">
-            <select id="mu-year" class="form-control form-control-sm" aria-label="Year"></select>
-            <button type="button" class="mu-chip mu-y" data-key="Year" onclick="reportShortcut('Year')" title="The whole year">Year</button>
-            {% for q in ['Q1', 'Q2', 'Q3', 'Q4'] %}
-                <button type="button" class="mu-chip mu-q" style="grid-column: {{ 3 * loop.index0 + 2 }} / span 3" data-key="{{ q }}" onclick="reportShortcut('{{ q }}')">{{ q }}</button>
-            {% endfor %}
-            {% for m in ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] %}
-                <button type="button" class="mu-chip" style="grid-row: 2; grid-column: {{ loop.index + 1 }}" data-key="{{ m }}" onclick="reportShortcut('{{ m }}')">{{ m }}</button>
-            {% endfor %}
-        </div>
+        {{ pm.input(start, end, cls='mu-period') }}
+        {{ pm.shortcuts() }}
     </div>
 
     <div id="report-content"></div>
@@ -143,37 +125,16 @@ table.mu-mx tfoot td { padding-top: 3px; border-top: 1px solid #e4e6ef; font-wei
 <script>
     var start_date = dateStr(new Date({{ start|tojson }}));
     var end_date = dateStr(new Date({{ end|tojson }}));
-    var MU_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
     $('#selectpicker-resource').selectpicker();
 
-    // Years for the shortcuts: this year and the four before, plus the one shown
-    (function () {
-        var shown = new Date(start_date).getFullYear(), now = new Date().getFullYear();
-        var years = [];
-        for (var y = now; y >= now - 4; --y) years.push(y);
-        if (years.indexOf(shown) < 0) years.push(shown);
-        years.sort().reverse().forEach(function (y) {
-            $('#mu-year').append($('<option>').val(y).text(y).prop('selected', y === shown));
-        });
-    })();
-
-    $('#daterange').daterangepicker({
-        "locale": {
-            "format": "YYYY/MM/DD",
-            "firstDay": 1
-        },
-        opens: 'left',
-        ranges: {
-            'Last 30 Days': [moment().subtract(29, 'days'), moment()],
-            'Last 6 Months': [moment().subtract(6, 'months'), moment()],
-            'This Year': [moment().startOf('year'), moment().endOf('year')],
-            'Last Year': [moment().subtract(1, 'year').startOf('year'), moment().subtract(1, 'year').endOf('year')]
+    periodSelector({
+        start: start_date, end: end_date,
+        onChange: function (start, end) {
+            start_date = start;
+            end_date = end;
+            updateReport();
         }
-    }, function(start, end, label) {
-        start_date = start.format('YYYY/MM/DD');
-        end_date = end.format('YYYY/MM/DD');
-        updateReport();
     });
 
     // Instruments: reload when the dropdown closes with a different selection
@@ -208,48 +169,6 @@ table.mu-mx tfoot td { padding-top: 3px; border-top: 1px solid #e4e6ef; font-wei
         muResources = JSON.stringify(select.selectpicker('val'));
         updateReport();
     });
-
-    // Another year: same quarter or month in that year
-    $('#mu-year').on('change', function () {
-        var active = $('.mu-chip.active').data('key');
-        if (active) reportShortcut(active);
-    });
-
-    /* [first month, last month] of a shortcut key (Year, Q1..Q4, Jan..Dec) */
-    function shortcutMonths(key) {
-        if (key === 'Year')
-            return [0, 11];
-        if (key[0] === 'Q') {
-            var q = parseInt(key[1]) - 1;
-            return [3 * q, 3 * q + 2];
-        }
-        var m = MU_MONTHS.indexOf(key);
-        return [m, m];
-    }
-
-    function reportShortcut(key) {
-        var months = shortcutMonths(key);
-        var year = parseInt($('#mu-year').val());
-        var start = new Date(year, months[0], 1);
-        var end = new Date(year, months[1] + 1, 0);  // last day of the month
-        start_date = dateStr(start);
-        end_date = dateStr(end);
-        $('#daterange').data('daterangepicker').setStartDate(start);
-        $('#daterange').data('daterangepicker').setEndDate(end);
-        updateReport();
-    }
-
-    /* Highlight the shortcut that matches the period, if any */
-    function markShortcut() {
-        $('.mu-chip').removeClass('active').attr('aria-pressed', 'false');
-        var year = parseInt($('#mu-year').val());
-        $('.mu-chip').each(function () {
-            var months = shortcutMonths($(this).data('key'));
-            if (dateStr(new Date(year, months[0], 1)) === start_date &&
-                dateStr(new Date(year, months[1] + 1, 0)) === end_date)
-                $(this).addClass('active').attr('aria-pressed', 'true');
-        });
-    }
 
     function getArgs() {
         return {
@@ -320,7 +239,6 @@ table.mu-mx tfoot td { padding-top: 3px; border-top: 1px solid #e4e6ef; font-wei
     var muLoad = 0;
 
     function updateReport() {
-        markShortcut();
         ++muLoad;
         var selected = ($('#selectpicker-resource').selectpicker('val') || []).map(String);
         var content = $('#report-content').empty();

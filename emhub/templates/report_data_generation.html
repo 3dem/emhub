@@ -3,6 +3,7 @@
    report content, reloaded with 'report_data_generation_content'. Bars,
    rows and datasets open their sessions ('report_data_generation_sessions'). #}
 {% import "logbooks_macros.html" as lbm %}
+{% import "period_macros.html" as pm %}
 {% import "sessions_dialog_macros.html" as sdl %}
 
 <div class="container-fluid dashboard-content lb-page">
@@ -11,6 +12,8 @@
     {% include 'include_header.html' %}
 
     {{ lbm.style() }}
+    {{ pm.style() }}
+    {{ pm.script() }}
     {{ sdl.style() }}
 
 <style>
@@ -18,12 +21,8 @@
 .dg-label { display: flex; flex-direction: column; gap: 2px; margin: 0; }
 .dg-label > span, .dg-k { font-size: 11px; font-weight: 600; color: #71748d; letter-spacing: .04em; text-transform: uppercase; line-height: 1.2; }
 .dg-period { margin-left: auto; }
-.dg-shortcuts { display: grid; grid-template-columns: 64px repeat(12, 30px); grid-template-rows: 24px 24px; gap: 6px 3px; }
-#dg-year { grid-row: 1; grid-column: 1; height: 24px; padding: 0 4px; font-size: 12px; }
 .dg-chip { border: 1px solid #ced4da; border-radius: 999px; padding: 0; font-size: 12px; background: #fff; color: #3d405c;
     cursor: pointer; text-align: center; line-height: 22px; }
-.dg-chip.dg-y { grid-row: 2; grid-column: 1; font-weight: 600; background: #f4f5fa; }
-.dg-chip.dg-q { font-weight: 600; background: #f4f5fa; }
 .dg-chip:hover:not(:disabled) { border-color: #5969ff; color: #3f4fe0; }
 .dg-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
 .dg-chip:disabled { color: #c2c4d2; cursor: default; }
@@ -125,20 +124,8 @@ table.dg-mx thead th.dg-mx-tot { text-align: right; font-weight: 600; }
                 {% endfor %}
             </select>
         </label>
-        <label class="dg-label dg-period"><span>Period</span>
-            <input class="form-control form-control-sm" type="text" id="daterange" style="width: 180px" value="{{ start }} - {{ end }}" />
-        </label>
-
-        <div class="dg-shortcuts" role="group" aria-label="Period shortcuts">
-            <select id="dg-year" class="form-control form-control-sm" aria-label="Year"></select>
-            <button type="button" class="dg-chip dg-y" data-key="Year" onclick="dgShortcut('Year')" title="The whole year">Year</button>
-            {% for q in ['Q1', 'Q2', 'Q3', 'Q4'] %}
-                <button type="button" class="dg-chip dg-q" style="grid-column: {{ 3 * loop.index0 + 2 }} / span 3" data-key="{{ q }}" onclick="dgShortcut('{{ q }}')">{{ q }}</button>
-            {% endfor %}
-            {% for m in ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] %}
-                <button type="button" class="dg-chip" style="grid-row: 2; grid-column: {{ loop.index + 1 }}" data-key="{{ m }}" onclick="dgShortcut('{{ m }}')">{{ m }}</button>
-            {% endfor %}
-        </div>
+        {{ pm.input(start, end, cls='dg-period') }}
+        {{ pm.shortcuts() }}
     </div>
 
     <div id="report-content">
@@ -155,7 +142,6 @@ table.dg-mx thead th.dg-mx-tot { text-align: right; font-weight: 600; }
 <script>
     var start_date = {{ start|tojson }};
     var end_date = {{ end|tojson }};
-    var DG_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     // Chart options (kept when the filters change; the time step falls
     // back to the default one when the period does not allow it)
     var dgGran = {{ gran|tojson }};
@@ -163,35 +149,14 @@ table.dg-mx thead th.dg-mx-tot { text-align: right; font-weight: 600; }
 
     $('#selectpicker-resource').selectpicker();
 
-    // Years for the shortcuts: this year and the four before, plus the one shown
-    (function () {
-        var shown = parseInt(start_date.substr(0, 4)), now = new Date().getFullYear();
-        var years = [];
-        for (var y = now; y >= now - 4; --y) years.push(y);
-        if (years.indexOf(shown) < 0) years.push(shown);
-        years.sort().reverse().forEach(function (y) {
-            $('#dg-year').append($('<option>').val(y).text(y).prop('selected', y === shown));
-        });
-    })();
-
-    $('#daterange').daterangepicker({
-        "locale": {
-            "format": "YYYY/MM/DD",
-            "firstDay": 1
-        },
-        opens: 'left',
-        ranges: {
-            'Last 30 Days': [moment().subtract(29, 'days'), moment()],
-            'Last 6 Months': [moment().subtract(6, 'months'), moment()],
-            'This Year': [moment().startOf('year'), moment().endOf('year')],
-            'Last Year': [moment().subtract(1, 'year').startOf('year'), moment().subtract(1, 'year').endOf('year')],
-            'All': [moment('2020-01-01'), moment().endOf('year')]
+    periodSelector({
+        start: start_date, end: end_date,
+        onChange: function (start, end) {
+            start_date = start;
+            end_date = end;
+            dgGran = null;  // the default one of the new period
+            updateReport();
         }
-    }, function(start, end, label) {
-        start_date = start.format('YYYY/MM/DD');
-        end_date = end.format('YYYY/MM/DD');
-        dgGran = null;  // the default one of the new period
-        updateReport();
     });
 
     // Instruments: reload when the dropdown closes with a different selection
@@ -226,49 +191,6 @@ table.dg-mx thead th.dg-mx-tot { text-align: right; font-weight: 600; }
         dgResources = JSON.stringify(select.selectpicker('val'));
         updateReport();
     });
-
-    // Another year: same quarter or month in that year
-    $('#dg-year').on('change', function () {
-        var active = $('.dg-shortcuts .dg-chip.active').data('key');
-        if (active) dgShortcut(active);
-    });
-
-    /* [first month, last month] of a shortcut key (Year, Q1..Q4, Jan..Dec) */
-    function shortcutMonths(key) {
-        if (key === 'Year')
-            return [0, 11];
-        if (key[0] === 'Q') {
-            var q = parseInt(key[1]) - 1;
-            return [3 * q, 3 * q + 2];
-        }
-        var m = DG_MONTHS.indexOf(key);
-        return [m, m];
-    }
-
-    function dgShortcut(key) {
-        var months = shortcutMonths(key);
-        var year = parseInt($('#dg-year').val());
-        var start = new Date(year, months[0], 1);
-        var end = new Date(year, months[1] + 1, 0);  // last day of the month
-        start_date = dateStr(start);
-        end_date = dateStr(end);
-        $('#daterange').data('daterangepicker').setStartDate(start);
-        $('#daterange').data('daterangepicker').setEndDate(end);
-        dgGran = null;
-        updateReport();
-    }
-
-    /* Highlight the shortcut that matches the period, if any */
-    function markShortcut() {
-        $('.dg-shortcuts .dg-chip').removeClass('active').attr('aria-pressed', 'false');
-        var year = parseInt($('#dg-year').val());
-        $('.dg-shortcuts .dg-chip').each(function () {
-            var months = shortcutMonths($(this).data('key'));
-            if (dateStr(new Date(year, months[0], 1)) === start_date &&
-                dateStr(new Date(year, months[1] + 1, 0)) === end_date)
-                $(this).addClass('active').attr('aria-pressed', 'true');
-        });
-    }
 
     function getArgs() {
         var args = {
@@ -305,7 +227,6 @@ table.dg-mx thead th.dg-mx-tot { text-align: right; font-weight: 600; }
     var dgLoad = 0;
 
     function updateReport() {
-        markShortcut();
         var load = ++dgLoad;
         $('#report-content').addClass('dg-loading');
         get_ajax_content('report_data_generation_content', getArgs()).done(function (html) {
@@ -328,5 +249,4 @@ table.dg-mx thead th.dg-mx-tot { text-align: right; font-weight: 600; }
         }).fail(ajax_request_failed);
     }
 
-    markShortcut();
 </script>

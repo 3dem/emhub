@@ -4,6 +4,7 @@
    sessions. Everything but the filters is reloaded with
    'report_labs_activity_content'. #}
 {% import "logbooks_macros.html" as lbm %}
+{% import "period_macros.html" as pm %}
 {% import "sessions_dialog_macros.html" as sdl %}
 
 <div class="container-fluid dashboard-content lb-page">
@@ -12,6 +13,8 @@
     {% include 'include_header.html' %}
 
     {{ lbm.style() }}
+    {{ pm.style() }}
+    {{ pm.script() }}
     {{ sdl.style() }}
 
 <style>
@@ -25,15 +28,6 @@
 @media (max-width: 900px) { .la-filters, .la-summary, .la-main { grid-column: 1; grid-row: auto; } }
 .la-label { display: flex; flex-direction: column; gap: 3px; margin: 0; }
 .la-k, .la-label > span { font-size: 11px; font-weight: 600; color: #71748d; letter-spacing: .04em; text-transform: uppercase; line-height: 1.2; }
-.la-shortcuts { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: 24px; gap: 5px 3px; }
-#la-year { grid-column: span 6; height: 24px; padding: 0 4px; font-size: 12px; }
-.la-chip { border: 1px solid #ced4da; border-radius: 999px; padding: 0; font-size: 12px; background: #fff; color: #3d405c;
-    cursor: pointer; text-align: center; line-height: 22px; grid-column: span 2; }
-.la-chip.la-y { grid-column: span 6; font-weight: 600; background: #f4f5fa; }
-.la-chip.la-q { grid-column: span 3; font-weight: 600; background: #f4f5fa; }
-.la-chip:hover { border-color: #5969ff; color: #3f4fe0; }
-.la-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
-.la-chip:focus-visible { outline: 2px solid #5969ff; outline-offset: 1px; }
 .la-loading { min-height: 120px; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #71748d; }
 /* Summary */
 .la-pi { font-size: 15px; font-weight: 600; color: #3d405c; }
@@ -85,19 +79,8 @@ table.la-mx tfoot td { padding-top: 3px; border-top: 1px solid #e4e6ef; font-wei
                     {% endfor %}
                 </select>
             </label>
-            <label class="la-label"><span>Period</span>
-                <input class="form-control form-control-sm" type="text" id="daterange" value="{{ start }} - {{ end }}" />
-            </label>
-            <div class="la-shortcuts" role="group" aria-label="Period shortcuts">
-                <select id="la-year" class="form-control form-control-sm" aria-label="Year"></select>
-                <button type="button" class="la-chip la-y" data-key="Year" onclick="reportShortcut('Year')" title="The whole year">Year</button>
-                {% for q in ['Q1', 'Q2', 'Q3', 'Q4'] %}
-                    <button type="button" class="la-chip la-q" data-key="{{ q }}" onclick="reportShortcut('{{ q }}')">{{ q }}</button>
-                {% endfor %}
-                {% for m in ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] %}
-                    <button type="button" class="la-chip" data-key="{{ m }}" onclick="reportShortcut('{{ m }}')">{{ m }}</button>
-                {% endfor %}
-            </div>
+            {{ pm.input(start, end, width='') }}
+            {{ pm.shortcuts(compact=True) }}
         </div>
 
         <div id="report-content">
@@ -109,83 +92,18 @@ table.la-mx tfoot td { padding-top: 3px; border-top: 1px solid #e4e6ef; font-wei
 <script>
     var start_date = {{ start|tojson }};
     var end_date = {{ end|tojson }};
-    var LA_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
     $('#la-lab').selectpicker();
     $('#la-lab').on('changed.bs.select', updateReport);
 
-    // Years for the shortcuts: this year and the four before, plus the one shown
-    (function () {
-        var shown = parseInt(start_date.slice(0, 4)), now = new Date().getFullYear();
-        var years = [];
-        for (var y = now; y >= now - 4; --y) years.push(y);
-        if (years.indexOf(shown) < 0) years.push(shown);
-        years.sort().reverse().forEach(function (y) {
-            $('#la-year').append($('<option>').val(y).text(y).prop('selected', y === shown));
-        });
-    })();
-
-    $('#daterange').daterangepicker({
-        "locale": {
-            "format": "YYYY/MM/DD",
-            "firstDay": 1
-        },
-        opens: 'right',
-        ranges: {
-            'Last 30 Days': [moment().subtract(29, 'days'), moment()],
-            'Last 3 Months': [moment().subtract(3, 'months'), moment()],
-            'Last 6 Months': [moment().subtract(6, 'months'), moment()],
-            'Last 12 Months': [moment().subtract(12, 'months'), moment()],
-            'This Year': [moment().startOf('year'), moment().endOf('year')],
-            'Last Year': [moment().subtract(1, 'year').startOf('year'), moment().subtract(1, 'year').endOf('year')]
+    periodSelector({
+        start: start_date, end: end_date, opens: 'right',
+        onChange: function (start, end) {
+            start_date = start;
+            end_date = end;
+            updateReport();
         }
-    }, function(start, end, label) {
-        start_date = start.format('YYYY/MM/DD');
-        end_date = end.format('YYYY/MM/DD');
-        updateReport();
     });
-
-    // Another year: same quarter or month in that year
-    $('#la-year').on('change', function () {
-        var active = $('.la-chip.active').data('key');
-        if (active) reportShortcut(active);
-    });
-
-    /* [first month, last month] of a shortcut key (Year, Q1..Q4, Jan..Dec) */
-    function shortcutMonths(key) {
-        if (key === 'Year')
-            return [0, 11];
-        if (key[0] === 'Q') {
-            var q = parseInt(key[1]) - 1;
-            return [3 * q, 3 * q + 2];
-        }
-        var m = LA_MONTHS.indexOf(key);
-        return [m, m];
-    }
-
-    function reportShortcut(key) {
-        var months = shortcutMonths(key);
-        var year = parseInt($('#la-year').val());
-        var start = new Date(year, months[0], 1);
-        var end = new Date(year, months[1] + 1, 0);  // last day of the month
-        start_date = dateStr(start);
-        end_date = dateStr(end);
-        $('#daterange').data('daterangepicker').setStartDate(start);
-        $('#daterange').data('daterangepicker').setEndDate(end);
-        updateReport();
-    }
-
-    /* Highlight the shortcut that matches the period, if any */
-    function markShortcut() {
-        $('.la-chip').removeClass('active').attr('aria-pressed', 'false');
-        var year = parseInt($('#la-year').val());
-        $('.la-chip').each(function () {
-            var months = shortcutMonths($(this).data('key'));
-            if (dateStr(new Date(year, months[0], 1)) === start_date &&
-                dateStr(new Date(year, months[1] + 1, 0)) === end_date)
-                $(this).addClass('active').attr('aria-pressed', 'true');
-        });
-    }
 
     function getArgs() {
         return {
@@ -203,7 +121,6 @@ table.la-mx tfoot td { padding-top: 3px; border-top: 1px solid #e4e6ef; font-wei
     }
 
     function updateReport() {
-        markShortcut();
         var args = getArgs();
         updateUrl(args);
         $('.la-summary, .la-main').css('opacity', 0.5);
@@ -303,6 +220,5 @@ table.la-mx tfoot td { padding-top: 3px; border-top: 1px solid #e4e6ef; font-wei
         window.laResizeTimer = setTimeout(laFitList, 150);
     });
 
-    markShortcut();
     laShowContent();
 </script>

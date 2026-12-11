@@ -1,9 +1,11 @@
 {# Cluster Usage report: filters (cluster, group, metric, time step and
-   period) above the report content, reloaded with
+   period with the year, quarter and month shortcuts, applied when they
+   change) above the report content, reloaded with
    'report_cluster_usage_content'. The data comes from the cluster usage
    database (emhub-cluster.sqlite), filled by emhub.data.cluster_snapshot.
    Labs open the usage of their accounts ('report_cluster_usage_lab'). #}
 {% import "logbooks_macros.html" as lbm %}
+{% import "period_macros.html" as pm %}
 
 <div class="container-fluid dashboard-content lb-page">
     <!-- Header -->
@@ -11,13 +13,22 @@
     {% include 'include_header.html' %}
 
     {{ lbm.style() }}
+    {{ pm.style() }}
+    {{ pm.script() }}
 
 <style>
-.cu-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 10px 16px; }
+.cu-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 16px; }
 .cu-label { display: flex; flex-direction: column; gap: 2px; margin: 0; }
 .cu-label > span, .cu-k { font-size: 11px; font-weight: 600; color: #71748d; letter-spacing: .04em; text-transform: uppercase; line-height: 1.2; }
 .cu-label select { height: 28px; padding: 0 6px; font-size: 13px; }
 .cu-period { margin-left: auto; }
+/* Two compact rows (as the period shortcuts): cluster / nodes, metric / step */
+.cu-stack { display: grid; grid-template-rows: 24px 24px; gap: 6px; }
+.cu-stack select { height: 24px; padding: 0 4px; font-size: 12px; }
+.cu-stack .cu-seg { height: 24px; }
+.cu-stack .cu-seg button { font-size: 12px; padding: 0 9px; }
+.cu-stack .cu-seg-k { display: flex; align-items: center; padding: 0 8px; font-size: 11px; font-weight: 600; color: #71748d;
+    letter-spacing: .04em; text-transform: uppercase; background: #f4f5fa; border-right: 1px solid #d5d8e3; }
 .cu-seg { display: inline-flex; border: 1px solid #d5d8e3; border-radius: 6px; overflow: hidden; background: #fff; height: 28px; }
 .cu-seg button { border: 0; background: none; padding: 0 10px; font-size: 12.5px; color: #71748d; cursor: pointer; }
 .cu-seg button + button { border-left: 1px solid #d5d8e3; }
@@ -90,40 +101,36 @@
 </style>
 
     <div class="lb-panel cu-filters">
-        <label class="cu-label"><span>Cluster</span>
-            <select id="cu-cluster" class="form-control form-control-sm" style="width: 150px">
+        <div class="cu-stack">
+            <select id="cu-cluster" class="form-control form-control-sm" style="width: 150px" aria-label="Cluster" title="Cluster">
                 {% for c in clusters %}
                     <option value="{{ c }}" {{ 'selected' if c == cluster }}>{{ c }}{{ '' if c in clusters_with_data else ' (no data)' }}</option>
                 {% endfor %}
             </select>
-        </label>
-        <label class="cu-label"><span>Nodes</span>
-            <select id="cu-group" class="form-control form-control-sm" style="width: 150px">
-                <option value="">All groups</option>
+            <select id="cu-group" class="form-control form-control-sm" style="width: 150px" aria-label="Nodes" title="Nodes">
+                <option value="">All node groups</option>
                 {% for g in groups %}
                     <option value="{{ g }}" {{ 'selected' if g == group }}>{{ g }}</option>
                 {% endfor %}
             </select>
-        </label>
-        <div class="cu-label"><span>Metric</span>
+        </div>
+        <div class="cu-stack">
             <div class="cu-seg" role="group" aria-label="Metric">
                 {% for k, label in metrics.items() %}
                     <button type="button" class="cu-metric {{ 'active' if k == metric }}" data-value="{{ k }}"
                             aria-pressed="{{ 'true' if k == metric else 'false' }}" onclick="cuSet('metric', '{{ k }}')">{{ label }}</button>
                 {% endfor %}
             </div>
-        </div>
-        <div class="cu-label"><span>Step</span>
             <div class="cu-seg" role="group" aria-label="Time step" id="cu-grans">
+                <span class="cu-seg-k">Step</span>
                 {% for g in ['day', 'month', 'year'] %}
                     <button type="button" class="cu-gran {{ 'active' if g == gran }}" data-value="{{ g }}" {{ 'disabled' if g not in grans }}
                             aria-pressed="{{ 'true' if g == gran else 'false' }}" onclick="cuSet('gran', '{{ g }}')">{{ g|capitalize }}</button>
                 {% endfor %}
             </div>
         </div>
-        <label class="cu-label cu-period"><span>Period</span>
-            <input class="form-control form-control-sm" type="text" id="cu-daterange" style="width: 190px" value="{{ start }} - {{ end }}" />
-        </label>
+        {{ pm.input(start, end, cls='cu-period') }}
+        {{ pm.shortcuts() }}
     </div>
 
     <div id="report-content">
@@ -148,23 +155,14 @@
     };
     var cuLoad = 0;
 
-    $('#cu-daterange').daterangepicker({
-        locale: {format: 'YYYY/MM/DD', firstDay: 1},
-        opens: 'left',
-        ranges: {
-            'Last 7 Days': [moment().subtract(6, 'days'), moment()],
-            'Last 30 Days': [moment().subtract(29, 'days'), moment()],
-            'This Month': [moment().startOf('month'), moment().endOf('month')],
-            'Last Month': [moment().subtract(1, 'month').startOf('month'), moment().subtract(1, 'month').endOf('month')],
-            'Last 6 Months': [moment().subtract(6, 'months'), moment()],
-            'This Year': [moment().startOf('year'), moment().endOf('year')],
-            'Last Year': [moment().subtract(1, 'year').startOf('year'), moment().subtract(1, 'year').endOf('year')]
+    var cuPeriod = periodSelector({
+        start: cuArgs.start, end: cuArgs.end,
+        onChange: function (start, end) {
+            cuArgs.start = start;
+            cuArgs.end = end;
+            cuArgs.gran = null;  // the default one of the new period
+            updateReport();
         }
-    }, function (start, end) {
-        cuArgs.start = start.format('YYYY/MM/DD');
-        cuArgs.end = end.format('YYYY/MM/DD');
-        cuArgs.gran = null;  // the default one of the new period
-        updateReport();
     });
     $('#cu-cluster').on('change', function () {
         cuArgs.cluster = $(this).val();
