@@ -15,9 +15,9 @@
 {% set n_members = rows|length + idle|length %}
 
 <div class="lb-panel la-summary">
-    {% if pi %}
+    {% if lab %}
         <div class="la-k">Lab</div>
-        <div class="la-pi">{{ pi.name }}</div>
+        <div class="la-pi">{{ lab.name }}</div>
         <div class="la-sub">{{ period_str }}</div>
     {% endif %}
     <div class="la-kpis">
@@ -38,7 +38,7 @@
 </div>
 
 <div class="la-main">
-    {% if not pi %}
+    {% if not lab %}
         <div class="lb-panel la-card la-loading">There are no labs to show</div>
     {% else %}
     <div class="lb-panel la-card">
@@ -66,10 +66,10 @@
             <tbody>
                 {% for row in rows %}
                     {% set u = row.user %}
-                    {% set uname = u.name ~ (' (PI)' if u.id == pi.id else '') %}
+                    {% set uname = u.name ~ (' (PI)' if u.id in pi_ids else '') %}
                     <tr>
-                        <td class="la-mx-user" title="{{ u.name }}{{ ' · PI' if u.id == pi.id }}{{ ' · inactive' if not u.is_active }}">
-                            {{ u.name }}{% if u.id == pi.id %} <span class="la-tag">PI</span>{% endif %}</td>
+                        <td class="la-mx-user" title="{{ u.name }}{{ ' · PI' if u.id in pi_ids }}{{ ' · inactive' if not u.is_active }}">
+                            {{ u.name }}{% if u.id in pi_ids %} <span class="la-tag">PI</span>{% endif %}</td>
                         {% for c in columns %}
                             {% set cell = row.cells.get(c['id']) %}
                             <td>
@@ -104,7 +104,7 @@
             <div class="la-loading" style="min-height: 60px">No bookings of this lab in the period.</div>
         {% endif %}
         {% if idle %}
-            <div class="la-sub mt-2">No bookings: {% for u in idle %}{{ u.name }}{{ ' (PI)' if u.id == pi.id }}{{ ', ' if not loop.last }}{% endfor %}</div>
+            <div class="la-sub mt-2">No bookings: {% for u in idle %}{{ u.name }}{{ ' (PI)' if u.id in pi_ids }}{{ ', ' if not loop.last }}{% endfor %}</div>
         {% endif %}
     </div>
 

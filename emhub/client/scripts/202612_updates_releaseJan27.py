@@ -114,8 +114,23 @@ Data updates for the release of Jan 27, 2027 (prepared in Dec 2026).
    instrument, notify.reporter_updates -> 'issue.updated' enabled. Then
    'notify' is removed from 'config:issues' (done in 7. after this step).
 
-Every resource name used here is checked on the server before changing
-anything.
+11. User accounts (only user ids are used here):
+   - USER_MERGES {old: new}: every reference to the old user is moved to
+     the new one (lab members, bookings as owner/operator/creator and
+     slot users, session operators, projects, entries, transactions and
+     applications as creator, PI or representative). Then the old user is
+     deleted.
+   - USERS_TO_DELETE: duplicated users without any data. They are only
+     deleted if nothing references them.
+   - PI_USERS get the 'pi' role.
+   - USER_CENTERS {user id: center}: the center shown in place of the PI
+     name in the reports ('centers' of 'config:sessions', keyed by the
+     email of the user, which is read from the server).
+   A user is only deleted when no reference is left (checked again on the
+   server right before deleting). Running it again skips what was done.
+
+Every resource name and user id used here is checked on the server before
+changing anything.
 
 The server is taken from the usual EMHUB_SERVER_URL / EMHUB_USER /
 EMHUB_PASSWORD environment variables (see emhub.client.open_client).
@@ -614,6 +629,14 @@ WORKFLOW = {'enabled': True, 'enforce': False,
             'booking_tags': ['microscope', 'fibsem']}
 
 
+# ---------------------------- User accounts ------------------------------
+USER_MERGES = {247: 237}
+USERS_TO_DELETE = [131, 195]
+PI_USERS = [237]
+USER_CENTERS = {237: 'CryoEM'}
+SESSIONS_CONFIG_NAME = 'config:sessions'
+
+
 def log(message):
     print(f"{Pretty.now()}: {message}", flush=True)
 
@@ -916,6 +939,168 @@ def update_project_workflow(dc, forms, dry_run):
         dc.request('update_form', jsonData={'attrs': form})
 
 
+def _get(dc, method, condition=None):
+    data = {'condition': condition} if condition else {}
+    return dc.request(method, jsonData=data).json()
+
+
+def _request(dc, method, attrs):
+    r = dc.request(method, jsonData={'attrs': attrs}).json()
+    if 'error' in r:
+        raise Exception(f"{method} {attrs.get('id')}: {r['error']}")
+    return r
+
+
+def user_references(dc, uid):
+    """ Return the items referencing the user uid, as a list of
+    (method to update it, item, fields with uid). """
+    refs = []
+
+    def _add(method, items, *fields):
+        for item in items:
+            if found := [f for f in fields if item.get(f) == uid]:
+                refs.append((method, item, found))
+
+    _add('update_user', _get(dc, 'get_users', f"pi_id={uid}"), 'pi_id')
+    _add('update_booking', _get(dc, 'get_bookings',
+         f"owner_id={uid} OR operator_id={uid} OR creator_id={uid}"),
+         'owner_id', 'operator_id', 'creator_id')
+    # Users allowed in slots (json, not a column)
+    for b in _get(dc, 'get_bookings', "type='slot'"):
+        if uid in ((b.get('slot_auth') or {}).get('users') or []):
+            refs.append(('update_booking', b, ['slot_auth']))
+    _add('update_session', _get(dc, 'get_sessions', f"operator_id={uid}"),
+         'operator_id')
+    _add('update_project', _get(dc, 'get_projects',
+         f"user_id={uid} OR creation_user_id={uid} "
+         f"OR last_update_user_id={uid}"),
+         'user_id', 'creation_user_id', 'last_update_user_id')
+    _add('update_entry', _get(dc, 'get_entries',
+         f"creation_user_id={uid} OR last_update_user_id={uid}"),
+         'creation_user_id', 'last_update_user_id')
+    _add('update_transaction', _get(dc, 'get_transactions',
+         f"user_id={uid}"), 'user_id')
+    for a in _get(dc, 'get_applications'):
+        fields = [f for f in ('creator_id',) if a.get(f) == uid]
+        if uid in (a.get('pi_list') or []):
+            fields.append('pi_list')
+        if (a.get('extra') or {}).get('representative_id') == uid:
+            fields.append('representative_id')
+        if fields:
+            refs.append(('update_application', a, fields))
+    return refs
+
+
+def _merge_attrs(method, item, fields, old, new):
+    """ Attrs to update item, moving the fields from user old to new. """
+    attrs = {'id': item['id']}
+    for f in fields:
+        if f == 'slot_auth':
+            auth = dict(item['slot_auth'])
+            auth['users'] = [new if u == old else u for u in auth['users']]
+            attrs['slot_auth'] = auth
+        elif f == 'pi_list':
+            attrs['pi_to_remove'] = [old]
+            if new not in item['pi_list']:
+                attrs['pi_to_add'] = [new]
+        elif f == 'representative_id':
+            attrs['extra'] = {'representative_id': new}
+        elif f == 'last_update_user_id':
+            pass  # Set to the user running this script by the server
+        else:
+            attrs[f] = new
+    if method == 'update_booking' and item.get('repeat_id'):
+        # Updating one booking of a series detaches it from the series
+        raise Exception(f"Booking {item['id']} is part of a repeating "
+                        f"series, update it from the web")
+    if method == 'update_entry':
+        # Required by update_entry (unchanged)
+        attrs.update(extra=item['extra'], validate=False)
+    return attrs
+
+
+def _print_refs(refs):
+    for method, item, fields in refs:
+        print(f"    {method.replace('update_', ''):12} {item['id']:>6}: "
+              f"{', '.join(fields)}")
+
+
+def delete_user(dc, uid, dry_run):
+    if refs := user_references(dc, uid):
+        log(Color.warn(f"User {uid} is still referenced, NOT deleted:"))
+        _print_refs(refs)
+        return False
+    log(Color.bold(f"Deleting user {uid}"))
+    if not dry_run:
+        _request(dc, 'delete_user', {'id': uid})
+    return True
+
+
+def update_users(dc, forms, dry_run):
+    ids = (set(USER_MERGES) | set(USER_MERGES.values()) |
+           set(USERS_TO_DELETE) | set(PI_USERS) | set(USER_CENTERS))
+    users = {u['id']: u for u in _get(
+        dc, 'get_users', f"id IN ({', '.join(map(str, sorted(ids)))})")}
+    # The new users must exist, the old ones might be already deleted
+    required = set(USER_MERGES.values()) | set(PI_USERS) | set(USER_CENTERS)
+    if missing := sorted(required - set(users)):
+        raise Exception(f"Users not found: {missing}")
+
+    # 1. Merge users: move all references from old to new, delete old
+    for old, new in USER_MERGES.items():
+        if old not in users:
+            log(f"User {old} does not exist (already merged into {new})")
+            continue
+        refs = user_references(dc, old)
+        log(Color.bold(f"Moving {len(refs)} references from user {old} "
+                       f"to user {new}"))
+        _print_refs(refs)
+        for method, item, fields in refs:
+            attrs = _merge_attrs(method, item, fields, old, new)
+            if not dry_run and len(attrs) > 1:
+                _request(dc, method, attrs)
+        if dry_run:
+            log(f"User {old} would be deleted after moving its references")
+        else:
+            delete_user(dc, old, dry_run)
+
+    # 2. Duplicated users without data
+    for uid in USERS_TO_DELETE:
+        if uid not in users:
+            log(f"User {uid} does not exist (already deleted)")
+            continue
+        delete_user(dc, uid, dry_run)
+
+    # 3. PI role
+    for uid in PI_USERS:
+        roles = users[uid].get('roles') or []
+        if 'pi' in roles:
+            log(f"User {uid} already has the 'pi' role")
+            continue
+        log(Color.bold(f"Adding 'pi' role to user {uid}"))
+        if not dry_run:
+            _request(dc, 'update_user', {'id': uid, 'roles': roles + ['pi']})
+
+    # 4. Centers shown in the reports in place of the PI name
+    form = forms[SESSIONS_CONFIG_NAME]
+    centers = form['definition'].setdefault('centers', {})
+    changed = False
+    for uid, center in USER_CENTERS.items():
+        email = users[uid]['email']
+        if centers.get(email) == center:
+            log(f"User {uid} already in center '{center}'")
+            continue
+        log(Color.bold(f"User {uid} center: {centers.get(email)} -> "
+                       f"{center}"))
+        centers[email] = center
+        changed = True
+    if changed:
+        log(Color.bold(f"Updating '{SESSIONS_CONFIG_NAME}' centers "
+                       f"(id={form['id']})"))
+        if not dry_run:
+            dc.request('update_form', jsonData={'attrs': form})
+
+
 def check_resources(dc):
     """ Check that all resources used in this script exist.
     Return the resources by name (stripped). """
@@ -949,6 +1134,7 @@ def main():
         update_issues(dc, forms, resources, args.dry_run)
         update_reports(dc, forms, args.dry_run)
         update_project_workflow(dc, forms, args.dry_run)
+        update_users(dc, forms, args.dry_run)
 
     log(Color.green("Done." if not args.dry_run else "Dry run, nothing changed."))
 

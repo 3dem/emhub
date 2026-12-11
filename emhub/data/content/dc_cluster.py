@@ -345,31 +345,39 @@ SPARC_SUFFIX = '_sparc'
 def _build_cluster_lab_maps(dm):
     """Build lookups to resolve cluster account names to EMhub PI labs."""
     by_username = {u.username: u for u in dm.get_users()}
+    # PIs of a center are shown as the center (see 'centers' of
+    # config:sessions, keyed by the PI email)
+    centers = dm.get_config('sessions').get('centers') or {}
+    centers = {k.lower(): v for k, v in centers.items()}
+
+    def lab_name(user):
+        pi = user.get_pi()
+        if pi is None:
+            return user.name
+        return centers.get((pi.email or '').lower(), pi.name)
 
     group_to_lab = {}
     for email, group in dm.get_config('sessions').get('groups', {}).items():
         user = dm.get_user_by(email=email)
         if user is None:
             continue
-        pi = user.get_pi()
-        group_to_lab[group] = pi.name if pi else user.name
+        group_to_lab[group] = lab_name(user)
 
     account_to_lab = {}
     for account, email in dm.get_config('computing').get('accounts', {}).items():
         user = dm.get_user_by(email=email)
         if user is None:
             continue
-        pi = user.get_pi()
-        account_to_lab[account] = pi.name if pi else user.name
+        account_to_lab[account] = lab_name(user)
 
-    return by_username, group_to_lab, account_to_lab
+    return by_username, group_to_lab, account_to_lab, lab_name
 
 
-def _lab_label_for_account(account, by_username, group_to_lab, account_to_lab):
+def _lab_label_for_account(account, by_username, group_to_lab, account_to_lab,
+                           lab_name):
     user = by_username.get(account)
     if user is not None:
-        pi = user.get_pi()
-        return pi.name if pi else user.name
+        return lab_name(user)
 
     group_name = account
     if account.endswith(SPARC_SUFFIX):
@@ -516,6 +524,26 @@ def cluster_snapshot(queuesConf, lab_for=None):
     }
 
 
+def center_lab_names(dm):
+    """ Map the names of the PIs of a center to the center name, for the
+    labs stored with the PI name in the usage database (before the PI was
+    added to the 'centers' of config:sessions). """
+    names = {}
+    for email, center in (dm.get_config('sessions').get('centers')
+                          or {}).items():
+        if user := dm.get_user_by(email=email):
+            names[user.name] = center
+    return names
+
+
+def _rename_labs(rows, lab_names):
+    """ Rename the 'lab' of the usage rows with lab_names (if any). """
+    if lab_names:
+        for u in rows:
+            u['lab'] = lab_names.get(u['lab'], u['lab'])
+    return rows
+
+
 def lab_resolver(dm):
     """ Function returning the lab of a cluster account, from the users,
     config:sessions groups and config:computing accounts. """
@@ -532,7 +560,7 @@ METRICS = {'gpus': 'GPU-hours', 'cores': 'Core-hours'}
 
 
 def usage_report(dbc, cluster, start, end, gran, to_local, metric='gpus',
-                 group=None, now=None, groups_order=None):
+                 group=None, now=None, groups_order=None, lab_names=None):
     """ Data of the Cluster Usage report from the cluster usage database.
 
     Args:
@@ -544,11 +572,13 @@ def usage_report(dbc, cluster, start, end, gran, to_local, metric='gpus',
         group: only the usage of this layout group (None: all)
         now: local datetime, the period ends at most now (for coverage)
         groups_order: groups in the order of the cluster layout
+        lab_names: new names of the stored labs (see center_lab_names)
     """
     from .report_data import (time_buckets, bucket_key, nice_max, tick_label,
                               CHART_COLORS)
 
-    usage = dbc.usage_by_hour(cluster, start, end, by=('lab', 'group'))
+    usage = _rename_labs(
+        dbc.usage_by_hour(cluster, start, end, by=('lab', 'group')), lab_names)
     capacity = dbc.capacity_by_hour(cluster, start, end)
     seconds = dbc.seconds_by_hour(cluster, start, end)
 
@@ -713,9 +743,13 @@ def usage_report(dbc, cluster, start, end, gran, to_local, metric='gpus',
     }
 
 
-def usage_report_lab(dbc, cluster, start, end, lab, group=None):
-    """ Usage of the accounts of a lab in the period, per account and group. """
-    rows = dbc.usage_by_hour(cluster, start, end, by=('lab', 'account', 'group'))
+def usage_report_lab(dbc, cluster, start, end, lab, group=None,
+                     lab_names=None):
+    """ Usage of the accounts of a lab in the period, per account and group.
+    lab_names: new names of the stored labs (see center_lab_names). """
+    rows = _rename_labs(
+        dbc.usage_by_hour(cluster, start, end, by=('lab', 'account', 'group')),
+        lab_names)
     covered = sum(dbc.seconds_by_hour(cluster, start, end).values())
     totals = defaultdict(lambda: defaultdict(float))
     for u in rows:
@@ -861,7 +895,8 @@ def register_content(dc):
                 dbc, f['cluster'], f['start_dt'], f['end_dt'], f['gran'],
                 lambda h: dm.dt_as_local(h).date(),
                 metric=f['metric'], group=f['group'] or None,
-                now=dm.now(), groups_order=f['groups_order']))
+                now=dm.now(), groups_order=f['groups_order'],
+                lab_names=center_lab_names(dm)))
             f['local'] = dm.dt_as_local
         else:
             f['groups'] = f['groups_order']
@@ -884,7 +919,9 @@ def register_content(dc):
         dbc = f['dbc']
         lab = kwargs.get('lab', '')
         rows = (usage_report_lab(dbc, f['cluster'], f['start_dt'], f['end_dt'],
-                                 lab, f['group'] or None) if dbc else [])
+                                 lab, f['group'] or None,
+                                 lab_names=center_lab_names(f['dm']))
+                if dbc else [])
         return {
             'lab': lab, 'rows': rows, 'cluster': f['cluster'],
             'group': f['group'], 'start_date': f['start_date'],

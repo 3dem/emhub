@@ -166,7 +166,7 @@
             <div class="dg-head mt-2 mb-1"><div class="dg-title">Top labs by data</div></div>
             <div class="dg-labs">
                 {% for g in labs %}
-                    <div><button type="button" class="dg-btn" onclick="dgSessions({pi: {{ g.key }}})" title="{{ g.count }} sessions · {{ short_number(g.images) }} images">{{ g.name }}</button><b>{{ dsize(g.size) }}</b></div>
+                    <div><button type="button" class="dg-btn" onclick="dgSessions({pi: '{{ g.key }}'})" title="{{ g.count }} sessions · {{ short_number(g.images) }} images">{{ g.name }}</button><b>{{ dsize(g.size) }}</b></div>
                 {% endfor %}
             </div>
         {% endif %}
@@ -184,7 +184,7 @@
                 {% for it in largest %}
                     <tr>
                         <td class="dg-name" style="max-width: 150px">{{ sq(colors[it.rid]) }}{% if it.can_view %}<a href="{{ url_for_content('session_default', session_id=it.session.id) }}" target="_blank" rel="noopener" title="{{ it.session.name }} · {{ it.resource }}">{{ it.session.shortname }}</a>{% else %}<span title="Session of another lab · {{ it.resource }}">{{ it.session.shortname }}</span>{% endif %}</td>
-                        <td class="dg-left" style="max-width: 90px" title="{{ it.owner.name if it.owner }}">{{ (it.pi.name|shortname) if it.pi else '–' }}</td>
+                        <td class="dg-left" style="max-width: 90px" title="{{ it.owner.name if it.owner }}">{{ (it.group.label|shortname) if it.group else '–' }}</td>
                         <td>{{ it.date.strftime('%b %-d') }}</td>
                         <td>{{ '{:,}'.format(it.images) }}</td>
                         <td><b>{{ dsize(it.size) }}</b></td>

@@ -341,6 +341,25 @@ def register_content(dc):
 
         return {'data': [(r.name, r.status, r.tags) for r in resources]}
 
+    def _report_group():
+        """ Return a function giving the group of a PI in the reports: its
+        center ('centers' of config:sessions, keyed by the PI email, several
+        PIs can be in the same center) or the PI lab otherwise. The group is
+        a dict with 'key', 'label' and 'center' (True for centers), or None
+        if there is no PI. """
+        centers = dc.app.dm.get_config('sessions').get('centers') or {}
+        centers = {k.lower(): v for k, v in centers.items()}
+
+        def _group(pi):
+            if pi is None:
+                return None
+            if center := centers.get((pi.email or '').lower()):
+                return {'key': f'center:{center}', 'label': center,
+                        'center': True}
+            return {'key': str(pi.id), 'label': pi.name, 'center': False}
+
+        return _group
+
     @dc.content
     def report_microscopes_usage(**kwargs):
         metric = kwargs.get('metric', 'all')
@@ -360,7 +379,7 @@ def register_content(dc):
         dc.check_user_access('usage_report')
 
         dm = dc.app.dm  # shortcut
-        centers = dm.get_config('sessions').get('centers', {})
+        report_group = _report_group()
         groups = dm.get_config('sessions').get('groups', {})
 
         colors = [
@@ -386,6 +405,8 @@ def register_content(dc):
             if groups_colors:
                 return groups_colors.get(groups.get(pi_email, ''), '#E8F0F2')
             else:
+                if pi_email not in pi_colors:  # e.g. center PIs
+                    pi_colors[pi_email] = colors[len(pi_colors) % len(colors)]
                 return pi_colors[pi_email]
 
         def _filter(b):
@@ -491,14 +512,18 @@ def register_content(dc):
                     entry_project = b.project.id
                 else:
                     pi = b.owner.get_pi()
-                if not pi or pi.id not in pi_list:
+                # PIs of the same center are grouped in a single entry,
+                # centers are shown even if their PIs are not in the
+                # application
+                group = report_group(pi)
+                if not pi or (pi.id not in pi_list and not group['center']):
                     # Still count toward calendar utilization (pie); only PI
                     # attribution for bar charts is skipped below.
                     _register(b, "used")
                     continue
-                entry_key = str(pi.id)
-                entry_app = pi_apps[pi.id].code
-                entry_label = centers.get(pi.email, pi.name)
+                entry_key = group['key']
+                entry_app = pi_apps[pi.id].code if pi.id in pi_apps else ''
+                entry_label = group['label']
                 entry_email = pi.email
                 entry_color = _pi_color(entry_email)
                 entries = entries_usage
@@ -536,8 +561,7 @@ def register_content(dc):
         percent_usage = _percent(total_sessions)
 
         def _name(e):
-            name = centers.get(e['email'], e['label'])
-            return shortname(name)
+            return shortname(e['label'])  # PI or center name
 
         def _sorted_entries(values):
             for v in sorted(values, key=lambda x: x['total_days'], reverse=True):
@@ -1119,6 +1143,7 @@ def register_content(dc):
         sessions = dm.get_sessions()
         # Set s.booking for all sessions at once (instead of a query each)
         dm.preload_bookings_sessions(dm.get_bookings(), sessions)
+        report_group = _report_group()
 
         first_dates = {}
         items = []
@@ -1140,6 +1165,7 @@ def register_content(dc):
             owner_id = int(extra.get('owner_id') or 0)
             owner = users.get(owner_id) or (b.owner if b else None)
             images = raw.get('movies') or 0
+            pi = owner.get_pi() if owner else None
             it = {
                 'session': s,
                 'date': local,
@@ -1149,7 +1175,9 @@ def register_content(dc):
                 'images': images,
                 'kind': session_kind(raw.get('files'), images),
                 'owner': owner,
-                'pi': owner.get_pi() if owner else None,
+                'pi': pi,
+                # Lab of the PI, or its center
+                'group': report_group(pi),
             }
             if dialog:
                 it['staff'] = session_people(b)[1]
@@ -1248,10 +1276,13 @@ def register_content(dc):
         bins = size_bins(items)
         for b in bins:
             b.pop('items')
-        labs = top_groups(items, lambda it: it['pi'].id if it['pi'] else None, 4)
-        pis = {it['pi'].id: it['pi'] for it in items if it['pi']}
+        # Top labs (PIs of the same center as a single one)
+        labs = top_groups(items, lambda it: it['group']['key']
+                          if it['group'] else None, 4)
+        names = {it['group']['key']: it['group']['label']
+                 for it in items if it['group']}
         for g in labs:
-            g['name'] = pis[g['key']].name
+            g['name'] = names[g['key']]
         largest = sorted((it for it in items if it['size']),
                          key=lambda it: -it['size'])[:6]
         for it in largest:
@@ -1322,10 +1353,13 @@ def register_content(dc):
             items = [it for it in items
                      if it['kind'] != 'other' and size_bin_index(it['size']) == b]
             parts.append(size_bins([])[b]['label'] + ' TB per session')
-        if pi := int(kwargs.get('pi') or 0):
-            items = [it for it in items if it['pi'] and it['pi'].id == pi]
+        # Key of the lab of a PI or its center (see _report_group)
+        if group := str(kwargs.get('pi') or ''):
+            items = [it for it in items
+                     if it['group'] and it['group']['key'] == group]
             if items:
-                parts.append(items[0]['pi'].name + ' lab')
+                g = items[0]['group']
+                parts.append(g['label'] + ('' if g['center'] else ' lab'))
 
         by_size = kwargs.get('order') == 'size'
         if by_size:
@@ -1351,13 +1385,22 @@ def register_content(dc):
 
     def _activity_labs():
         """ Labs of the Labs Activity report: the ones of get_pi_labs (all
-        active PIs for managers, the own lab for PIs), or the user's lab. """
+        active PIs for managers, the own lab for PIs), or the user's lab.
+        PIs of the same center are a single lab (see _report_group).
+        Each lab is a dict with 'id' (of its first PI), 'name' and 'pis'. """
         dm = dc.app.dm
         pis = [dm.get_user_by(id=lab[0]['id']) for lab in dc.get_pi_labs()]
         pis = [pi for pi in pis if pi and pi.is_pi]
         if not pis and (pi := dc.app.user.get_pi()):
             pis = [pi]
-        return sorted(pis, key=lambda u: u.name)
+        report_group = _report_group()
+        labs = {}
+        for pi in sorted(pis, key=lambda u: u.name):
+            g = report_group(pi)
+            lab = labs.setdefault(g['key'], {'id': pi.id, 'name': g['label'],
+                                             'pis': []})
+            lab['pis'].append(pi)
+        return sorted(labs.values(), key=lambda lab: lab['name'].lower())
 
     @dc.content
     def report_labs_activity(**kwargs):
@@ -1370,15 +1413,24 @@ def register_content(dc):
         dm = dc.app.dm
         labs = _activity_labs()
         pi_id = int(kwargs.get('pi_id') or 0)
-        pi = next((p for p in labs if p.id == pi_id), None)
-        if pi is None:
+
+        def _lab_of(pid):
+            return next((lab for lab in labs
+                         if any(p.id == pid for p in lab['pis'])), None)
+
+        lab = _lab_of(pi_id)
+        if lab is None:
             # By default: the first lab of the list for managers, the
             # user's own lab for other users
             user = dc.app.user
             own = None if user.is_manager else user.get_pi()
-            pi = own if own in labs else (labs[0] if labs else None)
+            lab = (own and _lab_of(own.id)) or (labs[0] if labs else None)
 
-        members = [pi] + list(pi.get_lab_members(onlyActive=False)) if pi else []
+        # All PIs of the lab (several for a center) and their members
+        pis = lab['pis'] if lab else []
+        members = list(pis)
+        for pi in pis:
+            members.extend(pi.get_lab_members(onlyActive=False))
         member_ids = {u.id for u in members}
 
         def _filter(b):
@@ -1407,7 +1459,8 @@ def register_content(dc):
         end = range_dict['end'].replace('-', '/')
         data.update({
             'labs': labs,
-            'pi': pi,
+            'lab': lab,
+            'pi_ids': [pi.id for pi in pis],
             'members': members,
             'start': start,
             'end': end,
@@ -1439,14 +1492,21 @@ def register_content(dc):
                     return v
             return default
 
+        report_group = _report_group()
         for b in bookings:
             pi = b.owner.get_pi()
             if pi:
-                parts = pi.name.split()
-                first_name = ' '.join(parts[:-1])
-                last_name = parts[-1]
-                if not pi.email in pi_dict:
-                    pi_dict[pi.email] = {
+                # PIs of the same center in a single row, with the center
+                # name and the emails of its PIs
+                group = report_group(pi)
+                if group['center']:
+                    first_name, last_name = '', group['label']
+                else:
+                    parts = pi.name.split()
+                    first_name = ' '.join(parts[:-1])
+                    last_name = parts[-1]
+                if group['key'] not in pi_dict:
+                    pi_dict[group['key']] = {
                         'first_name': first_name,
                         'last_name': last_name,
                         'email': pi.email,
@@ -1456,7 +1516,9 @@ def register_content(dc):
                         'days': 0,
                         'users': set()
                     }
-                pi_entry = pi_dict[pi.email]
+                pi_entry = pi_dict[group['key']]
+                if pi.email not in pi_entry['email'].split(', '):
+                    pi_entry['email'] += f', {pi.email}'
                 pi_entry['bookings'] += 1
                 pi_entry['days'] += b.days
                 pi_entry['users'].add(b.owner.email)
