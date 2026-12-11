@@ -2,6 +2,7 @@
 
 import os
 import json
+import datetime as dt
 import shutil
 import tempfile
 import unittest
@@ -270,6 +271,220 @@ class TestCluster(unittest.TestCase):
                          [('ana', 10)])
         self.assertEqual(usage_report_lab(dbc, 'lsf', start, end, 'Lab A',
                                           group='CPU'), [])
+        dbc.close()
+
+
+def _acct_line(job_id, user, queue, cores, submit, start, end, hosts,
+               gpu=None):
+    """ A JOB_FINISH record of lsb.acct with the fields read by the backfill
+    (the rest as in the real records, shortened). """
+    q = lambda s: '"%s"' % s.replace('"', '""')
+    fields = ['"JOB_FINISH"', '"10.14"', str(end), str(job_id), '1111',
+              '33816627', str(cores), str(submit), '0', '0', str(start),
+              q(user), q(queue), q('rusage[mem=16000] span[hosts=1]'),
+              '""', '""', '"login1"', q('/research/x y'), '""',
+              '"out.%J"', '"err.%J"', q(f'{submit}.{job_id}'),
+              '0', str(len(hosts))] + [q(h) for h in hosts]
+    fields += ['64', '60.0', '"name"',
+               q('#!/bin/bash;#BSUB -gpu "num=9/host";cmd num=7')]
+    fields += ['1060', '"hpcf"']
+    if gpu:
+        fields += ['1042', q(gpu)]
+    fields += ['0', '-1', '""']
+    return ' '.join(fields) + '\n'
+
+
+class TestClusterBackfill(unittest.TestCase):
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.folder)
+
+    def test_parse(self):
+        from emhub.data.cluster_snapshot import parse_line, job_alloc
+        line = _acct_line(42, 'ana_sparc', 'cryoem', 8, 1000, 1100, 5000,
+                          ['n1'] * 6 + ['n2'] * 2,
+                          gpu='num=2/host:mode=shared:gvendor=nvidia')
+        job = parse_line(line)
+        self.assertEqual(
+            {k: job[k] for k in ['account', 'queue', 'cores', 'submit',
+                                 'start', 'end', 'alloc']},
+            {'account': 'ana_sparc', 'queue': 'cryoem', 'cores': 8,
+             'submit': 1000, 'start': 1100, 'end': 5000,
+             'alloc': [('n1', 6, 2), ('n2', 2, 2)]})
+        self.assertTrue(job['gpu_request'].startswith('num=2/host'))
+        # No -gpu request: no GPUs (num= in the script does not count)
+        job = parse_line(_acct_line(43, 'bo', 'cryoem_cpu', 4, 1000, 1100,
+                                    2000, ['c1'] * 4))
+        self.assertEqual((job['alloc'], job['gpu_request']),
+                         ([('c1', 4, 0)], ''))
+        # Never started: no exec hosts
+        job = parse_line(_acct_line(44, 'bo', 'cryoem', 4, 1000, 0, 2000, [],
+                                    gpu='num=1/host'))
+        self.assertEqual((job['start'], job['alloc']), (0, []))
+        self.assertIsNone(parse_line('"JOB_NEW" "10.14" 1 2 3\n'))
+        self.assertEqual(job_alloc('num=1', ['a', 'a', 'b']),
+                         [('a', 2, 1), ('b', 1, 1)])
+        self.assertEqual(job_alloc('num=1/task', ['a', 'a', 'b']),
+                         [('a', 2, 2), ('b', 1, 1)])
+
+    def _jobs_file(self):
+        import gzip
+        lines = [
+            # Runs 2 samples (t=600, 1200), pending at t=0
+            _acct_line(1, 'ana_sparc', 'cryoem', 8, 0, 300, 1500, ['g1'] * 8,
+                       gpu='num=2/host'),
+            # Runs 1 sample (t=1200) on the RTX queue
+            _acct_line(2, 'bo', 'cryoem_rtx', 4, 100, 1200, 1800, ['r1'] * 4,
+                       gpu='num=1/host'),
+            # Never started, pending at t=600 and 1200
+            _acct_line(3, 'bo', 'cryoem_cpu', 2, 500, 0, 1300, []),
+            # cryoem queue on an old V100 node and an unknown one (t=600)
+            _acct_line(4, 'ana_sparc', 'cryoem', 3, 1, 1, 700,
+                       ['nodecem5', 'nodecem5', 'xyz7'], gpu='num=1/host'),
+            # Not a cryo-EM queue
+            _acct_line(5, 'ana', 'standard', 1, 0, 1, 1800, ['s1']),
+        ]
+        fn = os.path.join(self.folder, 'lsb.acct.cryo.gz')
+        with gzip.open(fn, 'wt') as f:
+            f.writelines(lines + lines[:1])  # a repeated record
+        return fn
+
+    def _host_groups(self):
+        from emhub.data.cluster_snapshot import HostGroups
+        return HostGroups(layout=[
+            ('A100', ['cryo_core', 'cryoem'], {'g1': (128, 1)}),
+            ('RTX', ['cryoem_rtx'], {'r1': (64, 8)}),
+            ('CPU', ['cryoem_cpu'], {'c1': (64, 0)})])
+
+    def _backfill(self, path, dbc=None):
+        from emhub.data.cluster_snapshot import read_jobs, backfill
+        stats = {}
+        jobs = read_jobs([self._jobs_file()], stats=stats)
+        dbc = dbc or DataCluster(path)
+        labs = {'ana_sparc': 'Lab A', 'bo': 'Lab B'}
+        result = backfill(dbc, 'lsf', jobs, self._host_groups(), start=0,
+                          end=1800, lab_for=labs.get, step=600)
+        return dbc, jobs, result, stats
+
+    def test_groups(self):
+        hg = self._host_groups()
+        self.assertEqual([hg.of_host(h) for h in
+                          ['g1', 'nodecem12', 'noderome101', 'nodex1']],
+                         ['A100', 'V100', 'CPU (rome)', '?nodex'])
+        self.assertEqual((hg.of_queue('cryoem'), hg.of_queue('cryo_old')),
+                         ('A100', '?cryo_old'))
+        self.assertEqual((hg.spec('nodecem3', 'gpus'),
+                          hg.spec('nodecem3', 'cores')), (4, None))
+
+    def test_sampling(self):
+        dbc, jobs, result, stats = self._backfill(
+            os.path.join(self.folder, 'bf.sqlite'))
+        self.assertEqual(len(jobs), 4)  # 'standard' out, repeated once
+        self.assertEqual(stats['requests'], {'num=2/host': 1, '-': 1,
+                                             'num=1/host': 2})
+        self.assertEqual(result['samples'], 4)  # t = 0, 600, 1200, 1800
+        samples = dbc.get_samples('lsf')
+        self.assertEqual([s.source for s in samples], ['lsb.acct'] * 4)
+        self.assertEqual([s.seconds for s in samples], [600] * 4)
+
+        def _rows(s):
+            return {(u.account, u.queue, u.group): (u.lab, u.jobs, u.pending,
+                                                    u.cores, u.gpus)
+                    for u in s.usage}
+        self.assertEqual(_rows(samples[0]), {
+            ('ana_sparc', 'cryoem', 'A100'): ('Lab A', 0, 1, 0, 0)})
+        # The cryoem job on old nodes has rows in their groups
+        self.assertEqual(_rows(samples[1]), {
+            ('ana_sparc', 'cryoem', 'A100'): ('Lab A', 1, 0, 8, 2),
+            ('ana_sparc', 'cryoem', 'V100'): ('Lab A', 1, 0, 2, 1),
+            ('ana_sparc', 'cryoem', '?xyz'): ('Lab A', 1, 0, 1, 1),
+            ('bo', 'cryoem_rtx', 'RTX'): ('Lab B', 0, 1, 0, 0),
+            ('bo', 'cryoem_cpu', 'CPU'): ('Lab B', 0, 1, 0, 0)})
+        self.assertEqual(_rows(samples[2]), {
+            ('ana_sparc', 'cryoem', 'A100'): ('Lab A', 1, 0, 8, 2),
+            ('bo', 'cryoem_rtx', 'RTX'): ('Lab B', 1, 0, 4, 1),
+            ('bo', 'cryoem_cpu', 'CPU'): ('Lab B', 0, 1, 0, 0)})
+        self.assertEqual(_rows(samples[3]), {})
+
+        cap = {c.group: c for c in samples[1].capacity}
+        # 2 GPUs in use, capped at the 1 of the group
+        self.assertEqual((cap['A100'].gpus_used, cap['A100'].cores_used,
+                          cap['A100'].jobs, cap['A100'].nodes_down),
+                         (1, 8, 1, 0))
+        # Old groups: the hosts with jobs that day, V100 with 4 GPUs, the
+        # unknown host with the most seen in use
+        self.assertEqual((cap['V100'].nodes, cap['V100'].gpus_total,
+                          cap['V100'].cores_total, cap['V100'].gpus_used),
+                         (1, 4, 2, 1))
+        self.assertEqual((cap['?xyz'].cores_total, cap['?xyz'].gpus_total),
+                         (1, 1))
+        self.assertEqual(set(result['hosts']), {'nodecem5', 'xyz7'})
+
+        labs = {r['lab']: r for r in dbc.usage_totals('lsf')}
+        # 2 x 2 GPUs (A100) + 2 x 1 GPU (V100, ?xyz) in 600 s samples
+        self.assertAlmostEqual(labs['Lab A']['gpu_hours'], 6 * 600 / 3600,
+                               places=2)
+        self.assertAlmostEqual(labs['Lab B']['core_hours'], 4 * 600 / 3600,
+                               places=2)
+        # Running it again replaces the backfilled samples
+        result = self._backfill(None, dbc)[2]
+        self.assertEqual((result['samples'], result['replaced']), (4, 4))
+        self.assertEqual(len(dbc.get_samples('lsf')), 4)
+        dbc.close()
+
+    def test_backfill_skips_snapshots(self):
+        path = os.path.join(self.folder, 'emhub-cluster.sqlite')
+        dbc = DataCluster(path)
+        # A live snapshot covering (700, 1100]: skip the sample at 1200
+        dbc.add_sample('lsf', dt.datetime.fromtimestamp(1100, dbc.timezone),
+                       400, [], [])
+        result = self._backfill(None, dbc)[2]
+        self.assertEqual((result['samples'], result['skipped']), (3, 1))
+        dbc.close()
+
+    def test_merge(self):
+        from emhub.data.cluster_snapshot import merge
+        src = os.path.join(self.folder, 'bf.sqlite')
+        self._backfill(src)[0].close()
+        dstPath = os.path.join(self.folder, 'emhub-cluster.sqlite')
+        dst = DataCluster(dstPath)
+        tz = dst.timezone
+        # A live snapshot covering (700, 1100]: the sample at 1200, that
+        # covers (600, 1200], is skipped
+        dst.add_sample('lsf', dt.datetime.fromtimestamp(1100, tz), 400, [], [])
+        dst.close()
+        self.assertEqual(merge(src, dstPath), {'lsf': (3, 1)})
+        # Merging again copies nothing
+        self.assertEqual(merge(src, dstPath), {'lsf': (0, 4)})
+        dst = DataCluster(dstPath)
+        samples = dst.get_samples('lsf')
+        self.assertEqual([(s.data_time.timestamp(), s.source) for s in samples],
+                         [(0, 'lsb.acct'), (600, 'lsb.acct'),
+                          (1100, 'snapshot'), (1800, 'lsb.acct')])
+        self.assertEqual(len(dst.get_samples('lsf', source='lsb.acct')), 3)
+        self.assertEqual(len(samples[1].usage), 5)
+        dst.close()
+
+    def test_migrate_source(self):
+        """ Files created before the 'source' column get it. """
+        import sqlite3
+        path = os.path.join(self.folder, 'old.sqlite')
+        con = sqlite3.connect(path)
+        con.execute("CREATE TABLE cluster_samples (id INTEGER PRIMARY KEY, "
+                    "cluster VARCHAR(64) NOT NULL, timestamp DATETIME NOT "
+                    "NULL, data_time DATETIME NOT NULL, seconds INTEGER NOT "
+                    "NULL)")
+        con.execute("INSERT INTO cluster_samples VALUES (1, 'lsf', "
+                    "'2026-01-01 00:00:00.000000', "
+                    "'2026-01-01 00:00:00.000000', 600)")
+        con.commit()
+        con.close()
+        dbc = DataCluster(path)
+        self.assertEqual([s.source for s in dbc.get_samples('lsf')],
+                         ['snapshot'])
         dbc.close()
 
 
