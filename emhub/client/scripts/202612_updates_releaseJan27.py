@@ -64,8 +64,9 @@ Data updates for the release of Jan 27, 2027 (prepared in Dec 2026).
    - 'config:issues' is created from 20261204_release_issues.json
      (severities, instrument types, problem areas, symptoms and safe checks,
      from 3dem/emhub#190). If it exists, that content is replaced but the
-     facility settings (ISSUES_FACILITY_KEYS: notify emails, staff phone,
-     excluded resources, resource types) are kept. 'resource_types' maps
+     facility settings (ISSUES_FACILITY_KEYS: staff phone, excluded
+     resources, resource types) are kept; the notification emails move to
+     'config:notifications' (see 10.). 'resource_types' maps
      each resource to an instrument type (from its name and tags, see
      ISSUES_TYPE_TAGS), only resources not mapped yet are added.
    - 'entry_form:issue_report' is created or updated (ISSUE_REPORT_FORM).
@@ -103,6 +104,15 @@ Data updates for the release of Jan 27, 2027 (prepared in Dec 2026).
      preparation' and sessions need an approved sample. Setting it back to
      false undoes it.
    Deploy the code (emhub and the St. Jude extras) before this step.
+
+10. Notifications: emails are configured in the new 'config:notifications'
+   form (Notifications page, managers), see emhub/notifications.py. If the
+   form does not exist it is created with NOTIFICATIONS; existing settings
+   are kept. The issue recipients move from 'config:issues' (notify) to it:
+   notify.email -> extra emails of 'issue.created', each
+   notify.resources[instrument] -> a rule of 'issue.created' for that
+   instrument, notify.reporter_updates -> 'issue.updated' enabled. Then
+   'notify' is removed from 'config:issues' (done in 7. after this step).
 
 Every resource name used here is checked on the server before changing
 anything.
@@ -466,7 +476,7 @@ ISSUE_FORM_NAME = 'entry_form:issue_report'
 
 # Settings that the facility edits, kept when updating config:issues
 ISSUES_FACILITY_KEYS = ['facility_name', 'staff_phone', 'exclude_resources',
-                        'resource_types', 'notify']
+                        'resource_types']
 
 # Map resource names and tags to an instrument type, first match wins
 # (from 3dem/emhub#190). Only used to fill config:issues.resource_types,
@@ -540,6 +550,62 @@ OLD_LOGBOOK_FORM = f'entry_form:{OLD_LOGBOOK_TYPE}'
 # -------------------------------- Reports --------------------------------
 # Its 'resources' list is replaced by the instruments of the dashboards
 REPORTS_CONFIG_NAME = 'config:reports'
+
+
+# ----------------------------- Notifications -----------------------------
+NOTIFICATIONS_CONFIG_NAME = 'config:notifications'
+NOTIFICATIONS = {
+    "enabled": True,
+    "subject_prefix": "[EMhub] ",
+    "footer": "",
+    "events": {},
+    "rules": []
+}
+
+
+def _rule_id(text):
+    return re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-') or 'rule'
+
+
+def build_notifications(current, issues_notify):
+    """ config:notifications: the current one (or NOTIFICATIONS) with the
+    issue recipients of config:issues 'notify' (only what is not set yet). """
+    config = json.loads(json.dumps(current or NOTIFICATIONS))
+    events = config.setdefault('events', {})
+    rules = config.setdefault('rules', [])
+    notify = issues_notify or {}
+    if notify:
+        if 'issue.created' not in events and notify.get('email'):
+            events['issue.created'] = {'recipients': {'extra': 'to'},
+                                       'extra': list(notify['email'])}
+        if 'issue.updated' not in events and 'reporter_updates' in notify:
+            events['issue.updated'] = {'enabled': bool(notify['reporter_updates'])}
+        ids = {r.get('id') for r in rules if r.get('event') == 'issue.created'}
+        for name, emails in (notify.get('resources') or {}).items():
+            rid = _rule_id(name)
+            if rid in ids or not emails:
+                continue
+            rules.append({'id': rid, 'event': 'issue.created',
+                          'label': f'{name.strip()} issues', 'enabled': True,
+                          'when': [{'field': 'resource.name', 'op': 'eq',
+                                    'value': name.strip()}],
+                          'recipients': {'extra': 'to'}, 'extra': list(emails)})
+            ids.add(rid)
+    return config
+
+
+def update_notifications(dc, forms, dry_run):
+    current = (forms.get(NOTIFICATIONS_CONFIG_NAME) or {}).get('definition')
+    issues = (forms.get(ISSUES_CONFIG_NAME) or {}).get('definition') or {}
+    config = build_notifications(current, issues.get('notify'))
+    if config == current:
+        log(f"'{NOTIFICATIONS_CONFIG_NAME}' is up to date")
+        return
+    print(json.dumps(config, indent=4))
+    if not ((config.get('events') or {}).get('issue.created') or {}).get('extra'):
+        log(Color.warn("No staff emails for new issues, set them in the "
+                       "Notifications page"))
+    save_form(dc, forms, NOTIFICATIONS_CONFIG_NAME, config, dry_run)
 
 
 # ---------------------------- Project workflow ---------------------------
@@ -695,6 +761,7 @@ def build_issues_config(current, resources):
     for key in ISSUES_FACILITY_KEYS:
         if current and key in current:
             config[key] = current[key]
+    config.pop('notify', None)  # now in config:notifications (see 10.)
     types = dict(config.get('resource_types') or {})
     for r in resources:
         types.setdefault(r['name'], instrument_type(r))
@@ -721,9 +788,6 @@ def update_issues(dc, forms, resources, dry_run):
     config = build_issues_config(current, list(resources.values()))
     log(f"Problem areas: {len(config['problem_areas'])}, resource types: "
         + ', '.join(f"{k.strip()}={v}" for k, v in config['resource_types'].items()))
-    if not (config.get('notify') or {}).get('email'):
-        log(Color.warn(f"No staff emails in '{ISSUES_CONFIG_NAME}' notify.email, "
-                       f"set them in the Forms page"))
     save_form(dc, forms, ISSUES_CONFIG_NAME, config, dry_run)
     save_form(dc, forms, ISSUE_FORM_NAME, ISSUE_REPORT_FORM, dry_run)
 
@@ -881,6 +945,7 @@ def main():
         update_fibsem_booking(dc, forms, resources, args.dry_run)
         update_news(dc, args.dry_run)
         update_cancellation(dc, resources, args.dry_run)
+        update_notifications(dc, forms, args.dry_run)  # before update_issues
         update_issues(dc, forms, resources, args.dry_run)
         update_reports(dc, forms, args.dry_run)
         update_project_workflow(dc, forms, args.dry_run)

@@ -5,7 +5,7 @@ An account for you has been created in the EMhub system.
 
 Please reset your EMhub password using the following link:
 
-{{ url_for('reset_password', _external=True) }}
+{{ reset_url }}
 
 
 Sincerely,

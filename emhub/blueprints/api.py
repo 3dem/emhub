@@ -182,12 +182,7 @@ def register_user():
             status='active'
         )
 
-        if app.mm:
-            app.mm.send_mail(
-                [user.email],
-                "emhub: New account registered",
-                flask.render_template('email/account_registered.txt',
-                                      user=user))
+        app.notify('account.registered', user=user)
         return user
 
     return handle_user(register)
@@ -2947,12 +2942,15 @@ def delete_entry():
 # ------------------------------ SEND EMAIL ---------------------------------
 @api_bp.route('/send_email', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def send_email():
+    """ Send a free-form email (e.g. from scripts), only for managers.
+    It goes through the notifications backend and log. """
     def handle(**attrs):
-        if app.mm is None:
-            raise Exception("ERROR: You need to configure a Mail server within EMhub "
-                            "to send emails.")
-        app.mm.send_mail(attrs['dst'], attrs['subject'], attrs['body'])
+        r = app.nm.send_mail(attrs['dst'], attrs['subject'], attrs['body'],
+                             name='send_email')
+        if r['status'] in ('failed', 'skipped'):
+            raise Exception(f"Email not sent: {r.get('error') or r['status']}")
         return True
 
     return _handle_item(handle, 'result')

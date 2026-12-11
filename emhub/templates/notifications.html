@@ -1,0 +1,591 @@
+<!-- ============================================================== -->
+<!-- Notifications (managers): the email events declared in code, their
+     settings and rules in 'config:notifications', and the Outbox (log of
+     the messages). See dc_notifications.py and emhub/notifications.py. -->
+<!-- ============================================================== -->
+
+{% from 'logbooks_macros.html' import style as lb_style %}
+{{ lb_style() }}
+
+<style>
+.nt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.nt-status { font-size: 13px; color: #71748d; }
+.nt-status.dirty { color: #3f4fe0; font-weight: 600; }
+.nt-tabs .btn.on { background: #eef0ff; color: #3f4fe0; border-color: #b8bff7; }
+.nt-wrap { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 14px; min-height: 420px; }
+.nt-wrap > .lb-panel { display: flex; flex-direction: column; min-height: 0; }
+.nt-scroll { overflow-y: auto; min-height: 0; flex: 1; }
+.nt-list { list-style: none; margin: 0; padding: 6px; }
+.nt-grp { font-size: 11.5px; font-weight: 600; color: #71748d; padding: 10px 10px 4px; }
+.nt-item { padding: 6px 10px; border-radius: 8px; cursor: pointer; display: flex; align-items: flex-start; gap: 8px; }
+.nt-item:hover { background: #f5f6fa; }
+.nt-item.sel { background: #eef0ff; }
+.nt-item.rule { margin-left: 16px; }
+.nt-item .nt-main { flex: 1; min-width: 0; }
+.nt-item b { font-weight: 600; font-size: 13px; color: #3d405c; display: block; line-height: 1.25; }
+.nt-item small { display: block; color: #71748d; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nt-dot { width: 8px; height: 8px; border-radius: 50%; background: #1d8a52; margin-top: 5px; flex: 0 0 8px; }
+.nt-dot.off { background: #c9ccd8; }
+.nt-last { font-size: 11px; color: #9a9db0; white-space: nowrap; }
+.nt-ed { padding: 14px 18px; }
+.nt-ed .f { font-size: 12px; font-weight: 600; color: #71748d; margin: 10px 0 3px; display: block; }
+.nt-ed .hint { font-weight: 400; color: #9a9db0; }
+.nt-ed .form-control { font-size: 13px; color: #3d405c; }
+.nt-ed textarea.mono, .nt-ed input.mono { font-family: SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.nt-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.nt-head h5 { margin: 0; font-size: 17px; font-weight: 600; color: #3d405c; }
+.nt-id { font-family: monospace; font-size: 11.5px; color: #9a9db0; }
+.nt-tag { font-size: 11px; border-radius: 999px; padding: 1px 8px; background: #eef0ff; color: #3f4fe0; white-space: nowrap; }
+.nt-tag.w { background: #fff3e2; color: #b8660b; }
+.nt-tag.b { background: #fde8ea; color: #d6202f; }
+.nt-tag.g { background: #f0f1f6; color: #71748d; }
+.nt-cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 18px; }
+.nt-rc { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid #f0f1f6; }
+.nt-rc b { font-size: 13px; font-weight: 600; }
+.nt-rc small { display: block; color: #9a9db0; font-size: 11.5px; }
+.nt-seg { display: inline-flex; border: 1px solid #d9dbe5; border-radius: 6px; overflow: hidden; }
+.nt-seg button { border: 0; background: #fff; color: #71748d; font-size: 12px; padding: 3px 9px; }
+.nt-seg button + button { border-left: 1px solid #d9dbe5; }
+.nt-seg button.on { background: #eef0ff; color: #3f4fe0; font-weight: 600; }
+.nt-seg button:disabled { opacity: .55; }
+.nt-vars { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.nt-vars code { font-size: 11px; background: #f5f6fa; border: 1px solid #e4e6ef; border-radius: 4px; padding: 0 5px; color: #3d405c; cursor: pointer; }
+.nt-pv { border: 1px solid #e4e6ef; border-radius: 8px; background: #f8f9fc; padding: 10px 12px; font-size: 12.5px; }
+.nt-pv .hd { color: #71748d; border-bottom: 1px solid #e4e6ef; padding-bottom: 6px; margin-bottom: 6px; }
+.nt-pv pre { margin: 0; white-space: pre-wrap; font: 12.5px/1.5 inherit; font-family: inherit; color: #3d405c; max-height: 320px; overflow-y: auto; }
+.nt-cond { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 5fr) auto; gap: 6px; margin-bottom: 6px; }
+.nt-btn { color: #71748d; padding: 2px 6px; border-radius: 6px; background: none; border: 0; }
+.nt-btn:hover { color: #3d405c; background: #f0f1f6; }
+.nt-btn.del:hover { color: #d6202f; }
+.nt-empty { color: #71748d; padding: 40px 20px; text-align: center; }
+.nt-ob { font-size: 12.5px; margin: 0; }
+.nt-ob th { font-size: 12px; color: #71748d; font-weight: 600; position: sticky; top: 0; background: #fff; }
+.nt-ob td, .nt-ob th { padding: 6px 10px; border-bottom: 1px solid #f0f1f6; vertical-align: top; }
+.nt-ob tbody tr { cursor: pointer; }
+.nt-ob tbody tr:hover td { background: #f8f9fc; }
+@media (max-width: 1100px) { .nt-cols { grid-template-columns: 1fr; } .nt-wrap { grid-template-columns: 240px minmax(0, 1fr); } }
+</style>
+
+<div class="container-fluid dashboard-content lb-page">
+    {% set title = "Notifications" %}
+    {% set navigation = [('Notifications', '')] %}
+    {% include 'include_header.html' %}
+
+    <div class="nt-bar">
+        <div class="btn-group nt-tabs" role="group">
+            <button type="button" class="btn btn-light border btn-sm on" id="nt-tab-ev">Events</button>
+            <button type="button" class="btn btn-light border btn-sm" id="nt-tab-ob">Outbox <span class="lb-muted" id="nt-ob-count"></span></button>
+        </div>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="nt-new-rule"><i class="fas fa-plus-circle mr-1"></i> Rule</button>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-toggle="modal" data-target="#nt-settings-modal">
+            <i class="fas fa-cog mr-1"></i> Settings</button>
+        <span class="nt-status ml-2" id="nt-status"></span>
+        <div class="ml-auto d-flex" style="gap: 8px">
+            <button type="button" class="btn btn-light border btn-sm" id="nt-discard" disabled>Discard changes</button>
+            <button type="button" class="btn btn-primary btn-sm" id="nt-save" disabled><i class="fas fa-save mr-1"></i> Save</button>
+        </div>
+    </div>
+    <div class="alert alert-danger" id="nt-errors" style="display: none"></div>
+    <div class="alert alert-warning" id="nt-warnings" style="display: none"></div>
+
+    <div class="nt-wrap" id="nt-wrap">
+        <div class="lb-panel"><div class="nt-scroll"><div id="nt-list"></div></div></div>
+        <div class="lb-panel"><div class="nt-scroll" id="nt-editor"></div></div>
+    </div>
+    <div class="lb-panel" id="nt-outbox" style="display: none">
+        <div class="nt-scroll" id="nt-ob-box"></div>
+    </div>
+</div>
+
+<!-- General settings -->
+<div class="modal fade" id="nt-settings-modal" tabindex="-1" role="dialog" aria-labelledby="nt-settings-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="nt-settings-title">Notification settings</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body nt-ed" style="padding: 16px 20px">
+                <label class="d-flex align-items-center" style="gap: 8px; font-size: 13px">
+                    <input type="checkbox" id="nt-enabled"> Send notifications <span class="hint">(off: no emails at all, except password reset)</span></label>
+                <label class="f" for="nt-prefix">Subject prefix <span class="hint">Before every subject, e.g. [EMhub]</span></label>
+                <input type="text" class="form-control" id="nt-prefix" maxlength="64">
+                <label class="f" for="nt-footer">Footer <span class="hint">Added below every message (Jinja, plain text).</span></label>
+                <textarea class="form-control mono" id="nt-footer" rows="3"></textarea>
+                <p class="lb-muted mt-3 mb-0" style="font-size: 12px">Mail delivery: <b id="nt-backend"></b>. It is set in the
+                    instance configuration (MAIL_BACKEND), not here. Saved with the page (Save button).</p>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-primary btn-sm" data-dismiss="modal">Done</button></div>
+        </div>
+    </div>
+</div>
+
+<!-- Message of the outbox -->
+<div class="modal fade" id="nt-msg-modal" tabindex="-1" role="dialog" aria-labelledby="nt-msg-title" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="nt-msg-title">Message</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body" id="nt-msg-body"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-primary btn-sm" id="nt-resend" style="display: none">Send again</button>
+                <button type="button" class="btn btn-primary btn-sm" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function ($) {
+    "use strict";
+    var ORIGINAL = {{ config|tojson }};
+    var EVENTS = {{ events|tojson }};
+    var UNKNOWN = {{ unknown|tojson }};
+    var LAST = {{ last|tojson }};
+    var LOG = {{ log|tojson }};
+    var OPS = {{ ops|tojson }};
+    var NO_VALUE = {{ no_value_ops|tojson }};
+    var BACKEND = {{ backend|tojson }}, REDIRECT = {{ redirect|tojson }};
+    var URLS = {preview: "{{ url_for('api.notifications_preview') }}",
+                save: "{{ url_for('api.notifications_save') }}",
+                resend: "{{ url_for('api.notifications_resend') }}"};
+    var EV = {}; EVENTS.forEach(function (e) { EV[e.id] = e; });
+
+    var S, sel = null, dirty = false, pvTimer = null, pvSeq = 0;
+
+    function esc(t) { return $('<div>').text(t == null ? '' : t).html(); }
+    function clone(x) { return JSON.parse(JSON.stringify(x)); }
+    function emails(text) { return String(text || '').split(/[\s,;]+/).filter(function (e) { return e; }); }
+    function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+    function ago(iso) {
+        if (!iso) return 'never';
+        var d = new Date(iso), s = (Date.now() - d.getTime()) / 1000;
+        if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min ago';
+        if (s < 86400) return Math.round(s / 3600) + ' h ago';
+        if (s < 86400 * 7) return Math.round(s / 86400) + ' d ago';
+        return d.toLocaleDateString();
+    }
+    function localTime(iso) { return iso ? new Date(iso).toLocaleString() : ''; }
+
+    // ---------------------------- Settings ----------------------------------
+    function over(eid) { return (S.events[eid] = S.events[eid] || {}); }
+    function eff(ev) {   // Effective settings of an event (defaults + config)
+        var d = ev.defaults, o = S.events[ev.id] || {};
+        if (ev.locked) o = {};
+        function pick(k) { return (o[k] !== undefined && o[k] !== null && o[k] !== '') ? o[k] : d[k]; }
+        return {enabled: pick('enabled'), skip_actor: pick('skip_actor'),
+                recipients: o.recipients !== undefined ? o.recipients : d.recipients,
+                extra: o.extra !== undefined ? o.extra : d.extra,
+                subject: pick('subject'), body: pick('body')};
+    }
+    function setOver(ev, key, value) {   // Store only differences from the code defaults
+        var o = over(ev.id);
+        if (same(value, ev.defaults[key])) delete o[key]; else o[key] = value;
+        if (!Object.keys(o).length) delete S.events[ev.id];
+    }
+    function rules(eid) { return S.rules.filter(function (r) { return r.event === eid; }); }
+    function summary(rc) {
+        var parts = [];
+        Object.keys(rc || {}).forEach(function (k) { if (rc[k]) parts.push(k + (rc[k] === 'to' ? '' : ' (' + rc[k] + ')')); });
+        return parts.join(', ') || 'nobody';
+    }
+
+    // ------------------------------ List ------------------------------------
+    function renderList() {
+        var html = '<ul class="nt-list">', group = null;
+        EVENTS.forEach(function (ev) {
+            if (ev.group !== group) { group = ev.group; html += '<li class="nt-grp">' + esc(group) + '</li>'; }
+            var s = eff(ev), isSel = sel && sel.kind === 'event' && sel.id === ev.id;
+            html += '<li class="nt-item' + (isSel ? ' sel' : '') + '" data-kind="event" data-id="' + esc(ev.id) + '">' +
+                '<span class="nt-dot' + (s.enabled ? '' : ' off') + '"></span><span class="nt-main"><b>' + esc(ev.label) +
+                (ev.locked ? ' <i class="fas fa-lock lb-muted" style="font-size: 10px"></i>' : '') + '</b>' +
+                '<small>' + esc(summary(s.recipients)) + '</small></span><span class="nt-last">' + esc(ago(LAST[ev.id])) + '</span></li>';
+            S.rules.forEach(function (r, i) {
+                if (r.event !== ev.id) return;
+                var rSel = sel && sel.kind === 'rule' && sel.index === i, name = ev.id + '/' + r.id;
+                html += '<li class="nt-item rule' + (rSel ? ' sel' : '') + '" data-kind="rule" data-index="' + i + '">' +
+                    '<span class="nt-dot' + (r.enabled === false ? ' off' : '') + '"></span><span class="nt-main"><b>' +
+                    esc(r.label || r.id || '(new rule)') + '</b><small>' + esc(condText(r)) + '</small></span>' +
+                    '<span class="nt-last">' + esc(ago(LAST[name])) + '</span></li>';
+            });
+        });
+        var orphan = S.rules.filter(function (r) { return !EV[r.event]; }).length;
+        if (UNKNOWN.length || orphan) {
+            html += '<li class="nt-grp">Not used by the code</li>';
+            UNKNOWN.forEach(function (id) {
+                html += '<li class="nt-item"><span class="nt-main"><b>' + esc(id) + '</b><small>Settings kept, ignored</small></span>' +
+                    '<button class="nt-btn del nt-del-unknown" data-id="' + esc(id) + '" title="Remove these settings"><i class="far fa-trash-alt"></i></button></li>';
+            });
+            if (orphan) html += '<li class="nt-item"><span class="nt-main"><small>' + orphan + ' rule(s) of unknown events</small></span></li>';
+        }
+        $('#nt-list').html(html + '</ul>');
+    }
+    function condText(r) {
+        var w = r.when || [];
+        if (!w.length) return 'always';
+        return w.map(function (c) {
+            var v = NO_VALUE.indexOf(c.op) >= 0 ? '' : ' ' + (Array.isArray(c.value) ? c.value.join(', ') : c.value);
+            return c.field + ' ' + (OPS[c.op] || c.op) + v;
+        }).join(' and ');
+    }
+
+    // ----------------------------- Editor -----------------------------------
+    function recipientsHtml(ev, rc, locked) {
+        return ev.allowed.map(function (k) {
+            var mode = rc[k.name] || 'off';
+            return '<div class="nt-rc"><span><b>' + esc(k.label) + '</b><small>' + esc(k.description) + '</small></span>' +
+                '<span class="nt-seg" data-kind="' + esc(k.name) + '">' + ['off', 'to', 'cc', 'bcc'].map(function (m) {
+                    return '<button type="button" data-mode="' + m + '"' + (mode === m ? ' class="on"' : '') + (locked ? ' disabled' : '') + '>' + m + '</button>';
+                }).join('') + '</span></div>';
+        }).join('');
+    }
+    function varsHtml(ev) {
+        if (!ev.variables.length)
+            return '<div class="hint mt-1" style="font-size: 12px">' + (ev.sample_error ? 'Sample error: ' + esc(ev.sample_error) :
+                'No sample data yet: the variables are listed once there is something of this kind.') + '</div>';
+        return '<details class="mt-1"><summary class="lb-muted" style="font-size: 12px">Variables (' + ev.variables.length +
+            '), click one to insert it</summary><div class="nt-vars">' + ev.variables.map(function (v) {
+            return '<code data-var="' + esc(v) + '">' + esc(v) + '</code>'; }).join('') + '</div></details>';
+    }
+    function previewHtml() {
+        return '<label class="f">Preview <span class="hint">with sample data (the latest one of its kind)</span></label>' +
+            '<div class="nt-pv" id="nt-pv"><span class="lb-muted">…</span></div>' +
+            '<div class="d-flex flex-wrap align-items-center mt-2" style="gap: 8px">' +
+            '<button type="button" class="btn btn-light border btn-sm" id="nt-test"><i class="far fa-paper-plane mr-1"></i> Send test to outbox</button>' +
+            '<span class="lb-muted" style="font-size: 12px" id="nt-test-msg">Test messages are only logged, never sent.</span></div>';
+    }
+    function renderEditor() {
+        var box = $('#nt-editor');
+        if (!sel) return box.html('<div class="nt-empty">Select an event or a rule.</div>');
+        if (sel.kind === 'event') renderEvent(box, EV[sel.id]); else renderRule(box, S.rules[sel.index]);
+        preview();
+    }
+    function renderEvent(box, ev) {
+        var s = eff(ev), L = ev.locked, o = S.events[ev.id] || {};
+        var custom = (o.subject || o.body) ? ' <span class="nt-tag">changed</span>' : '';
+        box.html('<div class="nt-ed">' +
+            '<div class="nt-head"><h5>' + esc(ev.label) + '</h5><span class="nt-id">' + esc(ev.id) + '</span>' +
+            (L ? '<span class="nt-tag w">locked</span>' : '') +
+            '<span class="ml-auto nt-seg" id="nt-en"><button type="button" data-v="1"' + (s.enabled ? ' class="on"' : '') + (L ? ' disabled' : '') +
+            '>Enabled</button><button type="button" data-v="0"' + (s.enabled ? '' : ' class="on"') + (L ? ' disabled' : '') + '>Off</button></span></div>' +
+            '<div class="lb-muted mt-1" style="font-size: 13px">' + esc(ev.description) +
+            (L ? ' It can not be changed here.' : '') + '</div>' +
+            '<div class="nt-cols"><div>' +
+            '<label class="f">Recipients</label>' + recipientsHtml(ev, s.recipients, L) +
+            '<label class="f" for="nt-extra">Extra emails <span class="hint">One per line, for “Extra emails”.</span></label>' +
+            '<textarea class="form-control mono" id="nt-extra" rows="2"' + (L ? ' disabled' : '') + '>' + esc((s.extra || []).join('\n')) + '</textarea>' +
+            '<label class="d-flex align-items-center mt-2" style="gap: 6px; font-size: 13px"><input type="checkbox" id="nt-skip"' +
+            (s.skip_actor ? ' checked' : '') + (L ? ' disabled' : '') + '> Do not email the person who did the action</label>' +
+            (rules(ev.id).length ? '<div class="lb-muted mt-2" style="font-size: 12px">' + rules(ev.id).length +
+                ' rule(s) send their own messages too.</div>' : '') +
+            '</div><div>' +
+            '<label class="f" for="nt-subject">Subject' + custom + '</label>' +
+            '<input type="text" class="form-control mono" id="nt-subject"' + (L ? ' disabled' : '') + ' value="' + esc(s.subject) + '">' +
+            '<label class="f" for="nt-body">Body <span class="hint">Plain text, Jinja: {{ "{{ variable }}" }}, {{ "{% if %}" }}…</span></label>' +
+            '<textarea class="form-control mono" id="nt-body" rows="9"' + (L ? ' disabled' : '') + '>' + esc(s.body) + '</textarea>' +
+            varsHtml(ev) +
+            (L ? '' : '<button type="button" class="btn btn-link btn-sm px-0 mt-1" id="nt-reset">Reset to the default texts and recipients</button>') +
+            '</div></div>' + previewHtml() + '</div>');
+    }
+    function fieldOptions(ev, current) {
+        var fields = ev.variables.slice();
+        Object.keys(ev.choices || {}).forEach(function (f) { if (fields.indexOf(f) < 0) fields.push(f); });
+        if (current && fields.indexOf(current) < 0) fields.push(current);
+        fields.sort();
+        return fields.map(function (f) { return '<option' + (f === current ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('');
+    }
+    function renderRule(box, r) {
+        var ev = EV[r.event], s = eff(ev);
+        var conds = (r.when || []).map(function (c, j) {
+            var choices = (ev.choices || {})[c.field] || [], noValue = NO_VALUE.indexOf(c.op) >= 0;
+            var value = Array.isArray(c.value) ? c.value.join(', ') : (c.value == null ? '' : c.value);
+            return '<div class="nt-cond" data-j="' + j + '">' +
+                '<select class="form-control form-control-sm c-field">' + fieldOptions(ev, c.field) + '</select>' +
+                '<select class="form-control form-control-sm c-op">' + Object.keys(OPS).map(function (op) {
+                    return '<option value="' + op + '"' + (op === c.op ? ' selected' : '') + '>' + esc(OPS[op]) + '</option>'; }).join('') + '</select>' +
+                '<input class="form-control form-control-sm c-value" list="nt-dl-' + j + '"' + (noValue ? ' disabled' : '') +
+                ' value="' + esc(value) + '" placeholder="' + (/in$/.test(c.op) ? 'a, b, c' : 'value') + '">' +
+                '<datalist id="nt-dl-' + j + '">' + choices.map(function (v) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist>' +
+                '<button type="button" class="nt-btn del c-del" title="Remove condition"><i class="fas fa-times"></i></button></div>';
+        }).join('');
+        box.html('<div class="nt-ed">' +
+            '<div class="nt-head"><h5>' + esc(r.label || 'New rule') + '</h5><span class="nt-id">' + esc(r.event + '/' + (r.id || '')) + '</span>' +
+            '<span class="nt-tag g">rule of ' + esc(ev.label) + '</span>' +
+            '<span class="ml-auto nt-seg" id="nt-en"><button type="button" data-v="1"' + (r.enabled === false ? '' : ' class="on"') +
+            '>Enabled</button><button type="button" data-v="0"' + (r.enabled === false ? ' class="on"' : '') + '>Off</button></span>' +
+            '<button type="button" class="nt-btn del" id="nt-del-rule" title="Delete rule"><i class="far fa-trash-alt"></i></button></div>' +
+            '<div class="lb-muted mt-1" style="font-size: 13px">Sends its own message when “' + esc(ev.label) +
+            '” happens and all the conditions match, besides the event\'s own message.</div>' +
+            '<div class="nt-cols"><div>' +
+            '<label class="f" for="nt-label">Name</label><input type="text" class="form-control" id="nt-label" value="' + esc(r.label || '') + '">' +
+            '<label class="f">When <span class="hint">all must match; none: always</span></label>' + conds +
+            '<button type="button" class="btn btn-link btn-sm px-0" id="nt-add-cond"><i class="fas fa-plus mr-1"></i>Condition</button>' +
+            '<label class="f">Recipients</label>' + recipientsHtml(ev, r.recipients || {}, false) +
+            '<label class="f" for="nt-extra">Extra emails <span class="hint">One per line.</span></label>' +
+            '<textarea class="form-control mono" id="nt-extra" rows="2">' + esc((r.extra || []).join('\n')) + '</textarea>' +
+            '<label class="d-flex align-items-center mt-2" style="gap: 6px; font-size: 13px"><input type="checkbox" id="nt-skip"' +
+            ((r.skip_actor !== undefined ? r.skip_actor : s.skip_actor) ? ' checked' : '') + '> Do not email the person who did the action</label>' +
+            '</div><div>' +
+            '<label class="f" for="nt-subject">Subject <span class="hint">empty: the event\'s</span></label>' +
+            '<input type="text" class="form-control mono" id="nt-subject" value="' + esc(r.subject || '') + '" placeholder="' + esc(s.subject) + '">' +
+            '<label class="f" for="nt-body">Body <span class="hint">empty: the event\'s</span></label>' +
+            '<textarea class="form-control mono" id="nt-body" rows="9" placeholder="' + esc(s.body) + '">' + esc(r.body || '') + '</textarea>' +
+            varsHtml(ev) + '</div></div>' + previewHtml() + '</div>');
+    }
+
+    // ----------------------------- Preview ----------------------------------
+    function selName() {
+        if (!sel) return null;
+        if (sel.kind === 'event') return sel.id;
+        var r = S.rules[sel.index];
+        return r.event + '/' + r.id;
+    }
+    function preview(test) {
+        clearTimeout(pvTimer);
+        pvTimer = setTimeout(function () { doPreview(test); }, test ? 0 : 350);
+    }
+    function doPreview(test) {
+        var name = selName(), seq = ++pvSeq;
+        if (!name) return;
+        var ev = EV[name.split('/')[0]];
+        if (!ev.has_sample) return $('#nt-pv').html('<span class="lb-muted">No sample data for this event yet.</span>');
+        send_ajax_json(URLS.preview, {name: name, config: S, test: !!test}, function (resp) {
+            if (seq !== pvSeq && !test) return;
+            if (resp.error) return $('#nt-pv').html('<span class="text-danger">' + esc(resp.error) + '</span>');
+            var m = resp.message, rows = [];
+            ['to', 'cc', 'bcc'].forEach(function (k) { if (m[k] && m[k].length) rows.push(k.charAt(0).toUpperCase() + k.slice(1) + ': ' + esc(m[k].join(', '))); });
+            $('#nt-pv').html('<div class="hd">' + (rows.join('<br>') || '<span class="text-danger">Nobody: it would be skipped</span>') +
+                '<br><b style="color: #3d405c">' + esc(m.subject) + '</b>' +
+                (m.matched ? '' : '<br><span class="nt-tag w">the conditions do not match the sample, shown anyway</span>') +
+                '</div><pre>' + esc(m.body) + '</pre>');
+            if (test) {
+                $('#nt-test-msg').text('Logged in the outbox (not sent).');
+                LOG.unshift(m); m.date = new Date().toISOString(); m.event = name.split('/')[0];
+                renderOutbox();
+            }
+        }, function (xhr) { $('#nt-pv').html('<span class="text-danger">Preview failed (' + xhr.status + ').</span>'); });
+    }
+
+    // ----------------------------- Outbox -----------------------------------
+    function statusTag(s) {
+        var cls = {failed: 'b', skipped: 'w', test: 'g'}[s] || '';
+        return '<span class="nt-tag ' + cls + '">' + esc(s || '') + '</span>';
+    }
+    function renderOutbox() {
+        $('#nt-ob-count').text(LOG.length ? '· ' + LOG.length : '');
+        if (!LOG.length) return $('#nt-ob-box').html('<div class="nt-empty">No messages yet.</div>');
+        $('#nt-ob-box').html('<table class="table nt-ob"><thead><tr><th>When</th><th>Event / rule</th><th>To</th><th>Subject</th><th>Status</th></tr></thead><tbody>' +
+            LOG.map(function (m, i) {
+                var to = (m.to || []).concat(m.cc || [], m.bcc || []);
+                return '<tr data-i="' + i + '"><td style="white-space: nowrap">' + esc(localTime(m.date)) + '</td><td><code>' + esc(m.name || m.event) +
+                    '</code></td><td>' + esc(to.join(', ')) + '</td><td>' + esc(m.subject || m.error || '') + '</td><td>' + statusTag(m.status) + '</td></tr>';
+            }).join('') + '</tbody></table>');
+    }
+    var shown = null;
+    function showMessage(m) {
+        shown = m;
+        var rows = [['Date', localTime(m.date)], ['Event', m.name || m.event], ['Status', m.status + (m.error ? ': ' + m.error : '')],
+                    ['To', (m.to || []).join(', ')], ['Cc', (m.cc || []).join(', ')], ['Bcc', (m.bcc || []).join(', ')],
+                    ['Subject', m.subject || '']];
+        $('#nt-msg-body').html('<table class="table table-sm mb-2" style="font-size: 13px">' + rows.filter(function (r) { return r[1]; }).map(function (r) {
+            return '<tr><td class="lb-muted" style="width: 90px">' + r[0] + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join('') +
+            '</table><div class="nt-pv"><pre>' + esc(m.body || '') + '</pre></div>');
+        $('#nt-resend').toggle(m.status === 'failed' && !!m.subject);
+        $('#nt-msg-modal').modal('show');
+    }
+
+    // ------------------------------ State -----------------------------------
+    function changed() {
+        dirty = !same(S, ORIGINAL);
+        $('#nt-save, #nt-discard').prop('disabled', !dirty);
+        status();
+        renderList();
+    }
+    function status() {
+        var b = BACKEND === 'smtp' ? (REDIRECT ? 'smtp, redirected to ' + REDIRECT : 'smtp (real emails)') :
+                BACKEND + ' (nothing leaves the server)';
+        $('#nt-status').toggleClass('dirty', dirty).html(dirty ? 'Unsaved changes' :
+            'Emails EMhub sends, who gets them and what they say. Delivery: <b>' + esc(b) + '</b>.');
+    }
+    function load(config) {
+        S = clone(config);
+        S.events = S.events || {}; S.rules = S.rules || [];
+        if (S.enabled === undefined) S.enabled = true;
+        dirty = false;
+        $('#nt-save, #nt-discard').prop('disabled', true);
+        $('#nt-enabled').prop('checked', S.enabled !== false);
+        $('#nt-prefix').val(S.subject_prefix || '');
+        $('#nt-footer').val(S.footer || '');
+        $('#nt-backend').text(BACKEND + (REDIRECT ? ' → ' + REDIRECT : ''));
+        if (sel && sel.kind === 'rule' && !S.rules[sel.index]) sel = null;
+        status(); renderList(); renderEditor(); renderOutbox();
+    }
+    function ruleId(label, eid, skip) {
+        var base = String(label || 'rule').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'rule', id = base, n = 2;
+        while (S.rules.some(function (r, i) { return i !== skip && r.event === eid && r.id === id; })) id = base + '-' + (n++);
+        return id;
+    }
+    function cur() { return sel.kind === 'event' ? EV[sel.id] : S.rules[sel.index]; }
+
+    // ------------------------------ Events ----------------------------------
+    $('#nt-list').on('click', '.nt-item[data-kind]', function () {
+        var k = $(this).data('kind');
+        sel = k === 'event' ? {kind: 'event', id: $(this).data('id')} : {kind: 'rule', index: +$(this).data('index')};
+        renderList(); renderEditor();
+    }).on('click', '.nt-del-unknown', function (e) {
+        e.stopPropagation(); delete S.events[$(this).data('id')];
+        UNKNOWN = UNKNOWN.filter(function (x) { return x !== $(this).data('id'); }.bind(this));
+        changed();
+    });
+
+    $('#nt-editor')
+        .on('click', '#nt-en button', function () {
+            var on = $(this).data('v') === 1;
+            if (sel.kind === 'event') setOver(cur(), 'enabled', on); else cur().enabled = on;
+            $(this).addClass('on').siblings().removeClass('on'); changed(); preview();
+        })
+        .on('click', '.nt-seg[data-kind] button', function () {
+            var kind = $(this).parent().data('kind'), mode = $(this).data('mode');
+            if (sel.kind === 'event') {
+                var ev = cur(), rc = clone(eff(ev).recipients || {});
+                if (mode === 'off') delete rc[kind]; else rc[kind] = mode;
+                setOver(ev, 'recipients', rc);
+            } else {
+                var r = cur(); r.recipients = r.recipients || {};
+                if (mode === 'off') delete r.recipients[kind]; else r.recipients[kind] = mode;
+            }
+            $(this).addClass('on').siblings().removeClass('on'); changed(); preview();
+        })
+        .on('input', '#nt-extra', function () {
+            if (sel.kind === 'event') setOver(cur(), 'extra', emails(this.value)); else cur().extra = emails(this.value);
+            changed(); preview();
+        })
+        .on('change', '#nt-skip', function () {
+            if (sel.kind === 'event') setOver(cur(), 'skip_actor', this.checked); else cur().skip_actor = this.checked;
+            changed(); preview();
+        })
+        .on('input', '#nt-subject, #nt-body', function () {
+            var key = this.id === 'nt-subject' ? 'subject' : 'body';
+            if (sel.kind === 'event') setOver(cur(), key, this.value);
+            else if (this.value) cur()[key] = this.value; else delete cur()[key];
+            changed(); preview();
+        })
+        .on('click', '.nt-vars code', function () {
+            var ta = document.getElementById('nt-body'), v = '{{ "{{ " }}' + $(this).data('var') + '{{ " }}" }}';
+            if (!ta || ta.disabled) return;
+            var p = ta.selectionStart || ta.value.length;
+            ta.value = ta.value.slice(0, p) + v + ta.value.slice(ta.selectionEnd || p);
+            $(ta).trigger('input').focus();
+        })
+        .on('click', '#nt-reset', function () {
+            delete S.events[sel.id]; changed(); renderEditor();
+        })
+        .on('input', '#nt-label', function () {
+            var r = cur(); r.label = this.value;
+            if (r._new) r.id = ruleId(this.value, r.event, sel.index);
+            $('.nt-head h5').text(r.label || 'New rule'); $('.nt-head .nt-id').text(r.event + '/' + r.id);
+            changed();
+        })
+        .on('click', '#nt-add-cond', function () {
+            var r = cur(), ev = EV[r.event];
+            var f = Object.keys(ev.choices || {})[0] || ev.variables[0] || '';
+            r.when = r.when || []; r.when.push({field: f, op: 'eq', value: ''});
+            changed(); renderEditor();
+        })
+        .on('change', '.c-field, .c-op', function () {
+            var c = cur().when[$(this).closest('.nt-cond').data('j')];
+            if ($(this).hasClass('c-field')) c.field = this.value;
+            else {
+                c.op = this.value;
+                if (NO_VALUE.indexOf(c.op) >= 0) delete c.value;
+                else if (/in$/.test(c.op) && !Array.isArray(c.value)) c.value = emails(c.value);
+                else if (!/in$/.test(c.op) && Array.isArray(c.value)) c.value = c.value.join(', ');
+            }
+            changed(); renderEditor();
+        })
+        .on('input', '.c-value', function () {
+            var c = cur().when[$(this).closest('.nt-cond').data('j')];
+            c.value = /in$/.test(c.op) ? this.value.split(',').map(function (v) { return v.trim(); }).filter(function (v) { return v; }) : this.value;
+            changed(); preview();
+        })
+        .on('click', '.c-del', function () {
+            cur().when.splice($(this).closest('.nt-cond').data('j'), 1); changed(); renderEditor();
+        })
+        .on('click', '#nt-del-rule', function () {
+            var r = cur();
+            confirm('Delete rule', '<p>Delete the rule <b>' + esc(r.label || r.id) + '</b>?</p>', 'Cancel', 'Delete', function () {
+                var eid = r.event; S.rules.splice(sel.index, 1); sel = {kind: 'event', id: eid}; changed(); renderEditor();
+            });
+        })
+        .on('click', '#nt-test', function () { preview(true); });
+
+    $('#nt-new-rule').on('click', function () {
+        var eid = sel ? (sel.kind === 'event' ? sel.id : S.rules[sel.index].event) : EVENTS[0].id;
+        if (EV[eid].locked) eid = EVENTS.filter(function (e) { return !e.locked; })[0].id;
+        S.rules.push({id: ruleId('new rule', eid), event: eid, label: '', enabled: true, when: [],
+                      recipients: {extra: 'to'}, extra: [], _new: true});
+        sel = {kind: 'rule', index: S.rules.length - 1};
+        changed(); renderEditor(); $('#nt-label').focus();
+    });
+    $('#nt-enabled').on('change', function () { S.enabled = this.checked; changed(); });
+    $('#nt-prefix').on('input', function () { S.subject_prefix = this.value; changed(); preview(); });
+    $('#nt-footer').on('input', function () { S.footer = this.value; changed(); preview(); });
+    $('#nt-tab-ev, #nt-tab-ob').on('click', function () {
+        var ob = this.id === 'nt-tab-ob';
+        $(this).addClass('on').siblings().removeClass('on');
+        $('#nt-wrap').toggle(!ob); $('#nt-outbox').toggle(ob); $('#nt-new-rule').toggle(!ob);
+        fit();
+    });
+    $('#nt-ob-box').on('click', 'tbody tr', function () { showMessage(LOG[+$(this).data('i')]); });
+    $('#nt-resend').on('click', function () {
+        send_ajax_json(URLS.resend, {id: shown.id}, function (resp) {
+            if (resp.error) return showErrors([resp.error]);
+            var m = resp.message; m.date = new Date().toISOString(); LOG.unshift(m);
+            $('#nt-msg-modal').modal('hide'); renderOutbox();
+        });
+    });
+    $('#nt-discard').on('click', function () { load(ORIGINAL); $('#nt-errors, #nt-warnings').hide(); });
+    $('#nt-save').on('click', function () {
+        var config = clone(S);
+        config.rules.forEach(function (r) { delete r._new; });
+        $('#nt-errors, #nt-warnings').hide();
+        send_ajax_json(URLS.save, {config: config}, function (resp) {
+            if (resp.error) return showErrors([resp.error]);
+            if (resp.errors) return showErrors(resp.errors);
+            ORIGINAL = config; load(ORIGINAL);
+            if (resp.warnings && resp.warnings.length)
+                $('#nt-warnings').html('<b>Saved, but:</b><ul class="mb-0">' + resp.warnings.map(function (w) {
+                    return '<li>' + esc(w) + '</li>'; }).join('') + '</ul>').show();
+            $('#nt-status').text('Saved. New notifications use these settings now.');
+        }, function (xhr) { showErrors(['Could not save (' + xhr.status + ').']); });
+    });
+    function showErrors(errors) {
+        $('#nt-errors').html('<b>Not saved:</b><ul class="mb-0">' + errors.map(function (e) {
+            return '<li>' + esc(e) + '</li>'; }).join('') + '</ul>').show();
+    }
+
+    window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+    // Panels fill the window: the lists scroll, not the page
+    function fit() {
+        ['#nt-wrap', '#nt-outbox'].forEach(function (id) {
+            var el = $(id);
+            if (!el.is(':visible')) return;
+            var h = window.innerHeight - el.offset().top - 24;
+            el.css('height', Math.max(420, h) + 'px');
+            var extra = document.documentElement.scrollHeight - window.innerHeight;
+            if (extra > 0) el.css('height', Math.max(420, h - extra) + 'px');
+            if (id === '#nt-outbox') el.css('display', 'flex').css('flex-direction', 'column');
+        });
+    }
+    $(window).on('resize', fit);
+
+    var group = {{ selected_group|tojson }};
+    var first = EVENTS.filter(function (e) { return !group || e.group === group; })[0] || EVENTS[0];
+    if (first) sel = {kind: 'event', id: first.id};
+    load(ORIGINAL);
+    fit();
+})(window.jQuery);
+</script>

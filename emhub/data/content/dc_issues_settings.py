@@ -97,14 +97,6 @@ def merge_issues_config(current, edited, usage=None):
 
     if 'staff_phone' in edited:
         config['staff_phone'] = str(edited['staff_phone'] or '').strip()
-    if 'notify_email' in edited:
-        emails = [e.strip() for e in re.split(r'[\s,;]+', ' '.join(_lines(edited['notify_email'])))
-                  if e.strip()]
-        if bad := [e for e in emails if not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', e)]:
-            errors.append(f"Invalid email(s): {', '.join(bad)}")
-        notify = dict(config.get('notify') or {})
-        notify['email'] = list(dict.fromkeys(emails))
-        config['notify'] = notify
 
     if 'problem_areas' not in edited:
         return config, errors
@@ -222,13 +214,11 @@ def register_content(dc):
             if r.is_active and r.name not in exclude:
                 t = resource_types.get(r.name) or ('tem' if r.is_microscope else 'other')
                 type_instruments.setdefault(t, []).append(r.name)
-        notify = config.get('notify') or {}
         return {
             'form_id': form.id,
             'settings': {
                 'problem_areas': config.get('problem_areas', []),
                 'staff_phone': config.get('staff_phone', ''),
-                'notify_email': notify.get('email') or [],
             },
             'severities': sorted(config.get('severities', []),
                                  key=lambda s: -s.get('rank', 0)),

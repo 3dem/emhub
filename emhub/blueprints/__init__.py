@@ -27,5 +27,6 @@
 # **************************************************************************
 
 from .api import api_bp
+from . import api_notifications  # noqa: routes of the Notifications page
 from .images import images_bp
 from .pages import pages_bp

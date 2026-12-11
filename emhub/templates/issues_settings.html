@@ -99,8 +99,10 @@
             <div class="modal-body is-editor" style="padding: 16px 20px">
                 <label class="f" for="is-phone">Staff phone <span class="hint">Shown to users in the report dialog.</span></label>
                 <input type="text" class="form-control mb-3" id="is-phone" maxlength="64">
-                <label class="f" for="is-emails">Notify these emails about new issues <span class="hint">One per line.</span></label>
-                <textarea class="form-control" id="is-emails" rows="4"></textarea>
+                <div class="f">Email notifications</div>
+                <div class="hint" style="font-size: 13px">Who gets an email about new issues and their updates is set in
+                    <a href="{{ url_for_content('notifications', group='Instrument issues') }}">Notifications</a>
+                    (events 'New issue report' and 'Update for the reporter', and their rules).</div>
                 <p class="lb-muted mt-2 mb-0" style="font-size: 12px">Saved with the problem areas (Save button of the page).</p>
             </div>
             <div class="modal-footer">
@@ -377,12 +379,10 @@
 
     // Facility settings
     $('#is-phone').on('input', function () { S.staff_phone = this.value; changed(); });
-    $('#is-emails').on('input', function () { S.notify_email = lines(this.value); changed(); });
 
     function load(settings, areaId) {
         S = clone(settings);
         $('#is-phone').val(S.staff_phone || '');
-        $('#is-emails').val((S.notify_email || []).join('\n'));
         var i = S.problem_areas.findIndex(function (a) { return areaId && a.id === areaId; });
         setDirty(false);
         $('#is-errors').hide();
@@ -406,8 +406,7 @@
         send_ajax_json(SAVE_URL, {id: result.form_id, definition: result.definition}, function (resp) {
             if (!resp || !resp.form) return showErrors([(resp && resp.error) || 'Unexpected response from the server.']);
             var d = result.definition;
-            ORIGINAL = {problem_areas: d.problem_areas || [], staff_phone: d.staff_phone || '',
-                        notify_email: (d.notify || {}).email || []};
+            ORIGINAL = {problem_areas: d.problem_areas || [], staff_phone: d.staff_phone || ''};
             load(ORIGINAL, (ORIGINAL.problem_areas[areaIndex] || {}).id);
             $('#is-status').text('Saved. New reports use these settings now.');
         }, function (xhr) { showErrors(['Could not save (' + xhr.status + ').']); });
