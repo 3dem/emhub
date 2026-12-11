@@ -8,6 +8,7 @@ Session items are dicts with at least 'date' (local datetime), 'rid',
 """
 
 import datetime as dt
+import hashlib
 import math
 from collections import OrderedDict
 
@@ -90,6 +91,100 @@ def chart_colors(resource_ids, resources_dict=None):
             r = (resources_dict or {}).get(rid) or {}
             colors[rid] = r.get('color', '#9a9db5')
     return colors
+
+
+# Colours of the labs without a colour in config:reports 'groups_colors',
+# picked from a stable hash of the lab, so a lab keeps its colour in every
+# report whatever the period or the other labs. Medium tones: no near-white
+# colours, and none close to the gray of 'Others'.
+LAB_COLORS = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
+              '#8c564b', '#e377c2', '#17becf', '#bcbd22', '#393b79',
+              '#637939', '#8c6d31', '#843c39', '#7b4173', '#3182bd',
+              '#e6550d', '#31a354', '#756bb1', '#c51b8a', '#2b8cbe']
+OTHERS_COLOR = '#c2c4d2'  # labs grouped as 'Others'
+
+
+def hash_color(key):
+    """ LAB_COLORS colour of `key` from a stable hash (the same in every
+    process, unlike hash()). """
+    h = hashlib.md5(str(key).lower().encode('utf-8')).digest()
+    return LAB_COLORS[int.from_bytes(h[:4], 'big') % len(LAB_COLORS)]
+
+
+class LabColors:
+    """ Fixed colour of each lab in the reports.
+
+    A PI lab gets the colour of its group (config:sessions 'groups', email
+    -> group) in config:reports 'groups_colors', else a colour from the hash
+    of its group (or of the PI email without group). The PIs of a center
+    (config:sessions 'centers', email -> center) are a single lab, with the
+    colour of the first of its PIs (by email) with a group colour, else the
+    hash of that first PI group, else the hash of the center. Other names
+    (e.g. cluster accounts not mapped to a PI) get the hash colour.
+    """
+    def __init__(self, groups_colors=None, groups=None, centers=None,
+                 pi_names=None):
+        """
+        Args:
+            groups_colors: {group: colour} (config:reports 'groups_colors')
+            groups: {PI email: group} (config:sessions 'groups')
+            centers: {PI email: center} (config:sessions 'centers')
+            pi_names: {PI name: PI email}, for by_name (lab names in the
+                cluster usage database)
+        """
+        self._groupsColors = groups_colors or {}
+        self._groups = {k.lower(): v for k, v in (groups or {}).items()}
+        self._centers = {k.lower(): v for k, v in (centers or {}).items()}
+        self._names = {k: (v or '').lower()
+                       for k, v in (pi_names or {}).items()}
+        self._centerColors = {}
+
+    def _group_color(self, email):
+        """ Configured colour of the group of `email`, or None. """
+        return self._groupsColors.get(self._groups.get(email))
+
+    def pi(self, email):
+        """ Colour of the lab of the PI with this email (its center if the
+        PI is in one). """
+        email = (email or '').lower()
+        if center := self._centers.get(email):
+            return self.center(center)
+        group = self._groups.get(email)
+        return self._groupsColors.get(group) or hash_color(group or email)
+
+    def center(self, name):
+        """ Colour of the center `name`. """
+        if name not in self._centerColors:
+            emails = sorted(e for e, c in self._centers.items() if c == name)
+            color = next((c for c in map(self._group_color, emails) if c),
+                         None)
+            if color is None:
+                group = next((self._groups[e] for e in emails
+                              if e in self._groups), None)
+                color = hash_color(group or f'center:{name}')
+            self._centerColors[name] = color
+        return self._centerColors[name]
+
+    def by_name(self, name):
+        """ Colour of a lab by its name: a center, a PI name (pi_names) or
+        another name (hash colour). 'Others' is gray. """
+        if name == 'Others':
+            return OTHERS_COLOR
+        if name in self._centers.values():
+            return self.center(name)
+        if name in self._names:
+            return self.pi(self._names[name])
+        return hash_color(name)
+
+
+def lab_colors(dm):
+    """ LabColors from the EMhub config and the PI users. """
+    sessions = dm.get_config('sessions')
+    piNames = {u.name: u.email for u in dm.get_users() if u.is_pi}
+    return LabColors(
+        groups_colors=dm.get_config('reports').get('groups_colors'),
+        groups=sessions.get('groups'), centers=sessions.get('centers'),
+        pi_names=piNames)
 
 
 def _n_months(start, end):

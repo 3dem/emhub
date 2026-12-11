@@ -1,0 +1,319 @@
+{# Labs settings (admin only, PROTOTYPE): the settings of each PI lab, kept
+   in several configs (see emhub/data/content/dc_labs.py), in one list.
+   Editing a lab changes the page only; 'Review changes' shows the config
+   entries that would be saved (nothing is written yet). #}
+{% import "logbooks_macros.html" as lbm %}
+
+<div class="container-fluid dashboard-content lb-page">
+    {% set title = "Labs settings" %}
+    {% include 'include_header.html' %}
+
+    {{ lbm.style() }}
+
+<style>
+.ls-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 14px; }
+.ls-bar input[type=search] { height: 28px; width: 220px; font-size: 13px; }
+.ls-seg { display: inline-flex; border: 1px solid #d5d8e3; border-radius: 6px; overflow: hidden; background: #fff; height: 28px; }
+.ls-seg button { border: 0; background: none; padding: 0 10px; font-size: 12.5px; color: #71748d; cursor: pointer; }
+.ls-seg button + button { border-left: 1px solid #d5d8e3; }
+.ls-seg button.active { background: #eef0ff; color: #3f4fe0; font-weight: 600; }
+.ls-count { font-size: 12px; color: #71748d; }
+.ls-changes { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: #3d405c; }
+.ls-card { margin-top: 10px; padding: 4px 0 0; }
+.ls-scroll { max-height: calc(100vh - 250px); overflow-y: auto; }
+.ls-table { width: 100%; font-size: 12.5px; color: #3d405c; border-collapse: separate; border-spacing: 0; }
+.ls-table th { position: sticky; top: 0; background: #fff; z-index: 1; font-size: 11px; font-weight: 600; color: #71748d; text-transform: uppercase; letter-spacing: .04em; padding: 6px 8px; border-bottom: 1px solid #e4e6ef; white-space: nowrap; }
+.ls-table td { padding: 4px 8px; border-bottom: 1px solid #f0f1f6; vertical-align: middle; height: 30px; }
+.ls-table tr:hover td { background: #fafbfd; }
+.ls-table tr.ls-changed td { background: #fffbea; }
+.ls-table tr.ls-inactive td { color: #9a9db5; }
+.ls-lab { white-space: nowrap; }
+.ls-lab b { font-weight: 600; }
+.ls-mail { color: #9a9db5; font-size: 11.5px; margin-left: 6px; }
+.ls-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.ls-mono { font-family: SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+.ls-path { max-width: 330px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ls-tag { display: inline-block; font-size: 10.5px; color: #71748d; background: #f0f1f6; border-radius: 3px; padding: 0 5px; margin-left: 4px; }
+.ls-chip { display: inline-block; font-size: 11.5px; background: #eef0ff; color: #3f4fe0; border-radius: 3px; padding: 0 6px; margin-right: 3px; }
+.ls-none { color: #c2c4d2; }
+.ls-edit { border: 0; background: none; color: #71748d; padding: 2px 6px; border-radius: 4px; cursor: pointer; }
+.ls-edit:hover { background: #eef0ff; color: #3f4fe0; }
+.ls-warn { margin-top: 10px; padding: 8px 14px; font-size: 12px; color: #3d405c; }
+.ls-warn b { color: #a06a00; }
+.ls-warn code { font-size: 11.5px; color: #3d405c; }
+.ls-form label { font-size: 11px; font-weight: 600; color: #71748d; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+.ls-form .form-control { font-size: 13px; }
+.ls-help { font-size: 11.5px; color: #9a9db5; margin-top: 2px; }
+.ls-palette { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.ls-palette button { width: 18px; height: 18px; border-radius: 4px; border: 0; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.ls-palette button.active { outline: 2px solid #3d405c; outline-offset: 1px; }
+.ls-ch { width: 100%; font-size: 12px; table-layout: fixed; }
+.ls-ch td { padding: 1px 8px 1px 0; vertical-align: top; overflow-wrap: anywhere; }
+.ls-ch td.ls-cfg { font-weight: 600; color: #3d405c; padding-top: 8px; font-family: inherit; }
+.ls-ch tr:first-child td.ls-cfg { padding-top: 0; }
+.ls-arrow { color: #9a9db5; }
+.ls-json { font-size: 11.5px; background: #f7f8fb; border-radius: 4px; padding: 8px 10px; max-height: 55vh; overflow: auto; margin: 0; }
+</style>
+
+    <div class="lb-panel ls-bar">
+        <input type="search" id="ls-search" class="form-control" placeholder="Search lab, email, group…" aria-label="Search labs">
+        <div class="ls-seg" role="group" aria-label="Show">
+            <button type="button" class="active" data-show="all">All</button>
+            <button type="button" data-show="group">With group</button>
+            <button type="button" data-show="nogroup">Without group</button>
+        </div>
+        <span class="ls-count" id="ls-count"></span>
+        <div class="ls-changes">
+            <span id="ls-nchanges">No changes</span>
+            <button type="button" class="btn btn-sm btn-primary" id="ls-review" disabled onclick="lsReview()">Review changes</button>
+        </div>
+    </div>
+
+    <div class="lb-panel ls-card">
+        <div class="ls-scroll">
+        <table class="ls-table" id="ls-table">
+            <thead><tr>
+                <th>Lab (PI)</th><th>Center</th><th>Linux group</th><th>Color</th>
+                <th>Data path</th><th>Extra HPC accounts</th><th class="text-right">Members</th><th></th>
+            </tr></thead>
+            <tbody></tbody>
+        </table>
+        </div>
+    </div>
+
+    {% if unmatched %}
+    <div class="lb-panel ls-warn">
+        <b>Config entries without a lab ({{ unmatched|length }})</b> — not shown above, remove or fix them:
+        {% for u in unmatched %}
+            <div><code>{{ u.config }}</code> · <code>{{ u.key }}</code> → <code>{{ u.value }}</code></div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+<!-- Edit a lab -->
+<div class="modal fade" id="ls-modal" tabindex="-1" role="dialog" aria-hidden="true" aria-labelledby="ls-modal-title">
+    <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h5 class="modal-title" id="ls-modal-title"></h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body ls-form">
+                <div class="form-row">
+                    <div class="form-group col-md-6">
+                        <label for="ls-f-group">Linux group</label>
+                        <input class="form-control form-control-sm ls-mono" id="ls-f-group" list="ls-groups" placeholder="e.g. halicgrp">
+                        <div class="ls-help">Raw data folder, cluster accounts and the lab color are found by this group.</div>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <label for="ls-f-center">Center</label>
+                        <input class="form-control form-control-sm" id="ls-f-center" list="ls-centers" placeholder="None (own lab)">
+                        <div class="ls-help">PIs of the same center are a single lab in the reports.</div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="ls-f-color">Report color</label>
+                    <div class="d-flex align-items-center" style="gap: 8px">
+                        <input type="color" id="ls-f-colorpick" style="width: 34px; height: 28px; padding: 0; border: 0; background: none" aria-label="Pick a color">
+                        <input class="form-control form-control-sm ls-mono" id="ls-f-color" style="width: 110px" placeholder="automatic">
+                        <button type="button" class="btn btn-sm btn-light" onclick="lsSetColor('')">Automatic</button>
+                        <span class="ls-help" id="ls-f-color-auto"></span>
+                    </div>
+                    <div class="ls-palette" id="ls-palette"></div>
+                    <div class="ls-help">Same color in every report (Microscopes Usage, Cluster Usage…). Needs a Linux group.</div>
+                </div>
+                <div class="form-group">
+                    <label for="ls-f-path">Data path (lab storage)</label>
+                    <input class="form-control form-control-sm ls-mono" id="ls-f-path">
+                    <div class="ls-help">Empty: the default <span class="ls-mono" id="ls-f-path-default"></span>. Raw data is also in <span class="ls-mono" id="ls-f-raw"></span>.</div>
+                </div>
+                <div class="form-group mb-1">
+                    <label for="ls-f-accounts">Extra HPC accounts</label>
+                    <input class="form-control form-control-sm ls-mono" id="ls-f-accounts" placeholder="e.g. halic_svc, halic_cs">
+                    <div class="ls-help">Comma separated. Already mapped without config: <span class="ls-mono" id="ls-f-auto"></span>.</div>
+                </div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-sm btn-light" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-sm btn-primary" onclick="lsApply()">Apply</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Review the config changes -->
+<div class="modal fade" id="ls-review-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h5 class="modal-title">Config changes</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <p class="ls-help mb-2" style="font-size: 12.5px" id="ls-review-help"></p>
+                <div class="ls-json" id="ls-json"></div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-sm btn-light" data-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-sm btn-primary" id="ls-save" onclick="lsSave()">Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<datalist id="ls-groups">{% for r in labs if r.group %}<option value="{{ r.group }}">{% endfor %}</datalist>
+<datalist id="ls-centers">{% for c in centers %}<option value="{{ c }}">{% endfor %}</datalist>
+
+<script>
+(function () {
+    var LABS = {{ labs|tojson }};
+    var PALETTE = {{ palette|tojson }};
+    var PATTERN = {{ folder_pattern|tojson }}, RAW_ROOT = {{ raw_root|tojson }};
+    var FIELDS = ['group', 'center', 'color', 'data_path', 'accounts'];
+    var orig = {}, show = 'all', editing = null;
+    LABS.forEach(function (l) { orig[l.id] = JSON.parse(JSON.stringify(l)); });
+
+    function esc(s) { return $('<div>').text(s == null ? '' : s).html(); }
+    function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+    function changed(l) {
+        return FIELDS.some(function (f) { return !same(l[f], orig[l.id][f]); });
+    }
+    function defaultPath(group) { return group && PATTERN ? PATTERN.replace(/\{group\}/g, group) : ''; }
+
+    function row(l) {
+        var color = l.color || l.color_auto;
+        var path = l.data_path
+            ? '<span class="ls-mono" title="' + esc(l.data_path) + '">' + esc(l.data_path) + '</span>'
+            : (l.group ? '<span class="ls-mono ls-none" title="' + esc(defaultPath(l.group)) + '">' + esc(defaultPath(l.group)) + '</span><span class="ls-tag">default</span>'
+                       : '<span class="ls-none">—</span>');
+        var acc = l.accounts.map(function (a) { return '<span class="ls-chip ls-mono">' + esc(a) + '</span>'; }).join('')
+            || '<span class="ls-none">—</span>';
+        return '<tr data-id="' + l.id + '" class="' + (changed(l) ? 'ls-changed ' : '') + (l.status !== 'active' ? 'ls-inactive' : '') + '">' +
+            '<td class="ls-lab"><span class="ls-sw" style="background:' + color + '"></span><b>' + esc(l.name) + '</b><span class="ls-mail">' + esc(l.email) + '</span>' +
+                (l.status !== 'active' ? '<span class="ls-tag">' + esc(l.status) + '</span>' : '') + '</td>' +
+            '<td>' + (l.center ? esc(l.center) : '<span class="ls-none">—</span>') + '</td>' +
+            '<td class="ls-mono">' + (l.group ? esc(l.group) : '<span class="ls-none">—</span>') + '</td>' +
+            '<td class="ls-mono" style="white-space: nowrap">' + esc(color) + (l.color ? '' : '<span class="ls-tag">auto</span>') + '</td>' +
+            '<td class="ls-path">' + path + '</td>' +
+            '<td>' + acc + '</td>' +
+            '<td class="text-right">' + l.n_members + '</td>' +
+            '<td class="text-right"><button type="button" class="ls-edit" onclick="lsEdit(' + l.id + ')" aria-label="Edit ' + esc(l.name) + '"><i class="far fa-edit"></i></button></td></tr>';
+    }
+
+    function render() {
+        var q = $('#ls-search').val().toLowerCase(), n = 0;
+        var html = LABS.filter(function (l) {
+            if (show === 'group' && !l.group) return false;
+            if (show === 'nogroup' && l.group) return false;
+            return !q || [l.name, l.email, l.group, l.center].join(' ').toLowerCase().indexOf(q) >= 0;
+        }).map(function (l) { n++; return row(l); }).join('');
+        $('#ls-table tbody').html(html);
+        $('#ls-count').text(n + ' of ' + LABS.length + ' PIs');
+        var nc = LABS.filter(changed).length;
+        $('#ls-nchanges').text(nc ? nc + ' lab' + (nc > 1 ? 's' : '') + ' changed' : 'No changes');
+        $('#ls-review').prop('disabled', !nc);
+    }
+
+    window.lsSetColor = function (c) {
+        $('#ls-f-color').val(c);
+        if (c) $('#ls-f-colorpick').val(c);
+        $('#ls-palette button').each(function () { $(this).toggleClass('active', $(this).data('c') === c); });
+    };
+
+    /* Default data path and raw folder of the group in the dialog */
+    function groupHints(group) {
+        $('#ls-f-path').attr('placeholder', defaultPath(group) || 'Needs a Linux group');
+        $('#ls-f-path-default').text(defaultPath(group) || '(no group)');
+        $('#ls-f-raw').text(group ? RAW_ROOT.replace(/\/$/, '') + '/' + group : '(no group)');
+    }
+    $('#ls-f-group').on('input', function () { groupHints(this.value.trim()); });
+
+    window.lsEdit = function (id) {
+        var l = LABS.find(function (x) { return x.id === id; });
+        editing = l;
+        $('#ls-modal-title').html(esc(l.name) + ' <small class="text-muted" style="font-size: 13px">' + esc(l.email) + '</small>');
+        $('#ls-f-group').val(l.group);
+        $('#ls-f-center').val(l.center);
+        $('#ls-f-colorpick').val(l.color || l.color_auto);
+        lsSetColor(l.color);
+        $('#ls-f-color-auto').html('automatic: <span class="ls-sw" style="background:' + l.color_auto + '"></span>' + esc(l.color_auto));
+        $('#ls-f-path').val(l.data_path);
+        groupHints(l.group);
+        $('#ls-f-accounts').val(l.accounts.join(', '));
+        $('#ls-f-auto').text(l.accounts_auto.slice(0, 2).join(', ') +
+            (l.accounts_auto.length > 2 ? ' and ' + (l.accounts_auto.length - 2) + ' member usernames' : '') || 'none');
+        $('#ls-modal').modal('show');
+    };
+
+    window.lsApply = function () {
+        var l = editing;
+        l.group = $('#ls-f-group').val().trim();
+        l.center = $('#ls-f-center').val().trim();
+        var c = $('#ls-f-color').val().trim();
+        l.color = /^#[0-9a-fA-F]{6}$/.test(c) ? c.toLowerCase() : '';
+        l.data_path = $('#ls-f-path').val().trim();
+        l.accounts = $('#ls-f-accounts').val().split(/[\s,]+/).filter(Boolean);
+        $('#ls-modal').modal('hide');
+        render();
+    };
+
+    /* The edited values of the changed labs, as sent to the server */
+    function edits() {
+        return LABS.filter(changed).map(function (l) {
+            var e = {id: l.id};
+            FIELDS.forEach(function (f) { e[f] = l[f]; });
+            return e;
+        });
+    }
+    function val(v) { return v == null ? '<span class="ls-none">removed</span>' : '<span class="ls-mono">' + esc(v) + '</span>'; }
+
+    /* The server computes the config changes (dry run) and shows them */
+    window.lsReview = function () {
+        send_ajax_json("{{ url_for('api.update_labs_settings') }}", {labs: edits(), dry_run: true}, function (r) {
+            if ('error' in r) { showError(r.error); return; }
+            var by = {};
+            r.changes.forEach(function (c) { (by[c.config] = by[c.config] || []).push(c); });
+            var html = Object.keys(by).map(function (cfg) {
+                return '<tr><td colspan="4" class="ls-cfg">' + esc(cfg) + '</td></tr>' + by[cfg].map(function (c) {
+                    return '<tr><td class="ls-mono">' + esc(c.key) + '</td><td>' +
+                        (c.old == null ? '<span class="ls-none">new</span>' : val(c.old)) +
+                        '</td><td class="ls-arrow">→</td><td>' + val(c.new) + '</td></tr>';
+                }).join('');
+            }).join('');
+            if (html) html = '<table class="ls-ch"><colgroup><col style="width: 36%"><col style="width: 26%"><col style="width: 22px"><col></colgroup>' + html + '</table>';
+            var n = r.changes.length;
+            $('#ls-review-help').text(n ? n + ' config entr' + (n > 1 ? 'ies' : 'y') + ' will be updated.' : 'Nothing to save: the configs already have these values.');
+            $('#ls-json').html(html || '<span class="ls-none">No changes</span>');
+            $('#ls-save').prop('disabled', !n);
+            $('#ls-review-modal').modal('show');
+        });
+    };
+
+    window.lsSave = function () {
+        $('#ls-save').prop('disabled', true);
+        send_ajax_json("{{ url_for('api.update_labs_settings') }}", {labs: edits()}, function (r) {
+            if ('error' in r) { $('#ls-save').prop('disabled', false); showError(r.error); return; }
+            $('#ls-review-modal').modal('hide');
+            window.location.reload();
+        }, function (e) { $('#ls-save').prop('disabled', false); ajax_request_failed(e); });
+    };
+
+    $('#ls-palette').html(PALETTE.map(function (c) {
+        return '<button type="button" data-c="' + c + '" style="background:' + c + '" title="' + c + '" aria-label="' + c + '"></button>';
+    }).join('')).on('click', 'button', function () { lsSetColor($(this).data('c')); });
+    $('#ls-f-colorpick').on('input', function () { lsSetColor(this.value); });
+    $('#ls-f-color').on('input', function () {
+        var c = this.value.trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(c)) $('#ls-f-colorpick').val(c);
+    });
+    $('#ls-search').on('input', render);
+    $('.ls-seg button').on('click', function () {
+        show = $(this).data('show');
+        $('.ls-seg button').removeClass('active');
+        $(this).addClass('active');
+        render();
+    });
+    render();
+})();
+</script>

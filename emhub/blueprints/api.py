@@ -540,6 +540,29 @@ def update_resource_dashboards():
     return _handle_item(_update, 'dashboards')
 
 
+@api_bp.route('/update_labs_settings', methods=['POST'])
+@flask_login.login_required
+def update_labs_settings():
+    """ Store the edited labs settings ('labs': list of {id, group, center,
+    color, data_path, accounts}) in config:sessions, config:reports and
+    config:computing (admin only). With 'dry_run', only return the changes. """
+    from emhub.data.content.dc_labs import save_labs
+
+    if not app.user.is_admin:
+        return send_error("Only admins can change the labs settings")
+
+    attrs = (request.json or {}).get('attrs') or {}
+    try:
+        changes = save_labs(app.dm, attrs.get('labs') or [],
+                            dry_run=bool(attrs.get('dry_run')))
+    except ValueError as e:  # validation errors, shown to the admin
+        return send_error(str(e))
+    except Exception as e:
+        print(f"ERROR from Server: {e}. Traceback: {traceback.format_exc()}")
+        return send_error(f"ERROR from Server: {e}")
+    return send_json_data({'changes': changes})
+
+
 # ---------------------------- BOOKINGS ---------------------------------------
 @api_bp.route('/create_booking', methods=['POST'])
 @flask_login.login_required

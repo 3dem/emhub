@@ -552,15 +552,16 @@ def lab_resolver(dm):
 
 
 # ------------------------- Cluster Usage report ------------------------------
-# Colours of the labs in the charts (the top ones), the rest are 'Others'
+# The top labs in the charts, the rest are 'Others' (each lab with its
+# fixed colour, see report_data.LabColors)
 OTHERS = 'Others'
-OTHERS_COLOR = '#c2c4d2'
 TOP_LABS = 8
 METRICS = {'gpus': 'GPU-hours', 'cores': 'Core-hours'}
 
 
 def usage_report(dbc, cluster, start, end, gran, to_local, metric='gpus',
-                 group=None, now=None, groups_order=None, lab_names=None):
+                 group=None, now=None, groups_order=None, lab_names=None,
+                 lab_color=None):
     """ Data of the Cluster Usage report from the cluster usage database.
 
     Args:
@@ -573,9 +574,12 @@ def usage_report(dbc, cluster, start, end, gran, to_local, metric='gpus',
         now: local datetime, the period ends at most now (for coverage)
         groups_order: groups in the order of the cluster layout
         lab_names: new names of the stored labs (see center_lab_names)
+        lab_color: function giving the colour of a lab name (e.g.
+            LabColors.by_name), the hash colour of the name by default
     """
     from .report_data import (time_buckets, bucket_key, nice_max, tick_label,
-                              CHART_COLORS)
+                              hash_color, OTHERS_COLOR)
+    lab_color = lab_color or hash_color
 
     usage = _rename_labs(
         dbc.usage_by_hour(cluster, start, end, by=('lab', 'group')), lab_names)
@@ -637,8 +641,7 @@ def usage_report(dbc, cluster, start, end, gran, to_local, metric='gpus',
     top = [r['lab'] for r in active[:TOP_LABS]]
     if len(active) == TOP_LABS + 1:
         top.append(active[-1]['lab'])
-    colors = {lab: CHART_COLORS[i % len(CHART_COLORS)]
-              for i, lab in enumerate(top)}
+    colors = {r['lab']: lab_color(r['lab']) for r in labRows}
     series = top + ([OTHERS] if len(active) > len(top) else [])
     colors[OTHERS] = OTHERS_COLOR
 
@@ -891,12 +894,14 @@ def register_content(dc):
         dm, dbc = f.pop('dm'), f.pop('dbc')
         f['has_data'] = dbc is not None and f['cluster'] in f['clusters_with_data']
         if f['has_data']:
+            from .report_data import lab_colors
             f.update(usage_report(
                 dbc, f['cluster'], f['start_dt'], f['end_dt'], f['gran'],
                 lambda h: dm.dt_as_local(h).date(),
                 metric=f['metric'], group=f['group'] or None,
                 now=dm.now(), groups_order=f['groups_order'],
-                lab_names=center_lab_names(dm)))
+                lab_names=center_lab_names(dm),
+                lab_color=lab_colors(dm).by_name))
             f['local'] = dm.dt_as_local
         else:
             f['groups'] = f['groups_order']
