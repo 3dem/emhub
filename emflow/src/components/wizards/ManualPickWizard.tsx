@@ -18,7 +18,12 @@
 // dots. The wizard only picks: the set is written by the job.
 // The picks are also kept in the browser as they change (a draft, by
 // `data.draftKey`), and offered back when the wizard opens without them:
-// a Cancel or a closed tab does not lose them.
+// a Cancel or a closed tab does not lose them. The draft lives until OK is
+// accepted (the picks are then in the form of the job): it is removed
+// there, so it does not come back later, in this job or in another one
+// with the same input. That offer is a decision to take first (a warning,
+// Restore or Discard): until then nothing can be picked or changed, since
+// the first change would replace the draft.
 // Esc does not close the wizard (only Cancel and OK do).
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -90,7 +95,7 @@ function readDraft(key: string): Draft | null {
   }
 }
 
-export default function ManualPickWizard({ inputs, data, onChange }: WizardComponentProps) {
+export default function ManualPickWizard({ inputs, data, onChange, onApplied }: WizardComponentProps) {
   const tomograms: Tomogram[] = data.tomograms ?? [];
   const labels: string[] = useMemo(() => data.labels ?? [], [data.labels]);
   // The particle diameter (Å): of the form at first, changed here to try
@@ -137,10 +142,12 @@ export default function ManualPickWizard({ inputs, data, onChange }: WizardCompo
     // onChange is a new function on each render of the dialog
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picks, diameter]);
+  // With a draft offered the picks can not change: the first change would
+  // be saved over it. Restore or Discard first
+  const locked = Boolean(draft);
   const change = (f: (all: Picks) => Picks) => {
+    if (locked) return;
     edited.current = true;
-    // The picks now are newer than the draft offered
-    setDraft(null);
     setPicks(f);
   };
   const restoreDraft = () => {
@@ -150,15 +157,29 @@ export default function ManualPickWizard({ inputs, data, onChange }: WizardCompo
     setSelected(-1);
     setDraft(null);
   };
+  const removeDraft = () => {
+    if (!draftKey) return;
+    try {
+      localStorage.removeItem(draftKey);
+      if (oldDraftKey) localStorage.removeItem(oldDraftKey);
+    } catch { /* nothing to remove */ }
+  };
   const discardDraft = () => {
-    if (draftKey) {
-      try {
-        localStorage.removeItem(draftKey);
-        if (oldDraftKey) localStorage.removeItem(oldDraftKey);
-      } catch { /* nothing to remove */ }
-    }
+    removeDraft();
     setDraft(null);
   };
+  // OK accepted: the picks are in the form, the draft is not needed any
+  // more. Not a draft still offered (OK without an answer): it is asked
+  // again the next time
+  const lockedNow = useRef(locked);
+  lockedNow.current = locked;
+  useEffect(() => {
+    onApplied?.(() => { if (!lockedNow.current) removeDraft(); });
+    return () => onApplied?.(null);
+    // Once: onApplied is a new function on each render of the dialog, and
+    // removeDraft only uses the keys of the wizard
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Esc does not close the wizard (the picks would be lost): it is
   // captured here, also while a tomogram loads. The panels of the viewer
@@ -228,6 +249,7 @@ export default function ManualPickWizard({ inputs, data, onChange }: WizardCompo
   };
   /** A change of the picks in the viewer. */
   const onPicks = (list: VolumePick[], sel: number) => {
+    if (locked) return;
     update(list.map((p) => toPick(p, newLabel, newConfident)));
     setSelected(sel);
   };
@@ -251,6 +273,8 @@ export default function ManualPickWizard({ inputs, data, onChange }: WizardCompo
   });
   const picked = tomograms.filter((x) => picks[x.name]?.length).length;
   const small = { "& .MuiSelect-select": { fontSize: 13, py: 0.5 } };
+  // The controls of the picks while the draft is not answered
+  const lockedSx = locked ? { opacity: 0.4, pointerEvents: "none" } : {};
 
   return (
     <Box sx={{ display: "flex", gap: 2, alignItems: "stretch", height: ROW_HEIGHT, minHeight: 420 }}>
@@ -261,12 +285,24 @@ export default function ManualPickWizard({ inputs, data, onChange }: WizardCompo
             {count(total(picks))} in {picked}</Box>
         </Typography>
         {draft && (
-          <Alert severity="info" sx={{ py: 0, fontSize: 12, "& .MuiAlert-icon": { py: 0.5 } }}
-                 action={<>
-                   <Button size="small" color="inherit" onClick={restoreDraft} sx={{ textTransform: "none" }}>Restore</Button>
-                   <Button size="small" color="inherit" onClick={discardDraft} sx={{ textTransform: "none" }}>Discard</Button>
-                 </>}>
-            Picks not saved in the job, of {new Date(draft.time).toLocaleString()}: {count(total(draft.picks))}.
+          // A decision to take before picking: a filled warning, its two
+          // answers as buttons below the text
+          <Alert severity="warning" variant="filled"
+                 sx={{ py: 0.25, fontSize: 13, "& .MuiAlert-message": { width: "100%" } }}>
+            <b>Picks not saved in the job:</b> {count(total(draft.picks))},
+            of {new Date(draft.time).toLocaleString()}. The job has {count(total(picks))}.
+            <br />Restore them or discard them to go on picking.
+            <Box sx={{ display: "flex", gap: 1, mt: 0.75 }}>
+              <Button size="small" variant="contained" disableElevation onClick={restoreDraft}
+                      sx={{ textTransform: "none", bgcolor: "common.white", color: "warning.dark",
+                            "&:hover": { bgcolor: "grey.200" } }}>
+                Restore
+              </Button>
+              <Button size="small" variant="outlined" color="inherit" onClick={discardDraft}
+                      sx={{ textTransform: "none" }}>
+                Discard
+              </Button>
+            </Box>
           </Alert>
         )}
         {data.startedFrom && (
@@ -283,7 +319,7 @@ export default function ManualPickWizard({ inputs, data, onChange }: WizardCompo
           {t.dimensions.join(" × ")} px{angpix ? `, ${Number(angpix).toFixed(2)} Å/px` : ""}
         </Typography>
 
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, ...lockedSx }}>
           <Tooltip title="The size of the circle of each pick and of the Zoom view. Try other values here: OK writes the one set to the form of the job.">
             <Typography variant="caption" color="text.secondary">Particle diameter:</Typography>
           </Tooltip>
@@ -303,7 +339,7 @@ export default function ManualPickWizard({ inputs, data, onChange }: WizardCompo
           </Typography>
         </Box>
 
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, ...lockedSx }}>
           <Typography variant="caption" color="text.secondary">New picks:</Typography>
           {labels.length > 0 && (
             <TextField select size="small" value={newLabel} sx={{ ...small, minWidth: 110 }}
@@ -318,12 +354,12 @@ export default function ManualPickWizard({ inputs, data, onChange }: WizardCompo
                                                onChange={(e) => setNewConfident(e.target.checked)} />} />
         </Box>
 
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="caption" color="text.secondary" sx={lockedSx}>
           Picks of this tomogram ({mine.length}): click one to go to it
         </Typography>
         <List dense disablePadding ref={rowsRef}
               sx={[{ flex: "1 1 0", flexShrink: "1 !important", minHeight: 100, overflow: "auto",
-                     border: 1, borderColor: "divider", borderRadius: 1 }, LIST_SX]}>
+                     border: 1, borderColor: "divider", borderRadius: 1 }, LIST_SX, lockedSx]}>
           {mine.map((p, i) => (
             <ListItemButton key={i} selected={i === selected} onClick={() => goTo(i)}
                             sx={{ py: 0, px: 0.75, gap: 0.5, borderLeft: 3,
@@ -355,7 +391,7 @@ export default function ManualPickWizard({ inputs, data, onChange }: WizardCompo
           ))}
         </List>
 
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, ...lockedSx }}>
           <Tooltip title={mine.length ? "Remove all the picks of this tomogram" : "No picks on this tomogram yet"}>
             <span>
               <IconButton size="small" aria-label="Remove all the picks of this tomogram" disabled={!mine.length}
@@ -390,6 +426,13 @@ export default function ManualPickWizard({ inputs, data, onChange }: WizardCompo
                         picks={viewerPicks} onPicks={onPicks} pickDiameter={display.diameter}
                         pickSets={sets} selectedPick={selected} onSelectPick={setSelected}
                         pickTemplate={template} />
+        )}
+        {locked && (
+          // Over the viewer: it takes the mouse, nothing is picked (the
+          // warning on the left says why)
+          <Box aria-hidden onContextMenu={(e) => e.preventDefault()}
+               sx={(theme) => ({ position: "absolute", inset: 0, zIndex: 20, borderRadius: 1,
+                                 bgcolor: alpha(theme.palette.background.default, 0.65) })} />
         )}
       </Box>
     </Box>
