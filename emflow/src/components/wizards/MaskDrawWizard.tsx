@@ -18,14 +18,14 @@
 // has the mode "Accept" (the input mask as it is).
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert, Box, Button, Chip, CircularProgress, IconButton, List, ListItemButton, ListItemText, MenuItem,
-  TextField, Tooltip, Typography,
+  Alert, Box, Chip, CircularProgress, IconButton, MenuItem, TextField, Tooltip, Typography,
 } from "@mui/material";
 import VolumeViewer, {
   drawingTester, type CoordinateSet, type SliceBorder, type SliceDrawing, type VolumeViewerHandle,
 } from "@/components/viewers/VolumeViewer";
 import { useLoad } from "@/data/DataLoaderContext";
 import { TrashBinIcon } from "../../icons";
+import { TomogramList, TomogramNav, type TomogramListItem } from "./TomogramList";
 import type { WizardComponentProps } from "./WizardDialog";
 
 type Mode = "draw" | "add" | "subtract" | "keep" | "accept" | "none";
@@ -150,10 +150,6 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
     return Math.max(0, i);
   });
   const viewer = useRef<VolumeViewerHandle>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    listRef.current?.querySelector(".Mui-selected")?.scrollIntoView({ block: "nearest" });
-  }, [current]);
   useEffect(() => {
     onChange({ drawings });
     // onChange is a new function on each render of the dialog
@@ -200,6 +196,34 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
 
   if (!t) return <Alert severity="info">The input set has no tomograms.</Alert>;
   const mode = drawing?.mode ?? emptyDrawing(t).mode;
+  const items = tomograms.map((x): TomogramListItem => {
+    const d = drawings[x.name];
+    // For a training: the green bar and chip are of the tomograms used
+    // (drawn or accepted), and the others are not in red
+    const drawn = !isEmpty(d) && !(training && d!.mode === "none");
+    const accepted = drawn && d!.mode === "accept" && !d!.borders.length;
+    return {
+      name: x.name,
+      status: status(x, d, training),
+      // Drawn: a green bar on the left; without a mask: the status in red
+      done: drawn,
+      alert: !training && hasNoMask(x, d),
+      chips: (
+        <>
+          {drawn && (
+            <Chip label={accepted ? "accepted" : "drawn"} size="small" color="success"
+                  sx={{ height: 18, fontSize: 10, mr: 0.5 }} />
+          )}
+          {x.flag && (
+            <Tooltip title={flagText(x.confidence)}>
+              <Chip label="flagged" size="small" color="warning" variant="outlined"
+                    sx={{ height: 18, fontSize: 10 }} />
+            </Tooltip>
+          )}
+        </>
+      ),
+    };
+  });
   const hint = isEmpty(drawing)
     ? (training
       ? (t.mask ? "Not used for the training: accept its input mask (Mode), or draw to change it."
@@ -235,49 +259,9 @@ export default function MaskDrawWizard({ inputs, data, onChange }: WizardCompone
           </Alert>
         )}
         {/* The list takes the room left; the drawing of the selected one stays below */}
-        <List dense disablePadding ref={listRef}
-              sx={{ flex: "1 1 auto", flexShrink: "1 !important", minHeight: 80, overflow: "auto",
-                    border: 1, borderColor: "divider", borderRadius: 1 }}>
-          {tomograms.map((x, i) => {
-            const d = drawings[x.name];
-            // For a training: the green bar and chip are of the tomograms used
-            // (drawn or accepted), and the others are not in red
-            const drawn = !isEmpty(d) && !(training && d!.mode === "none");
-            const none = !training && hasNoMask(x, d);
-            const accepted = drawn && d!.mode === "accept" && !d!.borders.length;
-            return (
-            // Drawn: a green bar on the left; without a mask: the status in red
-            <ListItemButton key={x.name} selected={i === current} onClick={() => go(i)}
-                            sx={{ py: 0, pr: 0.5, borderLeft: 3,
-                                  borderLeftColor: drawn ? "success.main" : "transparent" }}>
-              <ListItemText primary={x.name} secondary={status(x, d, training)} sx={{ my: 0.25 }}
-                            primaryTypographyProps={{ fontSize: 13, noWrap: true }}
-                            secondaryTypographyProps={{ fontSize: 11,
-                              ...(none ? { color: "error.main", fontWeight: 600 } : {}) }} />
-              {drawn && (
-                <Chip label={accepted ? "accepted" : "drawn"} size="small" color="success"
-                      sx={{ height: 18, fontSize: 10, mr: 0.5 }} />
-              )}
-              {x.flag && (
-                <Tooltip title={flagText(x.confidence)}>
-                  <Chip label="flagged" size="small" color="warning" variant="outlined"
-                        sx={{ height: 18, fontSize: 10 }} />
-                </Tooltip>
-              )}
-            </ListItemButton>
-            );
-          })}
-        </List>
+        <TomogramList items={items} current={current} onSelect={go} />
 
-        <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
-          <Button size="small" onClick={() => go(current - 1)} disabled={current === 0}
-                  sx={{ textTransform: "none" }}>Previous</Button>
-          <Typography variant="body2" sx={{ flex: 1, textAlign: "center" }} noWrap title={t.path}>
-            <b>{t.name}</b>
-          </Typography>
-          <Button size="small" onClick={() => go(current + 1)} disabled={current === tomograms.length - 1}
-                  sx={{ textTransform: "none" }}>Next</Button>
-        </Box>
+        <TomogramNav name={t.name} title={t.path} current={current} count={tomograms.length} onGo={go} />
         <Typography variant="caption" color="text.secondary" sx={{ mt: -0.75 }} noWrap
                     title={t.mask ?? undefined}>
           {t.dimensions.join(" × ")} px{t.angpix ? `, ${t.angpix.toFixed(2)} Å/px` : ""}

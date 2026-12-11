@@ -3,7 +3,7 @@
 // component renders the body (`ui`) and gives its inputs and read-only data;
 // the component reports the selected values with onChange and OK sends them
 // to svc.applyWizard (done by the caller, onApply).
-import { JSX, useEffect, useState } from "react";
+import { JSX, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -21,6 +21,7 @@ import MaskCreateWizard from "./MaskCreateWizard";
 import PyTomTemplateWizard from "./PyTomTemplateWizard";
 import GeometryMaskWizard from "./GeometryMaskWizard";
 import MaskDrawWizard from "./MaskDrawWizard";
+import ManualPickWizard from "./ManualPickWizard";
 
 export type WizardComponentProps = {
   inputs: Record<string, any>;
@@ -29,6 +30,10 @@ export type WizardComponentProps = {
   /** New data for the values being selected (svc.previewWizard); only when
    * the host has it. */
   preview?: (outputs: Record<string, any>) => Promise<WizardPreviewResult>;
+  /** Gives the dialog a function to call once OK was accepted (the values
+   * are in the form), e.g. to drop what the component kept in the browser
+   * until then. */
+  onApplied?: (applied: (() => void) | null) => void;
 };
 
 // Wizard components by the `ui` name sent by the server
@@ -39,10 +44,12 @@ const WIZARD_COMPONENTS: Record<string, (props: WizardComponentProps) => JSX.Ele
   PyTomTemplateWizard,
   GeometryMaskWizard,
   MaskDrawWizard,
+  ManualPickWizard,
 };
 // Wider dialogs (md by default)
 const WIZARD_WIDTHS: Record<string, "md" | "lg" | "xl"> = { VolumeMaskWizard: "lg", MaskCreateWizard: "xl", PyTomTemplateWizard: "xl",
-                                                         GeometryMaskWizard: "xl", MaskDrawWizard: "xl" };
+                                                         GeometryMaskWizard: "xl", MaskDrawWizard: "xl",
+                                                         ManualPickWizard: "xl" };
 
 type WizardDialogProps = {
   wizard: WizardOpenResult | null;
@@ -57,6 +64,9 @@ export default function WizardDialog({ wizard, onClose, onApply, onPreview }: Wi
   const [outputs, setOutputs] = useState<Record<string, any>>({});
   const [errors, setErrors] = useState<string[]>([]);
   const [applying, setApplying] = useState(false);
+  // What the component does once OK was accepted (see onApplied): set and
+  // cleared by the component itself, as it mounts and unmounts
+  const applied = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     setOutputs(wizard?.inputs ?? {});
@@ -68,8 +78,11 @@ export default function WizardDialog({ wizard, onClose, onApply, onPreview }: Wi
   const handleOk = async () => {
     setApplying(true);
     try {
+      // Taken now: the caller closes the dialog when OK is accepted
+      const done = applied.current;
       const result = await onApply(outputs);
       if (result && result.length) setErrors(result);
+      else done?.();
     } finally {
       setApplying(false);
     }
@@ -92,7 +105,7 @@ export default function WizardDialog({ wizard, onClose, onApply, onPreview }: Wi
 
         {wizard && Component ? (
           <Component inputs={wizard.inputs ?? {}} data={wizard.data ?? {}} onChange={setOutputs}
-                     preview={onPreview} />
+                     preview={onPreview} onApplied={(f) => { applied.current = f; }} />
         ) : (
           <Box sx={{ py: 2 }}>
             <Alert severity="error">There is no wizard component '{String(wizard?.ui ?? "")}'.</Alert>

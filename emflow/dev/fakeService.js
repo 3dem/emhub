@@ -287,10 +287,45 @@ const fakeDrawErrors = (outputs) => Object.entries(outputs.drawings ?? {}).flatM
   ["draw", "add", "subtract"].includes(d.mode) && !(d.contours ?? []).length
     ? [`${name}: draw at least one contour (mode '${d.mode}')`] : []);
 
+// The picking wizard of emw-manual-pick (ManualPickWizard): the fake
+// tomograms (the particles of their pane are the reference coordinates);
+// OK returns the table rows (one per tomogram)
+const MANUAL_PICK_PROTOCOL = "emw-manual-pick";
+const MANUAL_PICK_FORM = {
+  name: MANUAL_PICK_PROTOCOL,
+  label: "EMwrap Manual Picking",
+  wizards: [{ id: "manual_pick", label: "Pick particles", params: ["picks"] }],
+  sections: [{
+    label: "Input",
+    params: [
+      { name: "input_tomograms", label: "Input tomograms or coordinates:", paramClass: "PathParam",
+        default: "EMwrap/job030/tomograms.star" },
+      { name: "particle_diameter", label: "Particle diameter (A):", paramClass: "FloatParam", default: 200 },
+      { name: "labels", label: "Labels:", paramClass: "StringParam", default: "top, side, unsure" },
+      { label: "Picks", paramClass: "Group", params: [
+        { name: "picks", label: "Picks", paramClass: "TableParam", wizard: "manual_pick",
+          params: ["tomo", "picks"].map((n) => ({ name: n, label: n, paramClass: "StringParam" })) }] },
+    ],
+  }],
+};
+const fakePickText = (list) => list.map((p) =>
+  [p.x, p.y, p.z, p.label ?? "", p.confident === false ? 0 : 1].join(",")).join("; ");
+// The picks of the table rows, as the wizard takes them
+function fakePicks(rows) {
+  const picks = {};
+  for (const r of rows ?? []) {
+    picks[r.tomo] = String(r.picks ?? "").split(";").map((t) => t.trim()).filter(Boolean).map((t) => {
+      const [x, y, z, label = "", confident = "1"] = t.split(",").map((v) => v.trim());
+      return { x: Number(x), y: Number(y), z: Number(z), label, confident: confident !== "0" };
+    });
+  }
+  return picks;
+}
+
 const DEV_FORMS = { [WIZARD_PROTOCOL]: WIZARD_FORM, [MASK_PROTOCOL]: MASK_FORM,
                     [MASK_CREATE_PROTOCOL]: MASK_CREATE_FORM, [PYTOM_PROTOCOL]: PYTOM_FORM,
                     [GEOMETRY_PROTOCOL]: GEOMETRY_FORM, [MASK_DRAW_PROTOCOL]: MASK_DRAW_FORM,
-                    [MASKSEG_PROTOCOL]: MASKSEG_FORM };
+                    [MASKSEG_PROTOCOL]: MASKSEG_FORM, [MANUAL_PICK_PROTOCOL]: MANUAL_PICK_FORM };
 const wizardMenu = {
   Wizards: { text: "Wizards (dev)", value: null, icon: null, tag: null, openItem: true, visible: true,
     childs: [{ text: "Warp - Export Particles", value: WIZARD_PROTOCOL, icon: null, tag: "protocol",
@@ -302,6 +337,8 @@ const wizardMenu = {
              { text: "PyTom Create Template", value: PYTOM_PROTOCOL, icon: null, tag: "protocol",
                openItem: true, visible: true, childs: [] },
              { text: "Geometry Mask", value: GEOMETRY_PROTOCOL, icon: null, tag: "protocol",
+               openItem: true, visible: true, childs: [] },
+             { text: "Manual Picking", value: MANUAL_PICK_PROTOCOL, icon: null, tag: "protocol",
                openItem: true, visible: true, childs: [] },
              { text: "Mask Draw", value: MASK_DRAW_PROTOCOL, icon: null, tag: "protocol",
                openItem: true, visible: true, childs: [] },
@@ -1232,6 +1269,20 @@ export function createFakeService() {
     // VolumeMaskWizard with the Relion Class3D one
     openWizard: async (projectId, protocolId, cls, wizardId, params) => {
       log("openWizard", { protocolId, cls, wizardId, params });
+      if (wizardId === "manual_pick") {
+        if (!params.input_tomograms) return { errors: ["Select the input tomograms before opening the wizard."] };
+        if (!(parseFloat(params.particle_diameter) > 0)) return { errors: ["Set the particle diameter (A, above 0)."] };
+        let rows = [];
+        try { rows = JSON.parse(params.picks || "[]"); } catch { rows = []; }
+        return { id: wizardId, label: "Pick particles", ui: "ManualPickWizard",
+                 inputs: { picks: fakePicks(rows), diameter: parseFloat(params.particle_diameter) },
+                 data: { tomograms: fakeDrawTomograms().map((t) => ({ ...t, mask: null,
+                           pane: { path: FAKE_TOMO_PANE_PATH, payload: { name: t.name, mask: null } } })),
+                         diameter: parseFloat(params.particle_diameter),
+                         labels: String(params.labels ?? "").split(",").map((l) => l.trim()).filter(Boolean),
+                         startedFrom: null, draftKey: `dev|${params.input_tomograms}` },
+                 warnings: [] };
+      }
       if (wizardId === "mask_draw") {
         if (!params.input_tomograms) return { errors: ["Select the input tomograms before opening the wizard."] };
         return { id: wizardId, label: "Draw tomogram masks", ui: "MaskDrawWizard", inputs: { drawings: {} },
@@ -1333,6 +1384,15 @@ export function createFakeService() {
     },
     applyWizard: async (projectId, protocolId, cls, wizardId, params, outputs) => {
       log("applyWizard", { wizardId, params, outputs });
+      if (wizardId === "manual_pick") {
+        const rows = Object.entries(outputs.picks ?? {}).filter(([, l]) => l.length)
+          .map(([tomo, l]) => ({ tomo, picks: fakePickText(l) }));
+        if (outputs.diameter != null && !(parseFloat(outputs.diameter) > 0)) {
+          return { errors: ["The particle diameter should be above 0 (A)."] };
+        }
+        return { params: { picks: rows, particle_diameter: parseFloat(outputs.diameter ?? params.particle_diameter) },
+                 warnings: rows.length ? [] : ["No particle was picked."] };
+      }
       if (wizardId === "mask_draw") {
         const errors = fakeDrawErrors(outputs);
         if (errors.length) return { errors };

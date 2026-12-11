@@ -206,6 +206,8 @@ export type CropRequest = {
   maxW: number;
   maxH: number;
   sigma: number;
+  /** Slices averaged around `index` (1: none). */
+  slab?: number;
   /** Voxels per pixel of the slice image (its contrast is matched). */
   thumbBinning: number;
 };

@@ -1409,8 +1409,9 @@ def fetch_volume_crop():
     """ Full-resolution crop of a section of a volume of a project, for the
     Slices tab of emflow's VolumeViewer (see emhub.data.volume_crop).
     attrs: root, path, axis, index, x0, y0, w, h (section voxels), maxW,
-    maxH (pixels) and, optional, levels ([low, high]), sigma (voxels) and
-    thumbBinning (voxels per pixel of the slice image of the levels). """
+    maxH (pixels) and, optional, levels ([low, high]), sigma (voxels),
+    thumbBinning (voxels per pixel of the slice image of the levels) and
+    slab (slices averaged around the section). """
     def _handle(**attrs):
         from emhub.data.volume_crop import CropTooLarge, volume_crop
 
@@ -1424,7 +1425,8 @@ def fetch_volume_crop():
                 float(attrs['x0']), float(attrs['y0']), float(attrs['w']), float(attrs['h']),
                 attrs.get('maxW') or 1024, attrs.get('maxH') or 1024,
                 levels=attrs.get('levels'), sigma=attrs.get('sigma') or 0,
-                thumb_binning=attrs.get('thumbBinning') or 1)
+                thumb_binning=attrs.get('thumbBinning') or 1,
+                slab=attrs.get('slab') or 1)
         except CropTooLarge as e:
             # Not an error: the viewer keeps the slice image
             return {'skipped': str(e)}

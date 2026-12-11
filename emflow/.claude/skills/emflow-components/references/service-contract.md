@@ -358,13 +358,26 @@ table: TableViewerData = {
   `/api/fetch_volume_crop` with `{root, path}`; the viewer adds `axis,
   index, x0, y0, w, h` (section voxels: horizontal, vertical; X sections
   upright, rows Y, columns Z), `maxW, maxH` (pixels), `sigma` (Gaussian
-  denoise, voxels), `levels` and `thumbBinning`; answers `{crop: {image
+  denoise, voxels), `slab` (slices averaged around `index`, 1: none; an even
+  slab has one more slice below, cut at the box), `levels` (interpolated between those of the two slice
+  images around `index`: every slice can be asked, not only those with an
+  image) and `thumbBinning`; answers `{crop: {image
   (base64 PNG), x0, y0, w, h (voxels covered), binning (block means to the
-  output size), sigma, timing}}` or `{crop: {skipped}}` when the window would
-  be too slow to read: an X window needs whole file rows, at most 64 MB).
+  output size), sigma, slab (slices averaged), timing}}` or `{crop: {skipped}}` when the window would
+  be too slow to read: an X window needs whole file rows; over 64 MB of them
+  the whole volume is read once, in order (a few seconds), so its pages are
+  in the file cache of the system, and every section of it is cut from a
+  memory map of the file kept open (one volume at a time in each server
+  process, at most 4 GB of data, let go after 10 minutes without requests;
+  read again before an X window after a minute without use). The server
+  keeps no copy of the volume: the file cache is shared by its processes
+  and taken back by the system when needed. Only a larger volume is
+  skipped).
   The crop keeps the thumbnail's contrast (its levels, scaled by the ratio
   of the spread of the crop to the window binned as the thumbnail). Z
-  sections are kept in server memory (≤ 512 MB) after the first crop.
+  sections are kept in server memory (≤ 512 MB) after the first crop; the
+  slices of a slab too, unless they are too large to keep the slab there
+  (over 256 MB): then only the window of each slice is read from the file.
   A Relion map (Class3D class rows: `build_class3d_volume_pane_content`;
   Volume outputs, e.g. Refine3D `run_class001.mrc`:
   `build_volume_output_pane_content`) gets `iterations` `{path, payload}`
