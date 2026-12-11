@@ -321,23 +321,8 @@ function showUserProfile(userId) {
 function showRegisterUser() {
     var content = get_ajax_content("register_user_form", {});
     show_modal_from_ajax('user-modal', content);
-}  // function showUser
-
-function onRegisterUser() {
-    var roles = [];
-    $(".user-role:checked").each(function(){
-        roles.push(this.name.replace('role-', ''));
-    });
-    var user = {
-        email: $('#user-email').val(),
-        name: $('#user-name').val(),
-        roles: roles,
-        pi_id: $('#user-pi-select').selectpicker('val')
-    };
-
-    send_ajax_json(Api.urls.user.register, user, handleUserAjaxDone);
-    //alert(JSON.stringify(user, null, 4));
-}  // function onRegisterUser
+}  // function showRegisterUser
+// onRegisterUser() is defined by register_user_form.html
 
 function deleteUser(user_id) {
     confirm("Delete Project",

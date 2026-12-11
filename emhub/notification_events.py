@@ -28,8 +28,17 @@ def _content_url(content_id, **kwargs):
 
 
 # ------------------------------- Accounts ----------------------------------
-def _account_context(nm, user=None, token=None, **kwargs):
+def _account_context(nm, user=None, token=None, password_set=False, **kwargs):
+    use_ldap = getattr(flask.current_app, 'use_ldap', False)
     ctx = {'user': _user_ns(user),
+           'username': getattr(user, 'username', ''),
+           # LDAP users sign in with the institutional account, not an
+           # EMhub password (see register_user and User.auth_local)
+           'ldap_login': bool(use_ldap and user is not None
+                              and not user.auth_local),
+           'password_set': password_set,
+           'emhub_url': _url('index'),
+           'docs_url': _url('pages.index', page_id='index'),
            'login_url': _url('login'),
            'reset_url': _url('reset_password')}
     if token:

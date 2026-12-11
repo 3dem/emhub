@@ -300,6 +300,36 @@ def create_app(test_config=None):
         flask_login.logout_user()
         return _redirect('index')
 
+    def _find_user_by_email(email):
+        """ User with this email, ignoring the case (stored emails may come
+        from LDAP), or with the short form username@domain. With LDAP, the
+        directory is asked for other forms of the email. """
+        def _match(*logins):
+            logins = {v.lower() for v in logins if v}
+            for u in app.dm.get_users():
+                if u.email and u.username:
+                    domain = u.email.split('@')[-1]
+                    if {u.email.lower(), f'{u.username}@{domain}'.lower()} & logins:
+                        return u
+            return None
+
+        user = _match(email)
+        if user is None and app.use_ldap:
+            try:
+                account = app.ldap_find_user(email)
+            except Exception as e:
+                app.logger.error(f"LDAP lookup of '{email}' failed: {e}")
+                account = None
+            if account and account['email']:
+                domain = account['email'].split('@')[-1]
+                user = _match(account['email'],
+                              f"{account['username']}@{domain}")
+        return user
+
+    def _uses_ldap(user):
+        """ True if the user signs in with the LDAP account (no EMhub password). """
+        return app.use_ldap and not user.auth_local
+
     @app.route('/reset_password', methods=['GET'])
     def reset_password():
         """ This view will be called when the user lands in the login page (GET)
@@ -311,12 +341,19 @@ def create_app(test_config=None):
     def reset_password_request():
         """ This view will be called as POST from the user login page. """
         email = flask.request.form['user-email'].strip()
-        user = app.dm.get_user_by(email=email)
+        user = _find_user_by_email(email) if email else None
 
         if not email:
-            msg = "ERROR: email can not be empty."
+            msg = "ERROR: Enter your email."
         elif user is None:
-            msg = "ERROR: this email does not seen registered with any user."
+            msg = "ERROR: This email is not registered in EMhub."
+        elif _uses_ldap(user):
+            # The password is the one of the institutional account: EMhub
+            # can not reset it, and an EMhub password would not be used
+            label = app.config.get('LDAP_ACCOUNT_LABEL', 'institutional account')
+            msg = (f"ERROR: This account signs in with the {label} "
+                   f"(username {user.username}), so EMhub can not reset its "
+                   f"password.")
         else:
             token = user.get_reset_password_token()
             app.dm.commit()  # store the user token
@@ -342,7 +379,7 @@ def create_app(test_config=None):
         user = app.dm.User.verify_reset_password_token(token)
         app.dm.commit()  # store the user token
 
-        if not user:
+        if not user or _uses_ldap(user):
             flask.flash("ERROR: Invalid token for resetting password. ")
             return _redirect('main', content_id='user_reset_password')
 
@@ -478,6 +515,57 @@ def create_app(test_config=None):
 
         return ldap_username
 
+    def ldap_find_user(text):
+        """ Find an account in the LDAP directory from its username
+        (sAMAccountName) or any of its emails (mail, userPrincipalName or
+        proxyAddresses, so the long and short email forms both work).
+
+        Return a dict with 'username', 'email', 'name', 'phone',
+        'department' and 'title', or None if no account matches.
+        """
+        if not app.use_ldap:
+            raise Exception("LDAP authentication is not configured.")
+
+        from ldap3.utils.conv import escape_filter_chars
+
+        text = (text or '').strip()
+        if not text:
+            return None
+
+        v = escape_filter_chars(text)
+        if '@' in text:
+            match = f'(|(mail={v})(userPrincipalName={v})(proxyAddresses=smtp:{v}))'
+        else:
+            match = f'(sAMAccountName={v})'
+
+        with app.ldap_manager.connection as conn:
+            conn.search(
+                search_base=app.config['LDAP_BASE_DN'],
+                search_filter=f'(&(objectClass=person){match})',
+                attributes=['sAMAccountName', 'mail', 'displayName',
+                            'givenName', 'sn', 'telephoneNumber',
+                            'department', 'title'])
+            entries = [e.entry_attributes_as_dict for e in conn.entries]
+
+        if not entries:
+            return None
+        if len(entries) > 1:
+            raise Exception(f"More than one LDAP account matches '{text}'.")
+
+        def _value(key):
+            values = entries[0].get(key) or []
+            return str(values[0]).strip() if values else ''
+
+        first, last = _value('givenName'), _value('sn')
+        return {
+            'username': _value('sAMAccountName'),
+            'email': _value('mail'),
+            'name': f'{first} {last}'.strip() or _value('displayName'),
+            'phone': _value('telephoneNumber'),
+            'department': _value('department'),
+            'title': _value('title')
+        }
+
     app.jinja_env.globals.update(url_for_content=url_for_content,
                                  url_for_static=url_for_static)
     app.jinja_env.add_extension('jinja2.ext.do')
@@ -582,6 +670,7 @@ def create_app(test_config=None):
 
     app.booking_cost = booking_cost
     app.get_ldap_username = get_ldap_username
+    app.ldap_find_user = ldap_find_user
 
 
     extra_setup = load_module('app_setup')

@@ -2,11 +2,18 @@
 Dear {{ user.name }},
 
 An account for you has been created in the EMhub system.
-
+{% if ldap_login %}
+Sign in at {{ login_url }} with your institutional account:
+your username ({{ username }}) or your email, and your usual password.
+{% elif password_set %}
+Sign in at {{ login_url }} with the username {{ username }} and the
+password given to you by the facility staff. You can change it from
+"My account" once you are signed in.
+{% else %}
 Please reset your EMhub password using the following link:
 
 {{ reset_url }}
-
+{% endif %}
 
 Sincerely,
 

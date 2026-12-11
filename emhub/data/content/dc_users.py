@@ -174,12 +174,25 @@ def register_content(dc):
         dm = dc.app.dm  # shortcut
 
         return {
-            'possible_pis': [{'id': u.id, 'name': u.name}
-                             for u in dm.get_users() if u.is_pi],
+            'possible_pis': sorted(({'id': u.id, 'name': u.name}
+                                    for u in dm.get_users()
+                                    if u.is_pi and u.is_active),
+                                   key=lambda pi: pi['name'].lower()),
             'pi_label': None,
-            'roles': dm.USER_ROLES
+            'roles': dm.USER_ROLES,
+            'use_ldap': getattr(dc.app, 'use_ldap', False),
+            # How the institutional (LDAP) account is named in the dialog
+            'ldap_label': dc.app.config.get('LDAP_ACCOUNT_LABEL',
+                                            'Institutional account'),
+            'is_admin': dc.app.user.is_admin
         }
 
     @dc.content
     def user_reset_password(**kwargs):
-        return {}
+        config = dc.app.config
+        return {
+            'use_ldap': getattr(dc.app, 'use_ldap', False),
+            'ldap_label': config.get('LDAP_ACCOUNT_LABEL', 'Institutional account'),
+            # Where to get help with the LDAP password (text, may be empty)
+            'ldap_password_help': config.get('LDAP_PASSWORD_HELP', '')
+        }

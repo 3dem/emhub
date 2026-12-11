@@ -37,6 +37,7 @@ and the server `DataManager`.
 
 import copy
 import os
+import re
 import time
 import json
 from glob import glob
@@ -166,26 +167,107 @@ def create_user():
     return handle_user(app.dm.create_user)
 
 
+def _case_insensitive_logins():
+    return not app.config.get('CASE_SENSITIVE_USERNAMES', True)
+
+
+def _users_with_login(*logins):
+    """ Users (any status) whose email or username is one of the given
+    values, ignoring the case. """
+    logins = {v.strip().lower() for v in logins if v and v.strip()}
+    return [u for u in app.dm.get_users()
+            if (u.email or '').lower() in logins
+            or (u.username or '').lower() in logins]
+
+
+@api_bp.route('/ldap_lookup_user', methods=['POST'])
+@flask_login.login_required
+@manager_required
+def ldap_lookup_user():
+    """ Find the LDAP account of an email (long or short form) or username,
+    and the EMhub users already registered with it. """
+    try:
+        text = request.json['attrs'].get('text', '').strip()
+        if not text:
+            return send_error("Enter the email first.")
+        account = app.ldap_find_user(text)
+        logins = [text] + ([account['email'], account['username']]
+                           if account else [])
+        existing = [{'id': u.id, 'name': u.name, 'username': u.username,
+                     'email': u.email, 'status': u.status}
+                    for u in _users_with_login(*logins)]
+        return send_json_data({'account': account, 'existing': existing})
+    except Exception as e:
+        return send_error(f"LDAP lookup failed: {e}")
+
+
 @api_bp.route('/register_user', methods=['POST'])
 @flask_login.login_required
+@manager_required
 def register_user():
+    """ Register a new active user. With LDAP, the user signs in with the
+    LDAP account (the username is taken from the directory) unless
+    'auth_local' is set; local users sign in with the EMhub password (if
+    not given, they set it from the link in the registration email). """
     def register(**attrs):
         email = attrs['email'].strip()
+        username = (attrs.get('username') or '').strip()
+        auth_local = bool(attrs.get('auth_local')) or not app.use_ldap
+        password = attrs.get('password') or ''
+        extra = {}
+
+        if not email:
+            raise Exception("Enter the email of the user.")
+
+        if 'admin' in (attrs.get('roles') or []) and not app.user.is_admin:
+            raise Exception("Only admins can give the 'admin' role.")
+
+        if not auth_local:
+            account = app.ldap_find_user(email)
+            if account is None:
+                raise Exception(f"No LDAP account with email '{email}'. "
+                                f"Check the email, or use a local login.")
+            username = account['username']
+            password = ''
+        else:
+            username = username or email
+            if app.use_ldap:
+                extra['auth_local'] = True
+
+        if _case_insensitive_logins():
+            email, username = email.lower(), username.lower()
+
+        if re.search(r'\s', password):
+            raise Exception("The password can not contain spaces.")
+
+        if existing := _users_with_login(email, username):
+            u = existing[0]
+            raise Exception(f"User '{u.name}' (id={u.id}, {u.status}) is "
+                            f"already registered with this email or "
+                            f"username.")
+
         user = app.dm.create_user(
-            username=email,
+            username=username,
             email=email,
-            phone='',
-            password=os.urandom(24).hex(),
-            name=attrs['name'],
+            phone=(attrs.get('phone') or '').strip(),
+            password=password or os.urandom(24).hex(),
+            name=attrs['name'].strip(),
             roles=attrs['roles'],
             pi_id=attrs['pi_id'],
-            status='active'
+            status='active',
+            extra=extra
         )
 
-        app.notify('account.registered', user=user)
+        app.notify('account.registered', user=user,
+                   password_set=bool(password))
         return user
 
-    return handle_user(register)
+    # Plain error messages (no traceback), shown as they are in the dialog
+    try:
+        return send_json_data({'user': register(**request.json['attrs']).json()})
+    except Exception as e:
+        app.logger.error(f"register_user: {e}")
+        return send_error(str(e))
 
 
 @api_bp.route('/update_user', methods=['POST'])

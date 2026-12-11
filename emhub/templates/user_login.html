@@ -23,7 +23,10 @@
                     <div class="form-group row">
                         <label class="col-12 col-sm-3 col-form-label text-sm-right">Username</label>
                         <div class="col-8 col-sm-6">
-                            <input type="text"  name="username" required="" placeholder="Enter your username" class="form-control">
+                            <input type="text"  name="username" required="" placeholder="{{ 'Username or email' if config.EMHUB_AUTH == 'LDAP' else 'Enter your username' }}" class="form-control">
+                            {% if config.EMHUB_AUTH == 'LDAP' %}
+                            <small class="form-text text-muted">Use your {{ config.LDAP_ACCOUNT_LABEL or 'institutional account' }}: username or email, and its usual password.</small>
+                            {% endif %}
                         </div>
                     </div>
 
