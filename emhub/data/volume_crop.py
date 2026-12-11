@@ -25,6 +25,20 @@ An optional Gaussian low-pass (``sigma`` in voxels, numpy only) is applied on
 the full-resolution voxels before binning; the window is read with a margin so
 its edges are filtered as its center.
 
+An X window that needs too many rows of the file (e.g. a whole X section:
+every row of the volume) is cut from the whole volume, read once and kept in
+memory as it is stored (one volume at a time in each server process, up to
+``_VOLUME_BYTES``, dropped after ``_VOLUME_IDLE`` seconds without use); while
+it is there, the other sections are cut from it too. A larger volume is not kept: such a window is
+skipped (``CropTooLarge``) and the viewer keeps its slice image.
+
+A slab (``slab`` slices, 1: none) shows the mean of the slices centred on the
+section (cut at the box): less noise than a single slice, e.g. to see the
+particles of a tomogram. The Z sections of a slab are those kept in memory;
+a Y slab reads the window over its rows; an X slab is cut from the same rows
+as its section, so it reads nothing more. The contrast is still that of the
+thumbnail of a single slice (the levels follow the spread of the values).
+
 Sections are oriented as the thumbnails: Z (rows y, columns x), Y (rows z,
 columns x) and X upright (rows y, columns z).
 """
@@ -42,6 +56,8 @@ import numpy as np
 # Largest output side of a crop (pixels) and largest Gaussian sigma (voxels)
 MAX_OUTPUT = 4096
 MAX_SIGMA = 8.0
+# Most slices averaged in a slab
+MAX_SLAB = 64
 # Whole Z sections kept in memory (the views of one section, zoomed or
 # moved, are cut from it): least recently used are dropped past this many
 # bytes. Also the shape of the volumes
@@ -50,6 +66,17 @@ _sections = OrderedDict()
 _sections_lock = threading.Lock()
 # X windows are read as whole rows, up to this many bytes
 _ROWS_BYTES = 64 * 1024 ** 2
+
+
+# The whole volume kept in memory (as stored) for the X windows that need
+# more rows than _ROWS_BYTES: the largest one kept (bytes of its data), and
+# the seconds without use after which it is dropped
+_VOLUME_BYTES = 4 * 1024 ** 3
+_VOLUME_IDLE = 600
+_volume = {'key': None, 'data': None, 'used': 0.0}
+_volume_lock = threading.Lock()
+# Held while a volume is read into memory (not by the other requests)
+_volume_load_lock = threading.Lock()
 
 
 class CropTooLarge(Exception):
@@ -145,8 +172,9 @@ def _file_key(path):
     return os.path.abspath(path), st.st_mtime, st.st_size
 
 
-def _shape(path):
-    """ (Z, Y, X) of the volume, from its header (kept in memory). """
+def _header(path):
+    """ (Z, Y, X) of the volume and the bytes of a voxel, from its header
+    (kept in memory). """
     import mrcfile
 
     key = ('shape',) + _file_key(path)
@@ -154,65 +182,177 @@ def _shape(path):
         if key in _sections:
             return _sections[key]
     with mrcfile.mmap(path, mode='r', permissive=True) as mrc:
-        shape = tuple(int(n) for n in mrc.data.shape[-3:])
+        info = tuple(int(n) for n in mrc.data.shape[-3:]), int(mrc.data.itemsize)
     with _sections_lock:
-        _sections[key] = shape
-    return shape
+        _sections[key] = info
+    return info
 
 
-def _read(path, axis, index, h0, h1, v0, v1):
-    """ The window of a section (rows: vertical, columns: horizontal) as
-    float32 and the seconds it took to read (0 if it was in memory). Z
-    sections are contiguous in the file: they are read whole once and kept
-    in memory. X and Y sections are strided, so only the window is read. """
+def _shape(path):
+    """ (Z, Y, X) of the volume. """
+    return _header(path)[0]
+
+
+def _itemsize(path):
+    """ Bytes of a voxel of the volume, as stored. """
+    return _header(path)[1]
+
+
+def slab_range(index, slab, n):
+    """ The slices [i0, i1) of a slab of `slab` slices centred on `index`
+    (an even slab has one more slice below it), cut at the box of n. """
+    slab = max(1, min(MAX_SLAB, int(slab or 1)))
+    i0 = index - slab // 2
+    return max(0, i0), min(n, i0 + slab)
+
+
+def _z_section(path, index):
+    """ The whole Z section `index` as float32 (kept in memory, the least
+    recently used dropped) and the seconds it took to read. """
     import mrcfile
 
     t0 = time.time()
-    if axis == 'z':
-        key = ('z',) + _file_key(path) + (index,)
-        with _sections_lock:
-            if key in _sections:
-                _sections.move_to_end(key)
-                return _sections[key][v0:v1, h0:h1], 0.0
+    key = ('z',) + _file_key(path) + (index,)
+    with _sections_lock:
+        if key in _sections:
+            _sections.move_to_end(key)
+            return _sections[key], 0.0
+    with mrcfile.mmap(path, mode='r', permissive=True) as mrc:
+        a = np.array(mrc.data[index], dtype=np.float32)
+    with _sections_lock:
+        _sections[key] = a
+        sizes = [(k, x.nbytes) for k, x in _sections.items() if isinstance(x, np.ndarray)]
+        total = sum(n for _, n in sizes)
+        for k, n in sizes[:-1]:
+            if total <= _SECTIONS_BYTES:
+                break
+            del _sections[k]
+            total -= n
+    return a, time.time() - t0
+
+
+def _drop_idle_volume(start=False):
+    """ Drop the volume kept in memory when it was not used for
+    _VOLUME_IDLE seconds, else look again later. start: begin to watch it
+    (once: a volume read while another one is watched is watched by the
+    same timer). """
+    with _volume_lock:
+        if start:
+            if _volume.get('watched'):
+                return
+            _volume['watched'] = True
+        left = _VOLUME_IDLE - (time.time() - _volume['used'])
+        if _volume['data'] is None or left <= 0:
+            _volume.update(key=None, data=None, watched=False)
+            return
+    timer = threading.Timer(left + 1, _drop_idle_volume)
+    timer.daemon = True
+    timer.start()
+
+
+def _whole_volume(path, load=False):
+    """ The whole volume (Z, Y, X) in memory, as it is stored, or None: the
+    one kept (another file: replaced), read now with `load` when its data is
+    at most _VOLUME_BYTES; and the seconds it took to read (0 if it was in
+    memory). Read once: the other requests that need it whole wait for it,
+    those that do not (load False) go on reading the file. """
+    import mrcfile
+
+    key = _file_key(path)
+
+    def kept():
+        with _volume_lock:
+            if _volume['key'] == key and _volume['data'] is not None:
+                _volume['used'] = time.time()
+                return _volume['data']
+        return None
+
+    t0 = time.time()
+    data = kept()
+    if data is not None or not load:
+        return data, 0.0
+    with _volume_load_lock:
+        # Read by another request meanwhile (this one waited for it)
+        data = kept()
+        if data is not None:
+            return data, time.time() - t0
         with mrcfile.mmap(path, mode='r', permissive=True) as mrc:
-            a = np.array(mrc.data[index], dtype=np.float32)
-        with _sections_lock:
-            _sections[key] = a
-            sizes = [(k, x.nbytes) for k, x in _sections.items() if isinstance(x, np.ndarray)]
-            total = sum(n for _, n in sizes)
-            for k, n in sizes[:-1]:
-                if total <= _SECTIONS_BYTES:
-                    break
-                del _sections[k]
-                total -= n
-        return a[v0:v1, h0:h1], time.time() - t0
+            if mrc.data.nbytes > _VOLUME_BYTES:
+                return None, 0.0
+            data = np.array(mrc.data)
+        with _volume_lock:
+            _volume.update(key=key, data=data, used=time.time())
+    _drop_idle_volume(start=True)
+    return data, time.time() - t0
+
+
+def _read(path, axis, index, h0, h1, v0, v1, slab=1):
+    """ The window of a section (rows: vertical, columns: horizontal) as
+    float32, the mean of its slab (the window itself without one, slab 1)
+    and the seconds it took to read (0 if it was in memory). Z sections are
+    contiguous in the file: they are read whole once and kept in memory. X
+    and Y sections are strided, so only the window is read. """
+    import mrcfile
+
+    t0 = time.time()
+    Z, Y, X = _shape(path)
+    i0, i1 = slab_range(index, slab, {'z': Z, 'y': Y, 'x': X}[axis])
+    single = i1 - i0 <= 1
+    # An X window of too many rows of the file: from the whole volume in
+    # memory (read now); the other sections too, while it is there
+    rows_bytes = (h1 - h0) * (v1 - v0) * X * _itemsize(path) if axis == 'x' else 0
+    whole, t_whole = _whole_volume(path, load=rows_bytes > _ROWS_BYTES)
+    if whole is not None:
+        block = {'z': lambda: whole[i0:i1, v0:v1, h0:h1],
+                 'y': lambda: whole[v0:v1, i0:i1, h0:h1].transpose(1, 0, 2),
+                 'x': lambda: whole[h0:h1, v0:v1, i0:i1].transpose(2, 1, 0)}[axis]()
+        a = np.array(block[index - i0], dtype=np.float32)
+        mean = a if single else block.astype(np.float32).mean(axis=0)
+        return a, mean, t_whole
+    if axis == 'z':
+        a, t_read = _z_section(path, index)
+        a = a[v0:v1, h0:h1]
+        if single:
+            return a, a, t_read
+        mean = np.zeros(a.shape, dtype=np.float32)
+        for i in range(i0, i1):
+            s, t = _z_section(path, i)
+            mean += s[v0:v1, h0:h1]
+            t_read += t
+        return a, mean / (i1 - i0), t_read
     with mrcfile.mmap(path, mode='r', permissive=True) as mrc:
         data = mrc.data
         if axis == 'y':
-            a = data[v0:v1, index, h0:h1]
+            block = np.array(data[v0:v1, i0:i1, h0:h1], dtype=np.float32)
+            a = block[:, index - i0, :]
+            mean = a if single else block.mean(axis=1)
         else:
             # x upright (rows y, columns z): each voxel is in another row of
             # the file; the whole rows of the window are much faster to read
             # (over a network file system) than one voxel of each, but only
-            # a small window is worth it (else: zoom in more)
+            # a small window is worth it: a larger one was cut from the
+            # whole volume above, unless that is too large to keep in memory
+            # (then: zoom in more). The slab is cut from the same rows
             nbytes = (h1 - h0) * (v1 - v0) * data.shape[-1] * data.itemsize
             if nbytes > _ROWS_BYTES:
                 raise CropTooLarge(
                     f'The X window reads {nbytes / 1024 ** 2:.0f} MB of the '
                     f'file (at most {_ROWS_BYTES / 1024 ** 2:.0f} MB): zoom in more')
-            a = np.array(data[h0:h1, v0:v1, :])[:, :, index].T
-        a = np.array(a, dtype=np.float32)
-    return a, time.time() - t0
+            rows = np.array(data[h0:h1, v0:v1, :])
+            a = np.array(rows[:, :, index].T, dtype=np.float32)
+            mean = a if single else rows[:, :, i0:i1].astype(np.float32).mean(axis=2).T
+    return a, mean, time.time() - t0
 
 
 def volume_crop(path, axis, index, x0, y0, w, h, max_w, max_h,
-                levels=None, sigma=0, thumb_binning=1):
+                levels=None, sigma=0, thumb_binning=1, slab=1):
     """ PNG (base64) of the window (x0, y0, w, h) of section `index` of `axis`
     (section voxels: horizontal, vertical; see the module doc), at most
     max_w x max_h pixels. levels: [low, high] mapped to 0 and 255 (the
     thumbnail's, see slice_levels), else the 1-99 percentiles of the window.
     sigma: Gaussian low-pass in voxels (0: none). thumb_binning: voxels per
-    pixel of the thumbnail the levels come from. """
+    pixel of the thumbnail the levels come from. slab: slices averaged around
+    the section (1: none; see slab_range). """
     import PIL.Image
 
     t0 = time.time()
@@ -234,12 +374,15 @@ def volume_crop(path, axis, index, x0, y0, w, h, max_w, max_h,
     m = int(math.ceil(3 * sigma)) if sigma > 0 else 0
     rh0, rv0 = max(h0 - m, 0), max(v0 - m, 0)
     rh1, rv1 = min(h1 + m, H), min(v1 + m, V)
-    a, t_read = _read(path, axis, index, rh0, rh1, rv0, rv1)
+    # The section itself (the levels are those of a single slice) and what
+    # is shown: the mean of its slab
+    one, a, t_read = _read(path, axis, index, rh0, rh1, rv0, rv1, slab)
+    i0, i1 = slab_range(index, slab, N)
 
     window = (slice(v0 - rv0, v1 - rv0), slice(h0 - rh0, h1 - rh0))
-    raw = a[window]
+    raw = one[window]
     # Filtered with its margin, then cut
-    a = _gaussian(a, sigma)[window] if sigma > 0 else raw
+    a = _gaussian(a, sigma)[window] if sigma > 0 else a[window]
     lo, hi = (levels if levels and len(levels) == 2 and levels[1] > levels[0]
               else np.percentile(_block_mean(raw, f), [1, 99]))
     lo, hi = float(lo), float(hi)
@@ -265,6 +408,8 @@ def volume_crop(path, axis, index, x0, y0, w, h, max_w, max_h,
         'x0': h0, 'y0': v0, 'w': u8.shape[1] * f, 'h': u8.shape[0] * f,
         'binning': f,
         'sigma': sigma,
+        # Slices averaged (cut at the box)
+        'slab': i1 - i0,
         'timing': {'read': round(t_read, 4), 'cached': t_read == 0,
                    'total': round(time.time() - t0, 4)},
     }

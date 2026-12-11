@@ -358,10 +358,17 @@ table: TableViewerData = {
   `/api/fetch_volume_crop` with `{root, path}`; the viewer adds `axis,
   index, x0, y0, w, h` (section voxels: horizontal, vertical; X sections
   upright, rows Y, columns Z), `maxW, maxH` (pixels), `sigma` (Gaussian
-  denoise, voxels), `levels` and `thumbBinning`; answers `{crop: {image
+  denoise, voxels), `slab` (slices averaged around `index`, 1: none; an even
+  slab has one more slice below, cut at the box), `levels` (interpolated between those of the two slice
+  images around `index`: every slice can be asked, not only those with an
+  image) and `thumbBinning`; answers `{crop: {image
   (base64 PNG), x0, y0, w, h (voxels covered), binning (block means to the
-  output size), sigma, timing}}` or `{crop: {skipped}}` when the window would
-  be too slow to read: an X window needs whole file rows, at most 64 MB).
+  output size), sigma, slab (slices averaged), timing}}` or `{crop: {skipped}}` when the window would
+  be too slow to read: an X window needs whole file rows; over 64 MB of them
+  the whole volume is read into server memory once (a few seconds; one
+  volume at a time, at most 4 GB of data, dropped after 10 minutes without
+  requests) and every section of it is cut from memory while it is kept;
+  only a larger volume is skipped).
   The crop keeps the thumbnail's contrast (its levels, scaled by the ratio
   of the spread of the crop to the window binned as the thumbnail). Z
   sections are kept in server memory (≤ 512 MB) after the first crop.
