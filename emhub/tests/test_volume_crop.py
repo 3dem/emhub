@@ -1,7 +1,7 @@
 """
 Full-resolution crops of the sections of a volume (emhub.data.volume_crop):
 any slice of the three axes, the mean of a slab of slices around it, and
-the X sections cut from the whole volume in memory.
+the X sections cut from the whole volume (a memory map, no copy).
 
     python -m unittest emhub.tests.test_volume_crop
 """
@@ -91,7 +91,7 @@ class TestVolumeCrop(unittest.TestCase):
 
     def test_large_x_window_from_memory(self):
         # An X window of more rows than the limit: the whole volume is read
-        # once and kept; the sections are then cut from it, the same values
+        # once and mapped; the sections are then cut from it, the same values
         rows, kept = vc._ROWS_BYTES, vc._VOLUME_BYTES
         vc._volume.update(key=None, data=None)
         try:
@@ -105,6 +105,8 @@ class TestVolumeCrop(unittest.TestCase):
                     np.testing.assert_allclose(one, s, rtol=1e-6)
                     np.testing.assert_allclose(mean, expected, rtol=1e-5, atol=1e-6)
                     self.assertIsNotNone(vc._volume['data'])
+            # No copy of the volume in the server: a map of the file
+            self.assertIsInstance(vc._volume['data'], np.memmap)
             # A volume too large to keep: the window is skipped, as before
             vc._volume.update(key=None, data=None)
             vc._VOLUME_BYTES = 64
@@ -129,6 +131,43 @@ class TestVolumeCrop(unittest.TestCase):
             self.assertIsNone(vc._whole_volume(self.path)[0])
         finally:
             vc._VOLUME_IDLE = idle
+            vc._volume.update(key=None, data=None)
+
+    def test_another_volume_replaces_the_one_kept(self):
+        # The volume kept is let go before another one is read (never two)
+        other = os.path.join(self.folder.name, 'other.mrc')
+        with mrcfile.new(other) as mrc:
+            mrc.set_data(self.data[::-1].copy())
+        seen = []
+        read_through = vc._read_through
+        try:
+            vc._whole_volume(self.path, load=True)
+            vc._read_through = lambda data: (seen.append(vc._volume['data']), read_through(data))
+            data, _ = vc._whole_volume(other, load=True)
+            self.assertEqual(seen, [None])
+            np.testing.assert_array_equal(np.asarray(data), self.data[::-1])
+            self.assertEqual(vc._volume['key'], vc._file_key(other))
+        finally:
+            vc._read_through = read_through
+            vc._volume.update(key=None, data=None)
+
+    def test_volume_read_again_when_not_fresh(self):
+        # Not used for a while: read again before an X window (its pages
+        # may be gone), not for the other sections
+        fresh, reads = vc._VOLUME_FRESH, []
+        read_through = vc._read_through
+        try:
+            vc._read_through = lambda data: (reads.append(1), read_through(data))
+            vc._whole_volume(self.path, load=True)
+            vc._whole_volume(self.path, load=True)
+            self.assertEqual(len(reads), 1)
+            vc._VOLUME_FRESH = -1
+            self.assertIsNotNone(vc._whole_volume(self.path)[0])
+            self.assertEqual(len(reads), 1)
+            vc._whole_volume(self.path, load=True)
+            self.assertEqual(len(reads), 2)
+        finally:
+            vc._VOLUME_FRESH, vc._read_through = fresh, read_through
             vc._volume.update(key=None, data=None)
 
     def test_slab_at_the_box_edge(self):

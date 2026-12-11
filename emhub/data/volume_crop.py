@@ -26,11 +26,18 @@ the full-resolution voxels before binning; the window is read with a margin so
 its edges are filtered as its center.
 
 An X window that needs too many rows of the file (e.g. a whole X section:
-every row of the volume) is cut from the whole volume, read once and kept in
-memory as it is stored (one volume at a time in each server process, up to
-``_VOLUME_BYTES``, dropped after ``_VOLUME_IDLE`` seconds without use); while
-it is there, the other sections are cut from it too. A larger volume is not kept: such a window is
-skipped (``CropTooLarge``) and the viewer keeps its slice image.
+every row of the volume) is cut from the whole volume. The server keeps no
+copy of it: the file is read once, in order, through a memory map, so its
+pages are in the file cache of the system, and the windows are cut from that
+map (kept open: one volume at a time in each server process, up to
+``_VOLUME_BYTES``, let go after ``_VOLUME_IDLE`` seconds without use). The
+file cache is shared by all the server processes and the system takes it
+back when it needs the memory, so neither the number of workers nor a change
+of volume adds memory to the server; a volume not used for
+``_VOLUME_FRESH`` seconds is read again before an X window (fast while its
+pages are still there). While a volume is mapped, the other sections are cut
+from it too. A larger volume is not mapped: such a window is skipped
+(``CropTooLarge``) and the viewer keeps its slice image.
 
 A slab (``slab`` slices, 1: none) shows the mean of the slices centred on the
 section (cut at the box): less noise than a single slice, e.g. to see the
@@ -68,14 +75,20 @@ _sections_lock = threading.Lock()
 _ROWS_BYTES = 64 * 1024 ** 2
 
 
-# The whole volume kept in memory (as stored) for the X windows that need
-# more rows than _ROWS_BYTES: the largest one kept (bytes of its data), and
-# the seconds without use after which it is dropped
+# The whole volume for the X windows that need more rows than _ROWS_BYTES:
+# a memory map of the file whose pages were read into the file cache of the
+# system (no copy in this process). The largest one mapped (bytes of its
+# data: what is read at once), the seconds without use after which the map
+# is let go, and those after which the file is read again before an X window
+# (the system may have taken its pages back)
 _VOLUME_BYTES = 4 * 1024 ** 3
 _VOLUME_IDLE = 600
+_VOLUME_FRESH = 60
+# Bytes read at a time into the file cache
+_VOLUME_CHUNK = 64 * 1024 ** 2
 _volume = {'key': None, 'data': None, 'used': 0.0}
 _volume_lock = threading.Lock()
-# Held while a volume is read into memory (not by the other requests)
+# Held while a volume is read into the file cache (not by the other requests)
 _volume_load_lock = threading.Lock()
 
 
@@ -232,10 +245,10 @@ def _z_section(path, index):
 
 
 def _drop_idle_volume(start=False):
-    """ Drop the volume kept in memory when it was not used for
-    _VOLUME_IDLE seconds, else look again later. start: begin to watch it
-    (once: a volume read while another one is watched is watched by the
-    same timer). """
+    """ Let go the map of the volume when it was not used for _VOLUME_IDLE
+    seconds, else look again later. start: begin to watch it (once: a
+    volume mapped while another one is watched is watched by the same
+    timer). """
     with _volume_lock:
         if start:
             if _volume.get('watched'):
@@ -250,38 +263,65 @@ def _drop_idle_volume(start=False):
     timer.start()
 
 
+def _read_through(data):
+    """ Read the mapped volume once, in order (a chunk at a time, nothing is
+    kept): its pages are then in the file cache of the system, where the
+    strided reads of the X sections find them. """
+    Z = data.shape[0]
+    n = max(1, min(Z, _VOLUME_CHUNK // max(1, data.nbytes // max(1, Z))))
+    buf = np.empty((n,) + data.shape[1:], dtype=data.dtype)
+    for i in range(0, Z, n):
+        part = data[i:i + n]
+        np.copyto(buf[:len(part)], part)
+        # The other requests of this process go on meanwhile
+        time.sleep(0)
+
+
 def _whole_volume(path, load=False):
-    """ The whole volume (Z, Y, X) in memory, as it is stored, or None: the
-    one kept (another file: replaced), read now with `load` when its data is
-    at most _VOLUME_BYTES; and the seconds it took to read (0 if it was in
-    memory). Read once: the other requests that need it whole wait for it,
-    those that do not (load False) go on reading the file. """
+    """ The whole volume (Z, Y, X) as a memory map of its file, or None: the
+    one kept (another file: let go first, then this one), mapped now with
+    `load` when its data is at most _VOLUME_BYTES; and the seconds it took
+    to read (0 if nothing was read). With `load` its pages are read into
+    the file cache: when it is mapped, and again when it was not used for
+    _VOLUME_FRESH seconds. Read once: the other requests that need it whole
+    wait for it, those that do not (load False) go on reading the file. """
     import mrcfile
 
     key = _file_key(path)
 
     def kept():
+        """ The map kept (now used), the seconds since it was used and when
+        it was read through. """
         with _volume_lock:
             if _volume['key'] == key and _volume['data'] is not None:
+                idle = time.time() - _volume['used']
                 _volume['used'] = time.time()
-                return _volume['data']
-        return None
+                return _volume['data'], idle, _volume.get('read', 0.0)
+        return None, 0.0, 0.0
 
     t0 = time.time()
-    data = kept()
-    if data is not None or not load:
+    data, idle, _ = kept()
+    if not load or (data is not None and idle <= _VOLUME_FRESH):
         return data, 0.0
     with _volume_load_lock:
         # Read by another request meanwhile (this one waited for it)
-        data = kept()
-        if data is not None:
+        data, _, read = kept()
+        if data is not None and read >= t0:
             return data, time.time() - t0
-        with mrcfile.mmap(path, mode='r', permissive=True) as mrc:
-            if mrc.data.nbytes > _VOLUME_BYTES:
-                return None, 0.0
-            data = np.array(mrc.data)
+        if data is None:
+            with mrcfile.mmap(path, mode='r', permissive=True) as mrc:
+                d = mrc.data
+                if d.nbytes > _VOLUME_BYTES:
+                    return None, 0.0
+                shape, dtype, offset = d.shape, d.dtype, d.offset
+            # The volume of another file is let go before this one is read
+            with _volume_lock:
+                _volume.update(key=None, data=None)
+            # A map of its own: it lives as long as something uses it
+            data = np.memmap(path, dtype=dtype, mode='r', offset=offset, shape=shape)
+        _read_through(data)
         with _volume_lock:
-            _volume.update(key=key, data=data, used=time.time())
+            _volume.update(key=key, data=data, used=time.time(), read=time.time())
     _drop_idle_volume(start=True)
     return data, time.time() - t0
 
@@ -298,8 +338,8 @@ def _read(path, axis, index, h0, h1, v0, v1, slab=1):
     Z, Y, X = _shape(path)
     i0, i1 = slab_range(index, slab, {'z': Z, 'y': Y, 'x': X}[axis])
     single = i1 - i0 <= 1
-    # An X window of too many rows of the file: from the whole volume in
-    # memory (read now); the other sections too, while it is there
+    # An X window of too many rows of the file: from the whole volume, read
+    # now into the file cache; the other sections too, while it is mapped
     rows_bytes = (h1 - h0) * (v1 - v0) * X * _itemsize(path) if axis == 'x' else 0
     whole, t_whole = _whole_volume(path, load=rows_bytes > _ROWS_BYTES)
     if whole is not None:
@@ -331,7 +371,7 @@ def _read(path, axis, index, h0, h1, v0, v1, slab=1):
             # the file; the whole rows of the window are much faster to read
             # (over a network file system) than one voxel of each, but only
             # a small window is worth it: a larger one was cut from the
-            # whole volume above, unless that is too large to keep in memory
+            # whole volume above, unless that is too large to read at once
             # (then: zoom in more). The slab is cut from the same rows
             nbytes = (h1 - h0) * (v1 - v0) * data.shape[-1] * data.itemsize
             if nbytes > _ROWS_BYTES:

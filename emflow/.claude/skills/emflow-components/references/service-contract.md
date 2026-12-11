@@ -365,10 +365,14 @@ table: TableViewerData = {
   (base64 PNG), x0, y0, w, h (voxels covered), binning (block means to the
   output size), sigma, slab (slices averaged), timing}}` or `{crop: {skipped}}` when the window would
   be too slow to read: an X window needs whole file rows; over 64 MB of them
-  the whole volume is read into server memory once (a few seconds; one
-  volume at a time, at most 4 GB of data, dropped after 10 minutes without
-  requests) and every section of it is cut from memory while it is kept;
-  only a larger volume is skipped).
+  the whole volume is read once, in order (a few seconds), so its pages are
+  in the file cache of the system, and every section of it is cut from a
+  memory map of the file kept open (one volume at a time in each server
+  process, at most 4 GB of data, let go after 10 minutes without requests;
+  read again before an X window after a minute without use). The server
+  keeps no copy of the volume: the file cache is shared by its processes
+  and taken back by the system when needed. Only a larger volume is
+  skipped).
   The crop keeps the thumbnail's contrast (its levels, scaled by the ratio
   of the spread of the crop to the window binned as the thumbnail). Z
   sections are kept in server memory (≤ 512 MB) after the first crop.
