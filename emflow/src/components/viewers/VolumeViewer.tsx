@@ -1607,7 +1607,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     } else if (mode === "pick" && props.onPicks) {
       const s = props.selectedPick ?? -1, pk = s >= 0 ? picks?.[s] : null;
       readout = <><b>Picks</b> {picks?.length ?? 0}{pk ? <> · <b>{s + 1}</b> ({pk.x}, {pk.y}, {pk.z})</> : null} · {hint(
-        "click: pick · drag: move · right-click or Delete: remove · wheel: zoom · right-drag: move the view · ? for more")}</>;
+        "click: pick · drag a pick: move it · right-click or Delete: remove · wheel: zoom · drag off the picks: move the view · ? for more")}</>;
     } else if (mode === "ruler") {
       const meas = AXES.filter((a) => rulers[a]).map((a) => rulerLength(vs, a, rulers[a]!));
       readout = meas.length ? <><b>Length</b> {meas[meas.length - 1]}</> : "Ruler: click two points to measure";
@@ -1811,9 +1811,9 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
               <dt>Remove</dt>
               <dd>Right-click a pick, or Delete the selected one.</dd>
               <dt>Zoom view</dt>
-              <dd>Drag the selected pick, or click where its centre is.</dd>
+              <dd>Drag a pick, or click where its centre is. Drag elsewhere to move its view.</dd>
               <dt>Zoom</dt>
-              <dd>Mouse wheel. Right-drag (off the picks) moves the view.</dd>
+              <dd>Mouse wheel. Drag off the picks (left or right button) to move the view.</dd>
               <dt>Slices</dt>
               <dd>Sliders, or ↑ / ↓ along Z (Shift: ten).</dd>
             </dl>
@@ -2065,6 +2065,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
                   ? <><PickZoom dim={dim} side={Math.round(Math.max(120, Math.min(380, Z * scale - 26)))}
                                 pos={pos} picks={picks} selected={props.selectedPick ?? -1}
                                 onPicks={mode === "pick" ? onPicks : undefined}
+                                onSelect={props.onSelectPick}
                                 onPosition={(p) => setPos(p, true)}
                                 pickRadius={pickRadius} pickColors={pickColors} pickTemplate={props.pickTemplate}
                                 loadCrop={loadCrop} sigma={shownSigma} slab={hasSlab ? slab : 1}

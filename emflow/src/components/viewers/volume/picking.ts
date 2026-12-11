@@ -70,12 +70,22 @@ export function hitPick(picks: VolumePick[], a: Axis, index: number, R: number,
   return best;
 }
 
+/** Whether the point (h, v) of section a is in the volume (not on the
+ * margin a view can show around it). */
+export function inVolume(a: Axis, h: number, v: number, dim: Vec3): boolean {
+  const [ha, va] = HV[a];
+  return h >= 0 && v >= 0 && h <= dim[ha] && v <= dim[va];
+}
+
 /** A pick with its centre at (h, v) of section a (the slice is kept),
- * inside the box. */
+ * inside the volume: its centre is never out of the centres of the first
+ * and last voxels (coordinates 0 to n - 1, never -0.5), on the three axes. */
 export function movePick(p: VolumePick, a: Axis, h: number, v: number, dim: Vec3): VolumePick {
   const [ha, va] = HV[a];
-  const clamp = (c: number, n: number) => round1(Math.max(0, Math.min(n, c)) - 0.5);
-  return { ...p, [ha]: clamp(h, dim[ha]), [va]: clamp(v, dim[va]) };
+  const inside = (c: number, n: number) => round1(Math.max(0, Math.min(n - 1, c)));
+  // The slice is only brought into the volume (not rounded)
+  return { ...p, [ha]: inside(h - 0.5, dim[ha]), [va]: inside(v - 0.5, dim[va]),
+           [a]: Math.max(0, Math.min(dim[a] - 1, p[a])) };
 }
 
 /** A new pick at (h, v) of the slice `index` of section a, with the host's

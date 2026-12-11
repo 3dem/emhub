@@ -41,8 +41,8 @@ import {
   type SliceBorder, type SliceContour, type SliceDrawing,
 } from "./maskDrawing";
 import {
-  PICK_COLOR, PICK_RADIUS, PICK_SELECTED_COLOR, hitPick, movePick, newPick, pickSection, pickVoxel, strokePick,
-  type VolumePick,
+  PICK_COLOR, PICK_RADIUS, PICK_SELECTED_COLOR, hitPick, inVolume, movePick, newPick, pickSection, pickVoxel,
+  strokePick, type VolumePick,
 } from "./picking";
 import {
   HV,
@@ -198,7 +198,9 @@ type View = {
   other: number | null;
 };
 
-type Drag = { a: Axis; type: "zoom" | "pan"; x0: number; y0: number; x: number; y: number };
+// hold: a pan that starts once the pointer has moved (a left press of the
+// pick tool off the picks: a click until then)
+type Drag = { a: Axis; type: "zoom" | "pan"; x0: number; y0: number; x: number; y: number; hold?: boolean };
 
 // Contour and border tools: the contour point or border end being dragged,
 // and whether it moved (then the click that ends it does nothing)
@@ -1183,6 +1185,8 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       return;
     }
     const [h, vv] = toVox(v, cx, cy);
+    // Only in the volume
+    if (!inVolume(a, h, vv, p.current.dim)) return;
     const created = newPick(a, currentKey(a), h, vv, p.current.dim, p.current.pickTemplate);
     emitPicks([...picks, created], picks.length);
     p.current.onPosition(pickVoxel(created, p.current.dim));
@@ -1358,6 +1362,13 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       d.x = v.hover[0];
       d.y = v.hover[1];
       if (d.type === "pan") {
+        if (d.hold) {
+          // Not the small move of a click; once it is a drag, its release
+          // does not pick
+          if (Math.hypot(d.x - d.x0, d.y - d.y0) < 3) return;
+          d.hold = false;
+          skipClick.current = true;
+        }
         movePan(a, -(d.x - d.x0) / sv(v), -(d.y - d.y0) / sv(v));
         d.x0 = d.x;
         d.y0 = d.y;
@@ -1372,16 +1383,23 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
   const onMouseDown = (a: Axis, e: React.MouseEvent) => {
     const mode = p.current.mode;
     // With the pick tool the zoomed section is moved without leaving the
-    // tool: with the right button held, pressed off the picks (as the
-    // volumes are moved in 3D; on a pick the right-click removes it), and
-    // also with shift + drag or the middle button (e.g. on a trackpad)
+    // tool, by a drag that starts off the picks: with the right button (as
+    // the volumes are moved in 3D; on a pick the right-click removes it) or
+    // with the left one (a drag never picks: only a click does), and also
+    // with shift + drag or the middle button
     if (pickTool()) {
       const [x, y] = local(a, e);
       if (rightPanOff.current) clearTimeout(rightPanOff.current);
-      rightPan.current = e.button === 2 && pickAt(a, views.current[a]!, x, y) < 0;
+      skipClick.current = false;
+      const offPicks = pickAt(a, views.current[a]!, x, y) < 0;
+      rightPan.current = e.button === 2 && offPicks;
       if (rightPan.current || e.button === 1 || (e.button === 0 && e.shiftKey)) {
         drag.current = { a, type: "pan", x0: x, y0: y, x, y };
         e.preventDefault();
+        return;
+      }
+      if (e.button === 0 && offPicks) {
+        drag.current = { a, type: "pan", x0: x, y0: y, x, y, hold: true };
         return;
       }
     }

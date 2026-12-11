@@ -6,12 +6,15 @@
 // at full resolution, with the slab, the low-pass and the contrast of the
 // sections), on its Z, Y or X section, to centre it finely: drag it, or
 // click where its centre is. Without a selected pick it shows the position
-// of the sliders, and a click picks there.
+// of the sliders, and a click picks there. A drag that starts on a pick
+// moves that pick; one that starts off the picks, with the left or the
+// right button, moves the view (it never picks). A right-click on a pick
+// removes it, as on the sections.
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import styles from "../VolumeViewer.module.css";
 import { HV, type Axis, type CropRequest, type Vec3, type VolumeCrop } from "./volumeMath";
 import {
-  PICK_COLOR, PICK_RADIUS, PICK_SELECTED_COLOR, movePick, newPick, pickSection, pickVoxel, strokePick,
+  PICK_COLOR, PICK_RADIUS, PICK_SELECTED_COLOR, inVolume, movePick, newPick, pickSection, pickVoxel, strokePick,
   type VolumePick,
 } from "./picking";
 
@@ -26,6 +29,8 @@ type Props = {
   selected: number;
   /** The picks after a change here, and the selected one. */
   onPicks?: (picks: VolumePick[], selected: number) => void;
+  /** Another pick selected here (clicked). */
+  onSelect?: (index: number) => void;
   /** The voxel of the pick changed here (the sections go there). */
   onPosition?: (p: Vec3) => void;
   /** Sphere radius of the picks (voxels) and the colors of their sets. */
@@ -47,7 +52,12 @@ type Props = {
 };
 
 type Kept = { axis: Axis; index: number; sigma: number; slab: number; crop: VolumeCrop };
-type Drag = { centre: Vec3; index: number; x: number; y: number; orig: VolumePick | null; draft: VolumePick | null };
+// A drag: of the pick `which` (the view stays as it was at the press), or
+// of the view (the press was off the picks; a click when it does not move)
+type Drag =
+  | { type: "pick"; which: number; orig: VolumePick; centre: Vec3; index: number; x: number; y: number;
+      draft: VolumePick | null }
+  | { type: "view"; button: number; x: number; y: number; lx: number; ly: number; moved: boolean };
 
 const ZOOM_AXES: Axis[] = ["z", "y", "x"];
 
@@ -61,6 +71,9 @@ export default function PickZoom(props: Props) {
   const busy = useRef(false);
   const asked = useRef("");
   const drag = useRef<Drag | null>(null);
+  // How far the view was moved from its centre (voxels of the section),
+  // until the centre is another one (`key`)
+  const pan = useRef({ key: "", h: 0, v: 0 });
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -72,11 +85,17 @@ export default function PickZoom(props: Props) {
   const d = drag.current;
   const [ha, va] = HV[axis];
   // The centre and the slice of the view: of the selected pick, else the
-  // position; they stay while the pick is dragged
-  const centre: Vec3 = d ? d.centre
-    : sel ? { x: sel.x + 0.5, y: sel.y + 0.5, z: sel.z + 0.5 }
-      : { x: pos.x + 0.5, y: pos.y + 0.5, z: pos.z + 0.5 };
-  const index = d ? d.index : sel ? pickVoxel(sel, dim)[axis] : pos[axis];
+  // position, moved by the drags of the view until it is another pick or
+  // position; they stay while a pick is dragged
+  const base: Vec3 = sel ? { x: sel.x + 0.5, y: sel.y + 0.5, z: sel.z + 0.5 }
+    : { x: pos.x + 0.5, y: pos.y + 0.5, z: pos.z + 0.5 };
+  const baseKey = [axis, selected, base.x, base.y, base.z].join("|");
+  if (pan.current.key !== baseKey) pan.current = { key: baseKey, h: 0, v: 0 };
+  const centre: Vec3 = d?.type === "pick" ? d.centre
+    : { ...base, [ha]: base[ha] + pan.current.h, [va]: base[va] + pan.current.v };
+  const index = d?.type === "pick" ? d.index : sel ? pickVoxel(sel, dim)[axis] : pos[axis];
+  // The pick drawn as the selected one: the dragged one, else the selected
+  const main = d?.type === "pick" ? d.which : sel ? selected : -1;
   const half = Math.max(10, 2.5 * R);
   const h0 = centre[ha] - half, v0 = centre[va] - half, k = side / (2 * half);
 
@@ -131,8 +150,8 @@ export default function PickZoom(props: Props) {
       strokePick(o, color, width);
     };
     o.save();
-    picks?.forEach((pk, i) => { if (i !== selected) circle(pk, false); });
-    const shown = d?.draft ?? sel;
+    picks?.forEach((pk, i) => { if (i !== main) circle(pk, false); });
+    const shown = d?.type === "pick" ? d.draft ?? d.orig : sel;
     if (shown) {
       circle(shown, true);
     } else {
@@ -191,51 +210,92 @@ export default function PickZoom(props: Props) {
     ask();
   });
 
-  /* ---------- moving the pick ---------- */
+  /* ---------- moving a pick or the view ---------- */
   const at = (e: PointerEvent<HTMLCanvasElement>): [number, number] => {
     const r = e.currentTarget.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
+  /** The pick under (x, y) of the view, or -1: the nearest centre whose
+   * circle (on the slice shown) holds the point. */
+  const hit = (x: number, y: number) => {
+    const h = h0 + x / k, v = v0 + y / k;
+    let best = -1, bd = Infinity;
+    picks?.forEach((pk, i) => {
+      const s = pickSection(pk, axis, index, R);
+      if (!s) return;
+      const dist = Math.hypot(s.h - h, s.v - v);
+      if (dist <= s.r && dist < bd) { bd = dist; best = i; }
+    });
+    return best;
+  };
   const onDown = (e: PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0 || !props.onPicks) return;
+    if ((e.button !== 0 && e.button !== 2) || !props.onPicks || drag.current) return;
     e.preventDefault();
-    const [x, y] = at(e);
-    drag.current = { centre, index, x, y, orig: sel, draft: null };
+    const [x, y] = at(e), which = hit(x, y), all = picks ?? [];
+    if (e.button === 2 && which >= 0) {
+      // Right-click on a pick: removed, as on the sections
+      props.onPicks(all.filter((_pk, i) => i !== which), -1);
+      return;
+    }
+    drag.current = e.button === 0 && which >= 0
+      ? { type: "pick", which, orig: all[which], centre, index, x, y, draft: null }
+      : { type: "view", button: e.button, x, y, lx: x, ly: y, moved: false };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const onMove = (e: PointerEvent<HTMLCanvasElement>) => {
     const g = drag.current;
-    if (!g || !g.orig) return;
+    if (!g) return;
     const [x, y] = at(e);
-    if (!g.draft && Math.hypot(x - g.x, y - g.y) < 3) return;
-    // The pick moves as much as the pointer (it is not brought under it)
-    g.draft = movePick(g.orig, axis, g.orig[ha] + 0.5 + (x - g.x) / k, g.orig[va] + 0.5 + (y - g.y) / k, dim);
+    if (g.type === "pick") {
+      if (!g.draft && Math.hypot(x - g.x, y - g.y) < 3) return;
+      // The pick moves as much as the pointer (it is not brought under it)
+      g.draft = movePick(g.orig, axis, g.orig[ha] + 0.5 + (x - g.x) / k, g.orig[va] + 0.5 + (y - g.y) / k, dim);
+    } else {
+      // Not the small move of a click
+      if (!g.moved && Math.hypot(x - g.x, y - g.y) < 3) return;
+      g.moved = true;
+      // The view follows the pointer; its centre stays in the volume
+      const inside = (c: number, n: number) => Math.max(0, Math.min(n, c));
+      pan.current.h = inside(base[ha] + pan.current.h - (x - g.lx) / k, dim[ha]) - base[ha];
+      pan.current.v = inside(base[va] + pan.current.v - (y - g.ly) / k, dim[va]) - base[va];
+      g.lx = x;
+      g.ly = y;
+    }
     redraw((n) => n + 1);
   };
   const onUp = (e: PointerEvent<HTMLCanvasElement>) => {
     const g = drag.current;
     if (!g) return;
     drag.current = null;
+    redraw((n) => n + 1);
     const all = picks ?? [];
     const [x, y] = at(e);
-    let next = g.draft;
-    if (!next) {
-      // A click: the centre of the selected pick, else a new pick, there
-      if (x < 0 || y < 0 || x > side || y > side) {
-        redraw((n) => n + 1);
-        return;
-      }
-      const h = h0 + x / k, v = v0 + y / k;
-      next = g.orig ? movePick(g.orig, axis, h, v, dim) : newPick(axis, index, h, v, dim, props.pickTemplate);
+    const inView = x >= 0 && y >= 0 && x <= side && y <= side;
+    const h = h0 + x / k, v = v0 + y / k;
+    /** The pick i is now `moved` (selected); the sections go to it. */
+    const change = (i: number, orig: VolumePick, moved: VolumePick) => {
+      if (moved.x !== orig.x || moved.y !== orig.y || moved.z !== orig.z) {
+        props.onPicks?.(all.map((pk, j) => (j === i ? moved : pk)), i);
+      } else if (i !== selected) props.onSelect?.(i);
+      props.onPosition?.(pickVoxel(moved, dim));
+    };
+    if (g.type === "pick") {
+      if (g.draft) change(g.which, g.orig, g.draft);
+      // A click on the selected pick: its centre goes there; on another
+      // one: it is selected
+      else if (g.which === selected && inView) change(g.which, g.orig, movePick(g.orig, axis, h, v, dim));
+      else change(g.which, g.orig, g.orig);
+      return;
     }
-    const moved = next;
-    if (!g.orig) {
-      props.onPicks?.([...all, moved], all.length);
-    } else if (moved.x !== g.orig.x || moved.y !== g.orig.y || moved.z !== g.orig.z) {
-      props.onPicks?.(all.map((pk, i) => (i === selected ? moved : pk)), selected);
+    // The view was moved (it never picks), or a click off the picks: the
+    // centre of the selected pick, else a new pick, there (in the volume)
+    if (g.moved || g.button !== 0 || !inView || !inVolume(axis, h, v, dim)) return;
+    if (sel) change(selected, sel, movePick(sel, axis, h, v, dim));
+    else {
+      const created = newPick(axis, index, h, v, dim, props.pickTemplate);
+      props.onPicks?.([...all, created], all.length);
+      props.onPosition?.(pickVoxel(created, dim));
     }
-    props.onPosition?.(pickVoxel(moved, dim));
-    redraw((n) => n + 1);
   };
   const onCancel = () => {
     drag.current = null;
@@ -244,8 +304,8 @@ export default function PickZoom(props: Props) {
 
   const width = props.angpix ? `${Math.round(2 * half * props.angpix)} Å` : `${Math.round(2 * half)} voxels`;
   const hint = !props.onPicks ? ""
-    : sel ? "Drag the pick, or click where its centre is"
-      : "Click to pick here";
+    : sel ? "Drag the pick, or click where its centre is; drag off the picks to move the view"
+      : "Click to pick here; drag to move the view";
   return (
     <div className={styles.pickZoom} style={{ width: side }} role="group" aria-label="Zoom view of the pick">
       <div className={styles.pickZoomHead}>
@@ -271,9 +331,11 @@ export default function PickZoom(props: Props) {
         <canvas ref={imgRef} className={styles.img}
                 style={{ width: side, height: side, filter: props.filter || undefined }} />
         <canvas ref={ovRef} className={styles.ov}
-                style={{ width: side, height: side, cursor: props.onPicks ? (sel ? "move" : "crosshair") : "default",
-                         touchAction: "none" }}
-                onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} />
+                style={{ width: side, height: side, touchAction: "none",
+                         cursor: !props.onPicks ? "default"
+                           : d?.type === "view" && d.moved ? "grabbing" : sel ? "move" : "crosshair" }}
+                onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}
+                onContextMenu={(e) => e.preventDefault()} />
       </figure>
     </div>
   );
