@@ -19,7 +19,9 @@ Database with the history of the cluster usage, for statistics and reports.
 It is a separate SQLite file next to the main database (as the logs one),
 filled by periodic snapshots of the cluster data (cluster_snapshot.py):
  - ClusterSample: one per snapshot of a cluster, with the time of its data
-   and the seconds it accounts for (core-hours = cores * seconds / 3600).
+   and the seconds it accounts for (core-hours = cores * seconds / 3600),
+   and its 'source': 'snapshot' (cluster_snapshot.py) or 'lsb.acct'
+   (rebuilt from the LSF accounting logs by cluster_backfill.py).
  - ClusterUsage: per sample, queue and account: running and pending jobs,
    cores and GPUs in use, and the lab of the account at that time.
  - ClusterCapacity: per sample and layout group: nodes (and down ones),
@@ -28,7 +30,8 @@ filled by periodic snapshots of the cluster data (cluster_snapshot.py):
 
 import datetime as dt
 
-from sqlalchemy import Column, Integer, String, ForeignKey, Index, func
+from sqlalchemy import (Column, Integer, String, ForeignKey, Index, func,
+                        text)
 from sqlalchemy.orm import relationship
 from sqlalchemy_utc import UtcDateTime
 
@@ -51,6 +54,19 @@ class DataCluster(DbManager):
 
     def __init__(self, dbPath, cleanDb=False):
         self.init_db(dbPath, cleanDb=cleanDb)
+        self._migrate()
+
+    def _migrate(self):
+        """ Add the columns missing in files created by older versions. """
+        conn = self._db_session.connection()
+        cols = [r[1] for r in conn.execute(
+            text("PRAGMA table_info(cluster_samples)"))]
+        if cols and 'source' not in cols:
+            conn.execute(text("ALTER TABLE cluster_samples ADD COLUMN "
+                              "source VARCHAR(16) DEFAULT 'snapshot'"))
+            conn.execute(text("UPDATE cluster_samples SET source = 'snapshot' "
+                              "WHERE source IS NULL"))
+        self.commit()
 
     def _create_models(self):
         """ Function called from the init_db method. """
@@ -68,6 +84,9 @@ class DataCluster(DbManager):
             data_time = Column(UtcDateTime, nullable=False)
             # Seconds of usage this sample accounts for
             seconds = Column(Integer, nullable=False)
+            # Where the data comes from: 'snapshot' (the live collector)
+            # or 'lsb.acct' (rebuilt from the LSF accounting logs)
+            source = Column(String(16), default='snapshot')
 
             usage = relationship('ClusterUsage', back_populates='sample',
                                  cascade='all, delete-orphan')
@@ -124,24 +143,28 @@ class DataCluster(DbManager):
                 .order_by(S.data_time.desc()).first())
 
     def add_sample(self, cluster, data_time, seconds, usage, capacity,
-                   timestamp=None):
+                   timestamp=None, source='snapshot', commit=True):
         """ Store one snapshot. 'usage' and 'capacity' are lists of dicts
-        with the columns of ClusterUsage and ClusterCapacity. """
+        with the columns of ClusterUsage and ClusterCapacity.
+        With commit=False, call commit() after adding many samples. """
         sample = self.ClusterSample(
             cluster=cluster, timestamp=timestamp or self.now(),
-            data_time=data_time, seconds=int(seconds))
+            data_time=data_time, seconds=int(seconds), source=source)
         sample.usage = [self.ClusterUsage(**u) for u in usage]
         sample.capacity = [self.ClusterCapacity(**c) for c in capacity]
         self._db_session.add(sample)
-        self.commit()
+        if commit:
+            self.commit()
         return sample
 
-    def get_samples(self, cluster=None, start=None, end=None):
+    def get_samples(self, cluster=None, start=None, end=None, source=None):
         """ Samples (oldest first) whose data time is in [start, end). """
         S = self.ClusterSample
         query = self._db_session.query(S)
         if cluster:
             query = query.filter(S.cluster == cluster)
+        if source:
+            query = query.filter(S.source == source)
         if start:
             query = query.filter(S.data_time >= start)
         if end:
