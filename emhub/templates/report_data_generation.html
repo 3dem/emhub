@@ -81,6 +81,28 @@
 .dg-split { display: flex; gap: 2px; height: 12px; border-radius: 4px; overflow: hidden; margin: 4px 0 8px; }
 .dg-sub { font-size: 11.5px; color: #71748d; }
 .dg-loading { opacity: .5; }
+/* Chart view switch (bars / matrix), as in Microscopes Usage */
+.dg-views { display: inline-flex; border: 1px solid #d5d8e3; border-radius: 6px; background: #fff; overflow: hidden; margin-right: 4px; }
+.dg-view { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 24px; border: 0; background: none;
+    color: #71748d; font-size: 12px; cursor: pointer; padding: 0; }
+.dg-view + .dg-view { border-left: 1px solid #d5d8e3; }
+.dg-view:hover { color: #3d405c; background: #f5f6fa; }
+.dg-view.active { background: #eef0ff; color: #3f4fe0; }
+.dg-view:focus-visible { outline: 2px solid #5969ff; outline-offset: -2px; }
+.dg-mx-wrap { height: 222px; overflow: hidden; }
+table.dg-mx { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 2px; font-size: 11.5px; }
+table.dg-mx th, table.dg-mx td { padding: 0; }
+table.dg-mx thead th { font-size: 10.5px; font-weight: 500; color: #71748d; text-align: center; white-space: nowrap; overflow: visible; padding-bottom: 2px; }
+table.dg-mx thead th.dg-mx-tot { text-align: right; font-weight: 600; }
+.dg-mx-name { font-size: 12px; font-weight: 600; color: #3d405c; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 6px !important; }
+.dg-cell { display: block; width: 100%; border: 0; border-radius: 3px; padding: 0 2px; font: inherit; font-size: 11.5px; font-variant-numeric: tabular-nums;
+    text-align: center; cursor: pointer; overflow: hidden; white-space: nowrap; }
+.dg-cell:hover:not(:disabled) { outline: 2px solid #3f4fe0; outline-offset: -1px; }
+.dg-cell:disabled { cursor: default; }
+.dg-cell:focus-visible { outline: 2px solid #5969ff; outline-offset: 1px; }
+.dg-cell.dg-cell-tot { background: none; color: #3d405c; font-weight: 700; }
+.dg-cell-tot:last-child, td:last-child > .dg-cell-tot { text-align: right; }
+.dg-mx-all th, .dg-mx-all td { border-top: 1px solid #e4e6ef; }
 </style>
 
     <div class="lb-panel dg-filters">
@@ -259,6 +281,18 @@
         if (dgGran) args.gran = dgGran;
         return args;
     }
+
+    /* Chart view: 'bars' or 'matrix' (kept when the report reloads) */
+    var dgView = 'bars';
+    function dgChartView(view) {
+        if (view) dgView = view;
+        $('.dg-pane').each(function () { $(this).toggle($(this).data('view') === dgView); });
+        $('.dg-view').each(function () {
+            var on = $(this).data('view') === dgView;
+            $(this).toggleClass('active', on).attr('aria-pressed', on ? 'true' : 'false');
+        });
+    }
+    dgChartView();
 
     /* Chart options: metric (size, images, sessions) and time step */
     function dgOption(name, value) {

@@ -8,7 +8,7 @@ from emhub.data.content.report_data import (
     TB, decimal_size, short_number, session_kind, chart_colors,
     granularities, bucket_key, time_buckets, aggregate, summary, per_day,
     size_bins, size_bin_index, kinds, top_groups, nice_max, CHART_COLORS,
-    in_service_since, tick_label)
+    in_service_since, tick_label, heat_step, HEAT_RAMP)
 
 
 def _item(day, rid, tb, images, kind=None, pi=None):
@@ -129,6 +129,13 @@ class TestReportData(unittest.TestCase):
         self.assertEqual(tick_label(3000), '3,000')
         self.assertEqual(tick_label(0), '0')
         self.assertEqual(tick_label(0.15), '0.15')
+
+    def test_heat_step(self):
+        self.assertEqual(heat_step(0, 100), 0)
+        self.assertEqual(heat_step(5, 0), 0)
+        self.assertEqual(heat_step(1, 100), 1)
+        self.assertEqual(heat_step(50, 100), 4)
+        self.assertEqual(heat_step(100, 100), len(HEAT_RAMP) - 1)
 
     def test_size_bins(self):
         items = [_item((1, 1), 1, tb, 1000) for tb in (0.2, 0.5, 1.5, 3, 16, 31)]

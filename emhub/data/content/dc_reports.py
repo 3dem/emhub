@@ -1163,7 +1163,8 @@ def register_content(dc):
         from .report_data import (TB, TIB, time_buckets, aggregate, summary,
                                   per_day, size_bins, kinds, top_groups,
                                   nice_max, decimal_size, short_number,
-                                  chart_colors, in_service_since, tick_label)
+                                  chart_colors, in_service_since, tick_label,
+                                  heat_step, HEAT_RAMP, HEAT_DARK)
 
         dc.check_user_access('usage_report')
         data = _data_generation_filters(kwargs)
@@ -1215,6 +1216,35 @@ def register_content(dc):
                 return decimal_size(v)
             return short_number(v)
 
+        def _cell_text(v):
+            if metric == 'size':
+                return f"{v / TB:,.0f}" if v >= 10 * TB else f"{v / TB:.1f}"
+            return short_number(v)
+
+        # Matrix view: instruments (rows) x time steps (columns), the cells
+        # shaded by their value (the totals are not shaded)
+        cell_max = max([b['values'][rid][metric] for b in buckets
+                        for rid in chart_rids] or [0])
+        for b in buckets:
+            b['cells'] = []
+            for rid in chart_rids:
+                v = b['values'][rid][metric]
+                step = heat_step(v, cell_max)
+                b['cells'].append({'rid': rid, 'value': v,
+                                   'text': _cell_text(v) if v else '',
+                                   'color': HEAT_RAMP[step],
+                                   'dark': step >= HEAT_DARK})
+            b['total_text'] = _cell_text(b['total'][metric]) if b['total'][metric] else ''
+        # The 'All' row, on its own scale (shaded when the values don't fit)
+        total_max = max([b['total'][metric] for b in buckets] or [0])
+        for b in buckets:
+            step = heat_step(b['total'][metric], total_max)
+            b['total_color'] = HEAT_RAMP[step]
+            b['total_dark'] = step >= HEAT_DARK
+        matrix_totals = {rid: sum(b['values'][rid][metric] for b in buckets)
+                         for rid in chart_rids}
+        matrix_total = sum(matrix_totals.values())
+
         bins = size_bins(items)
         for b in bins:
             b.pop('items')
@@ -1237,6 +1267,8 @@ def register_content(dc):
             'ticks': [{'value': t, 'label': tick_label(t)} for t in ticks],
             'vmax': vmax,
             'metric_label': _metric_label,
+            'matrix_totals': {rid: _cell_text(v) if v else '' for rid, v in matrix_totals.items()},
+            'matrix_total': _cell_text(matrix_total) if matrix_total else '',
             'size_bins': bins,
             'size_bins_max': max([b['count'] for b in bins] or [0]),
             'kinds': kinds(items),

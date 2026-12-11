@@ -303,3 +303,19 @@ def tick_label(v):
     if v >= 10 ** 4:
         return f"{v / 1000:g} k"
     return f"{v:,}" if v == int(v) else f"{v:g}"
+
+
+# Sequential blue ramp of the matrix cells (0: no value), light to dark;
+# from HEAT_DARK on the text is white
+HEAT_RAMP = ['#f4f5fa', '#cce3fd', '#9dc8f7', '#6aabf1', '#338ced',
+             '#2370cd', '#1757ac', '#0e3d7e']
+HEAT_DARK = 4
+
+
+def heat_step(value, vmax):
+    """ Step of HEAT_RAMP for a value: 0 for no value, else 1 to 7 by
+    its fraction of `vmax`. """
+    if not value or not vmax:
+        return 0
+    n = len(HEAT_RAMP) - 1
+    return min(n, 1 + int(value / vmax * n))

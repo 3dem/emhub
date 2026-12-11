@@ -33,7 +33,12 @@
 <div class="dg-row" style="grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr)">
     <div class="lb-panel dg-card">
         <div class="dg-head">
-            <div class="dg-title">{{ metric_names[metric_view] }} per {{ gran_names[gran] }}{{ ' · TB' if metric_view == 'size' }}</div>
+            <div class="dg-views" role="group" aria-label="Chart view">
+                {% for v, icon, label in [('bars', 'fa-chart-bar', 'Bars stacked by instrument'), ('matrix', 'fa-th', 'Instrument × time matrix')] %}
+                    <button type="button" class="dg-view" data-view="{{ v }}" title="{{ label }}" aria-label="{{ label }}" aria-pressed="false" onclick="dgChartView('{{ v }}')"><i class="fas {{ icon }}"></i></button>
+                {% endfor %}
+            </div>
+            <div class="dg-title">{{ metric_names[metric_view] }} per {{ gran_names[gran] }}</div>
             {% for m, label in [('size', 'TB'), ('images', 'Images'), ('sessions', 'Sessions')] %}
                 <button type="button" class="dg-chip dg-opt{{ ' active' if metric_view == m }}" aria-pressed="{{ 'true' if metric_view == m else 'false' }}" onclick="dgOption('metric', '{{ m }}')">{{ label }}</button>
             {% endfor %}
@@ -43,6 +48,7 @@
             {% endfor %}
         </div>
         {% if instruments %}
+          <div class="dg-pane" data-view="bars">
             <div class="dg-chart" role="img" aria-label="{{ metric_names[metric_view] }} per {{ gran_names[gran] }}, by instrument">
                 {% for tick in ticks %}
                     <div class="dg-grid{{ ' dg-base' if loop.first }}" style="bottom: {{ 100 * tick.value / vmax }}%"><span>{{ tick.label }}</span></div>
@@ -69,6 +75,50 @@
                 {% for r in instruments %}<span>{{ sq(r.color) }}{{ r.name }}</span>{% endfor %}
                 <span class="dg-sub" style="margin-left: auto">Click a bar for its sessions</span>
             </div>
+          </div>
+          {# Matrix: instruments x time steps, cells shaded by value (one blue
+             ramp, darker = more); every cell and total opens its sessions #}
+          {% set show_text = buckets|length <= 16 %}
+          {% set row_h = [36, (196 / (instruments|length + 1))|int - 2]|min %}
+          <div class="dg-pane" data-view="matrix" style="display: none">
+            <div class="dg-mx-wrap">
+              <table class="dg-mx">
+                <colgroup><col style="width: 86px">{% for b in buckets %}<col>{% endfor %}<col style="width: 52px"></colgroup>
+                <thead><tr>
+                    <th></th>
+                    {% for b in buckets %}<th>{{ (b.label.split(' ’')[0] if gran == 'month' else b.label) if b.show_label else '' }}</th>{% endfor %}
+                    <th class="dg-mx-tot">Total</th>
+                </tr></thead>
+                <tbody>
+                    {% for r in instruments %}
+                        {% set i = loop.index0 %}
+                        <tr>
+                            <th class="dg-mx-name" title="{{ r.name }}">{{ sq(r.color) }}{{ r.name }}</th>
+                            {% for b in buckets %}
+                                {% set c = b.cells[i] %}
+                                <td><button type="button" class="dg-cell" style="height: {{ row_h }}px; background: {{ c.color }}; color: {{ '#fff' if c.dark else '#3d405c' }}"
+                                            {{ 'disabled' if not c.value }} onclick="dgSessions({rid: {{ r.rid }}, bucket: '{{ b.key }}'})"
+                                            title="{{ r.name }} · {{ b.key }}: {{ metric_label(c.value) if c.value else 'none' }}">{{ c.text if show_text else '' }}</button></td>
+                            {% endfor %}
+                            <td><button type="button" class="dg-cell dg-cell-tot" style="height: {{ row_h }}px" onclick="dgSessions({rid: {{ r.rid }}})">{{ matrix_totals[r.rid] }}</button></td>
+                        </tr>
+                    {% endfor %}
+                    <tr class="dg-mx-all">
+                        <th class="dg-mx-name">All</th>
+                        {% for b in buckets %}
+                            <td><button type="button" class="dg-cell dg-cell-tot" style="height: {{ row_h }}px{% if not show_text %}; background: {{ b.total_color }}{% endif %}" {{ 'disabled' if not b.total_text }} onclick="dgSessions({bucket: '{{ b.key }}'})"
+                                        title="{{ b.key }}: {{ metric_label(b.total[metric_view]) if b.total[metric_view] else 'none' }}">{{ b.total_text if show_text else '' }}</button></td>
+                        {% endfor %}
+                        <td><button type="button" class="dg-cell dg-cell-tot" style="height: {{ row_h }}px" onclick="dgSessions({})">{{ matrix_total }}</button></td>
+                    </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="dg-legend">
+                <span class="dg-sub">{{ 'TB, ' if metric_view == 'size' }}darker = more{{ '' if show_text else ' (values in the tooltips)' }}</span>
+                <span class="dg-sub" style="margin-left: auto">Click a cell for its sessions</span>
+            </div>
+          </div>
         {% else %}
             <div class="dg-sub" style="padding: 40px 0; text-align: center">No sessions in this period.</div>
         {% endif %}
@@ -194,4 +244,5 @@
 <script>
     dgGran = {{ gran|tojson }};
     dgMetric = {{ metric_view|tojson }};
+    if (typeof dgChartView === 'function') dgChartView();
 </script>
