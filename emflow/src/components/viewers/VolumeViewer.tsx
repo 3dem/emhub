@@ -1655,7 +1655,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     );
     // The denoise options (Slices of tomograms, 3D planes), in the Display panel
     const denoiseFields = toolsCfg.denoise && (
-      <DenoiseFields on={filterOn} sigma={filterSigma}
+      <DenoiseFields on={filterOn} sigma={filterSigma} angpix={vs?.x ?? null}
                      onChange={(o) => {
                        if (o.on !== undefined) setFilterOn(o.on);
                        if (o.sigma !== undefined) setFilterSigma(o.sigma);
