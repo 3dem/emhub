@@ -1607,7 +1607,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     } else if (mode === "pick" && props.onPicks) {
       const s = props.selectedPick ?? -1, pk = s >= 0 ? picks?.[s] : null;
       readout = <><b>Picks</b> {picks?.length ?? 0}{pk ? <> · <b>{s + 1}</b> ({pk.x}, {pk.y}, {pk.z})</> : null} · {hint(
-        "click: pick · drag: move · right-click or Delete: remove · wheel: zoom · shift + drag: move the view · ? for more")}</>;
+        "click: pick · drag: move · right-click or Delete: remove · wheel: zoom · right-drag: move the view · ? for more")}</>;
     } else if (mode === "ruler") {
       const meas = AXES.filter((a) => rulers[a]).map((a) => rulerLength(vs, a, rulers[a]!));
       readout = meas.length ? <><b>Length</b> {meas[meas.length - 1]}</> : "Ruler: click two points to measure";
@@ -1813,7 +1813,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
               <dt>Zoom view</dt>
               <dd>Drag the selected pick, or click where its centre is.</dd>
               <dt>Zoom</dt>
-              <dd>Mouse wheel. Shift + drag moves the view.</dd>
+              <dd>Mouse wheel. Right-drag (off the picks) moves the view.</dd>
               <dt>Slices</dt>
               <dd>Sliders, or ↑ / ↓ along Z (Shift: ten).</dd>
             </dl>

@@ -934,6 +934,11 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
   /* ---------- contour and border tools: editing ---------- */
   // The click that ends the drag of a point or end does nothing
   const skipClick = useRef(false);
+  // Pick tool: the right button pressed off the picks moves the view (see
+  // onMouseDown); its context menu event, at the press or at the release
+  // (it depends on the system), then removes nothing and shows no menu
+  const rightPan = useRef(false);
+  const rightPanOff = useRef<ReturnType<typeof setTimeout> | null>(null);
   const redrawAll = () => VIEW_ORDER.forEach(drawOverlay);
   const emitDrawing = (d: SliceDrawing) => {
     draft.current = null;
@@ -1184,6 +1189,9 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
   };
   const pickContextMenu = (a: Axis, e: React.MouseEvent) => {
     e.preventDefault();
+    // The right button that moves the view: it was not pressed on a pick
+    // (one may be under the pointer by now, the view has moved)
+    if (rightPan.current) return;
     const [cx, cy] = local(a, e);
     const picks = shownPicks(), index = pickAt(a, views.current[a]!, cx, cy);
     // Not a drag, nor the click of a ctrl + click (the right-click of a Mac)
@@ -1291,14 +1299,26 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
           p.current.onPosition(pickVoxel(moved[pd.index], p.current.dim));
         }
       }
+      // The context menu event of a right-drag can come after the release
+      if (rightPan.current) {
+        if (rightPanOff.current) clearTimeout(rightPanOff.current);
+        rightPanOff.current = setTimeout(() => { rightPan.current = false; }, 150);
+      }
       const d = drag.current;
       drag.current = null;
       if (!d) return;
       if (d.type === "zoom") zoomTo(d);
       drawOverlay(d.a);
     };
+    // No browser menu where a right-drag ends, also out of the sections
+    const noMenu = (e: MouseEvent) => { if (rightPan.current) e.preventDefault(); };
     document.addEventListener("mouseup", endDrag);
-    return () => document.removeEventListener("mouseup", endDrag);
+    document.addEventListener("contextmenu", noMenu, true);
+    return () => {
+      document.removeEventListener("mouseup", endDrag);
+      document.removeEventListener("contextmenu", noMenu, true);
+      if (rightPanOff.current) clearTimeout(rightPanOff.current);
+    };
     // zoomTo only reads refs
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawOverlay]);
@@ -1351,13 +1371,19 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
 
   const onMouseDown = (a: Axis, e: React.MouseEvent) => {
     const mode = p.current.mode;
-    // With the pick tool: shift + drag (or the middle button) moves the
-    // zoomed section, so the tool is not left to pan
-    if (pickTool() && (e.button === 1 || (e.button === 0 && e.shiftKey))) {
+    // With the pick tool the zoomed section is moved without leaving the
+    // tool: with the right button held, pressed off the picks (as the
+    // volumes are moved in 3D; on a pick the right-click removes it), and
+    // also with shift + drag or the middle button (e.g. on a trackpad)
+    if (pickTool()) {
       const [x, y] = local(a, e);
-      drag.current = { a, type: "pan", x0: x, y0: y, x, y };
-      e.preventDefault();
-      return;
+      if (rightPanOff.current) clearTimeout(rightPanOff.current);
+      rightPan.current = e.button === 2 && pickAt(a, views.current[a]!, x, y) < 0;
+      if (rightPan.current || e.button === 1 || (e.button === 0 && e.shiftKey)) {
+        drag.current = { a, type: "pan", x0: x, y0: y, x, y };
+        e.preventDefault();
+        return;
+      }
     }
     if (e.button !== 0) return;
     if (pickTool()) {
