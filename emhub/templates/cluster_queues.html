@@ -1,33 +1,94 @@
+{# Cluster page (Cluster LSF, Cluster SLURM): one screen with the totals
+   and two views: Nodes (a card per layout group with its nodes) and
+   Accounts (usage by account and by lab, side by side).
+   The content ('cluster_queues_content') is reloaded every 30 seconds.
+   Nodes, accounts and labs open a dialog with their details. #}
+{% import "logbooks_macros.html" as lbm %}
 
-<style>
-    /* As many queue cards per row as fit in the page width */
-    .cluster-nodes-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(640px, 1fr));
-        gap: 1rem;
-        align-items: start;
-    }
-    .cluster-node-row { cursor: pointer; }
-</style>
-
-<div class="container-fluid dashboard-content">
+<div class="container-fluid dashboard-content lb-page">
     <!-- Header -->
-    {% set title = "Cluster Queues " %}
+    {% set title = "Cluster " ~ (cluster_name.split('_')[-1] if '_' in cluster_name else cluster_name) %}
     {% include 'include_header.html' %}
 
-    <!-- workers row -->
-    <div class="row" id="queues_content">
+    {{ lbm.style() }}
 
+<style>
+.cl-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 10px; font-size: 12.5px; color: #71748d; }
+.cl-bar .cl-sp { flex: 1; }
+.cl-seg { display: inline-flex; border: 1px solid #d5d8e3; border-radius: 7px; overflow: hidden; }
+.cl-seg a, .cl-seg button { padding: 3px 12px; font-size: 12px; color: #3d405c; background: #fff; border: 0; cursor: pointer; line-height: 18px; }
+.cl-seg a + a, .cl-seg button + button { border-left: 1px solid #d5d8e3; }
+.cl-seg a:hover, .cl-seg button:hover { background: #f4f5fa; color: #3d405c; text-decoration: none; }
+.cl-seg .active, .cl-seg .active:hover { background: #5969ff; color: #fff; font-weight: 600; }
+.cl-btn { border: 1px solid #d5d8e3; background: #fff; color: #3d405c; border-radius: 7px; padding: 3px 12px; font-size: 12px; cursor: pointer; }
+.cl-btn:hover { border-color: #5969ff; color: #3f4fe0; }
+.cl-seg button:focus-visible, .cl-btn:focus-visible, .cl-row:focus-visible { outline: 2px solid #5969ff; outline-offset: -2px; }
+.cl-stale { color: #b26b00; font-weight: 600; }
+.cl-missing { padding: 10px 14px; margin-bottom: 10px; color: #3d405c; font-size: 13px; }
+.cl-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.cl-tile { padding: 9px 14px; min-width: 0; }
+.cl-k { font-size: 11px; font-weight: 600; color: #71748d; letter-spacing: .04em; text-transform: uppercase; line-height: 1.2; }
+.cl-v { font-size: 21px; font-weight: 600; color: #3d405c; font-variant-numeric: tabular-nums; line-height: 1.3; white-space: nowrap; }
+.cl-v small { font-size: 12.5px; font-weight: 400; color: #71748d; margin-left: 4px; }
+.cl-note { font-size: 11.5px; color: #71748d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-meter { height: 5px; background: #eceef4; border-radius: 3px; overflow: hidden; margin-top: 5px; }
+.cl-meter > span { display: block; height: 100%; background: #5969ff; border-radius: 3px; }
+.cl-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; align-items: start; }
+.cl-card { min-width: 0; overflow: hidden; }
+.cl-head { padding: 8px 12px 7px; border-bottom: 1px solid #e4e6ef; }
+.cl-head-row { display: flex; align-items: baseline; gap: 8px; }
+.cl-title { font-size: 14px; font-weight: 600; color: #3d405c; }
+.cl-sub { font-size: 11.5px; color: #71748d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-meta { font-size: 12px; color: #71748d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-meta b { color: #3d405c; font-weight: 600; }
+.cl-pct { margin-left: auto; flex: none; }
+.cl-t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; color: #3d405c; }
+.cl-t th { font-size: 10.5px; font-weight: 600; color: #71748d; text-transform: uppercase; letter-spacing: .03em; padding: 4px 6px; background: #f8f9fc; border-bottom: 1px solid #e4e6ef; white-space: nowrap; }
+.cl-t td { padding: 2px 6px; border-bottom: 1px solid #f0f1f6; height: 25px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cl-t tbody tr:last-child td { border-bottom: 0; }
+.cl-t .r { text-align: right; }
+.cl-t th:first-child, .cl-t td:first-child { padding-left: 12px; }
+.cl-t th:last-child, .cl-t td:last-child { padding-right: 12px; }
+.cl-row { cursor: pointer; }
+.cl-row:hover td { background: #f6f7ff; }
+.cl-row.cl-down td { color: #9a9db0; }
+.cl-host { font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+.cl-pips { display: inline-flex; gap: 2px; vertical-align: middle; }
+.cl-pips > span { width: 6px; height: 10px; border-radius: 2px; background: #e4e6ef; }
+.cl-pips > span.on { background: #5969ff; }
+.cl-down .cl-pips > span.on, .cl-down .cl-mini > span { background: #b9bccb; }
+.cl-mini { display: inline-block; width: 40px; height: 5px; background: #eceef4; border-radius: 3px; overflow: hidden; vertical-align: middle; margin-right: 5px; }
+.cl-mini.wide { width: 90px; }
+.cl-mini > span { display: block; height: 100%; background: #5969ff; }
+.cl-num { font-size: 11px; color: #71748d; }
+.cl-chip { font-size: 10.5px; font-weight: 600; border-radius: 999px; padding: 0 7px; line-height: 16px; display: inline-block; }
+.cl-chip.full { background: #fde4e6; color: #b3101d; }
+.cl-chip.down { background: #eceef4; color: #5f6278; }
+.cl-chip.idle { background: #e3f4e8; color: #17692f; }
+.cl-usage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.cl-usage .cl-scroll { max-height: calc(100vh - 330px); min-height: 200px; overflow-y: auto; }
+.cl-lab { color: #71748d; }
+.cl-pend { color: #b3101d; font-weight: 600; }
+.cl-foot { padding: 5px 12px; font-size: 11px; color: #71748d; border-top: 1px solid #e4e6ef; }
+.cl-empty { padding: 14px 12px; color: #71748d; font-size: 12.5px; }
+.cl-dlg-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 14px; margin-bottom: 12px; }
+.cl-dlg-grid .cl-v { font-size: 16px; }
+@media (max-width: 1100px) {
+    .cl-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .cl-usage { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+
+    <div id="queues_content">
         {% include 'cluster_queues_content.html' %}
-
     </div>
 
 </div>
 
-<!-- Details of the jobs in a node -->
-<div class="modal fade" id="cluster-node-modal" tabindex="-1" role="dialog" aria-hidden="true">
+<!-- Details of a node, an account or a lab -->
+<div class="modal fade" id="cluster-node-modal" tabindex="-1" role="dialog" aria-labelledby="cluster-node-modal-title" aria-hidden="true">
     <div class="modal-dialog modal-lg" role="document">
-        <div class="modal-content">
+        <div class="modal-content lb-page">
             <div class="modal-header">
                 <h3 class="modal-title mb-0" id="cluster-node-modal-title"></h3>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close">
@@ -41,12 +102,11 @@
 
 <script>
     var reload = 30;
-    var reload_counter = reload;  // 60 seconds to reload
+    var reload_counter = reload;
     var timeOutId = null;
-    var tab = {{ tab|tojson }};
     var cluster_name = {{ cluster_name|tojson }};
-    var mode = {{ mode|tojson }};
-    // Set by the content on each refresh (cluster_queues_content_nodes.html),
+    var clusterView = {{ view|tojson }};
+    // Set by the content on each refresh (cluster_queues_content.html),
     // which is included above, so it must not be initialized here
     var clusterData;
 
@@ -54,102 +114,169 @@
         return $('<div>').text(value == null ? '' : value).html();
     }
 
-    function showClusterNode(host, account) {
-        var node = clusterData.jobs[host];
-        var labs = clusterData.account_labs;
-        var accounts = node.accounts || {};
-        var users = node.users || {};
+    function clNum(v) {
+        return v == null ? '–' : Number(v).toLocaleString();
+    }
 
-        function value(used, total) {
-            return '<strong>' + used + '</strong> / ' + total;
-        }
-
-        var html = '<div class="row mb-3">';
-        var items = [
-            ['Status', escHtml(node.status)],
-            ['Usage', node.usage.toFixed(2) + ' %'],
-            ['Jobs', '<strong>' + node.jobs + '</strong>'],
-            ['Cores', value(node.used_cores, node.max_cores)],
-            ['GPUs', value(node.used_gpus, node.max_gpus)]
-        ];
-        if (node.max_mem)
-            items.push(['Memory (GB)', value(node.used_mem || 0, node.max_mem)]);
-        if (node.gpu_type && node.gpu_type !== 'none')
-            items.push(['GPU type', escHtml(node.gpu_type)]);
-        items.forEach(function (item) {
-            html += '<div class="col-4 mb-2"><label class="mb-0 text-muted">' +
-                    item[0] + '</label><div>' + item[1] + '</div></div>';
-        });
-        html += '</div>';
-
-        var names = Object.keys(users);
-        if (!names.length) {
-            html += '<p class="text-muted">No jobs running in this node.</p>';
-        }
-        else if (Object.keys(accounts).length) {
-            // Data folder: only the totals of each account in the queue
-            html += '<p class="text-muted mb-2">Accounts with jobs in this node. ' +
-                    'Jobs, CPUs and GPUs are the totals of each account in queue <strong>' +
-                    escHtml(node.queue) + '</strong> (LSF does not report them per node).</p>';
-            html += '<table class="table table-sm"><thead class="bg-light"><tr>' +
-                    '<th>Account</th><th>Lab</th><th>Running</th><th>Pending</th>' +
-                    '<th>CPUs</th><th>GPUs</th><th>Nodes</th></tr></thead><tbody>';
-            names.forEach(function (name) {
-                var a = accounts[name] || {};
-                var others = (a.nodes || []).map(function (n) {
-                    return n === host ? '<strong>' + escHtml(n) + '</strong>' : escHtml(n);
-                });
-                html += '<tr class="' + (name === account ? 'table-primary' : '') + '">' +
-                        '<td>' + escHtml(name) + '</td>' +
-                        '<td>' + escHtml(labs[name] || '') + '</td>' +
-                        '<td>' + (a.jobs || 0) + '</td>' +
-                        '<td>' + (a.pending || 0) + '</td>' +
-                        '<td>' + (a.cores || 0) + '</td>' +
-                        '<td>' + (a.gpus || 0) + '</td>' +
-                        '<td><small>' + others.join(' ') + '</small></td></tr>';
-            });
-            html += '</tbody></table>';
-        }
-        else {
-            // Single JSON file: the jobs of each user in this node
-            html += '<table class="table table-sm"><thead class="bg-light"><tr>' +
-                    '<th>User</th><th>Lab</th><th>Job ID</th><th>Cores</th><th>GPUs</th>' +
-                    '</tr></thead><tbody>';
-            names.forEach(function (name) {
-                users[name].forEach(function (job) {
-                    html += '<tr class="' + (name === account ? 'table-primary' : '') + '">' +
-                            '<td>' + escHtml(name) + '</td>' +
-                            '<td>' + escHtml(labs[name] || '') + '</td>' +
-                            '<td>' + escHtml(job.jobid) + '</td>' +
-                            '<td>' + job.cores + '</td>' +
-                            '<td>' + job.gpus + '</td></tr>';
-                });
-            });
-            html += '</tbody></table>';
-        }
-
-        var title = escHtml(host);
-        if (node.queue)
-            title += ' <small class="text-muted">' + escHtml(node.queue) + '</small>';
+    function clShowDialog(title, html) {
         $('#cluster-node-modal-title').html(title);
         $('#cluster-node-modal-body').html(html);
         $('#cluster-node-modal').modal('show');
     }
 
-    function selectTab(newTab){
-        tab = newTab;
+    function clTiles(items) {
+        var html = '<div class="cl-dlg-grid">';
+        items.forEach(function (item) {
+            html += '<div><div class="cl-k">' + item[0] + '</div><div class="cl-v">' + item[1] + '</div></div>';
+        });
+        return html + '</div>';
     }
 
-    function selectMode(newMode){
-        if (mode !== newMode) {
-            mode = newMode;
-            reloadQueues();
+    function clUsed(used, total) {
+        return clNum(used) + '<small>/ ' + clNum(total) + '</small>';
+    }
+
+    // Link to another node / account inside the dialogs
+    function clLink(fn, value, label) {
+        return '<a href="javascript:void(0)" onclick=\'' + fn + '(' +
+               escHtml(JSON.stringify(value)) + ')\'>' + escHtml(label || value) + '</a>';
+    }
+
+    function showClusterNode(host, account) {
+        var node = clusterData.jobs[host];
+        var labs = clusterData.account_labs;
+        var accounts = node.accounts || {};
+        var users = node.users || {};
+        var states = {busy: 'Busy', full: 'Full', down: 'Down', idle: 'Idle'};
+
+        var items = [
+            ['State', states[node.state] + (node.status && node.status !== 'ok' ? ' <small>' + escHtml(node.status) + '</small>' : '')],
+            ['Jobs', clNum(node.jobs)],
+            ['Cores', clUsed(node.used_cores, node.max_cores)],
+            ['GPUs', clUsed(node.used_gpus, node.max_gpus)]
+        ];
+        if (node.max_mem)
+            items.push(['Memory (GB)', clUsed(node.used_mem || 0, node.max_mem)]);
+        if (node.gpu_type && node.gpu_type !== 'none')
+            items.push(['GPU type', '<small style="margin: 0">' + escHtml(node.gpu_type) + '</small>']);
+        if (node.queue)
+            items.push(['Queue', '<small style="margin: 0">' + escHtml(node.queue) + '</small>']);
+        var html = clTiles(items);
+
+        var names = Object.keys(users);
+        if (!names.length) {
+            html += '<p class="lb-muted mb-0">No jobs running in this node.</p>';
         }
+        else if (Object.keys(accounts).length) {
+            // Data folder: only the totals of each account in the queue
+            html += '<p class="lb-muted mb-2" style="font-size: 12.5px">Accounts with jobs in this node. ' +
+                    'Jobs, cores and GPUs are the totals of each account in queue <strong>' +
+                    escHtml(node.queue) + '</strong> (LSF does not report them per node).</p>';
+            html += '<table class="cl-t"><thead><tr><th>Account</th><th>Lab</th><th class="r">Running</th>' +
+                    '<th class="r">Pending</th><th class="r">Cores</th><th class="r">GPUs</th><th>Nodes</th></tr></thead><tbody>';
+            names.forEach(function (name) {
+                var a = accounts[name] || {};
+                var others = (a.nodes || []).map(function (n) {
+                    return n === host ? '<strong>' + escHtml(n) + '</strong>' : clLink('showClusterNode', n);
+                });
+                html += '<tr' + (name === account ? ' style="background: #eef0ff"' : '') + '>' +
+                        '<td>' + clLink('showClusterAccount', name) + '</td>' +
+                        '<td>' + escHtml(labs[name] || '') + '</td>' +
+                        '<td class="r">' + (a.jobs || 0) + '</td>' +
+                        '<td class="r">' + (a.pending || 0) + '</td>' +
+                        '<td class="r">' + (a.cores || 0) + '</td>' +
+                        '<td class="r">' + (a.gpus || 0) + '</td>' +
+                        '<td style="white-space: normal"><small>' + others.join(' ') + '</small></td></tr>';
+            });
+            html += '</tbody></table>';
+        }
+        else {
+            // Single JSON file: the jobs of each account in this node
+            html += '<table class="cl-t"><thead><tr><th>Account</th><th>Lab</th><th>Job ID</th>' +
+                    '<th class="r">Cores</th><th class="r">GPUs</th></tr></thead><tbody>';
+            names.forEach(function (name) {
+                users[name].forEach(function (job) {
+                    html += '<tr' + (name === account ? ' style="background: #eef0ff"' : '') + '>' +
+                            '<td>' + clLink('showClusterAccount', name) + '</td>' +
+                            '<td>' + escHtml(labs[name] || '') + '</td>' +
+                            '<td>' + escHtml(job.jobid) + '</td>' +
+                            '<td class="r">' + job.cores + '</td>' +
+                            '<td class="r">' + job.gpus + '</td></tr>';
+                });
+            });
+            html += '</tbody></table>';
+        }
+        clShowDialog('<span class="cl-host">' + escHtml(host) + '</span>', html);
+    }
+
+    function clAccountsTable(rows, withLab) {
+        var html = '<table class="cl-t"><thead><tr><th>Account</th>' + (withLab ? '<th>Lab</th>' : '') +
+                   '<th class="r">Running</th><th class="r">Pending</th><th class="r">Cores</th><th class="r">GPUs</th></tr></thead><tbody>';
+        rows.forEach(function (u) {
+            html += '<tr><td>' + clLink('showClusterAccount', u.name) + '</td>' +
+                    (withLab ? '<td>' + escHtml(u.lab) + '</td>' : '') +
+                    '<td class="r">' + clNum(u.jobs) + '</td><td class="r">' + clNum(u.pending) + '</td>' +
+                    '<td class="r">' + clNum(u.cores) + '</td><td class="r">' + clNum(u.gpus) + '</td></tr>';
+        });
+        return html + '</tbody></table>';
+    }
+
+    function showClusterAccount(name) {
+        var u = clusterData.users.find(function (x) { return x.name === name; }) || {name: name};
+        var html = clTiles([
+            ['Lab', '<small style="margin: 0">' + escHtml(u.lab || '') + '</small>'],
+            ['Running', clNum(u.jobs)],
+            ['Pending', clNum(u.pending)],
+            ['Cores · GPUs', clNum(u.cores) + '<small>· ' + clNum(u.gpus) + '</small>']
+        ]);
+        var detail = clusterData.accounts_detail[name] || [];
+        if (!detail.length) {
+            html += '<p class="lb-muted mb-0">No jobs running.</p>';
+        }
+        else {
+            html += '<table class="cl-t"><thead><tr><th>Group</th><th>Queue / node</th><th class="r">Running</th>' +
+                    '<th class="r">Pending</th><th class="r">Cores</th><th class="r">GPUs</th><th>Nodes</th></tr></thead><tbody>';
+            detail.forEach(function (d) {
+                var nodes = (d.nodes || []).filter(function (n) { return n in clusterData.jobs; })
+                    .map(function (n) { return clLink('showClusterNode', n); });
+                html += '<tr><td>' + escHtml(d.group) + '</td><td>' + escHtml(d.queue) + '</td>' +
+                        '<td class="r">' + clNum(d.jobs) + '</td><td class="r">' + clNum(d.pending) + '</td>' +
+                        '<td class="r">' + clNum(d.cores) + '</td><td class="r">' + clNum(d.gpus) + '</td>' +
+                        '<td style="white-space: normal"><small>' + nodes.join(' ') + '</small></td></tr>';
+            });
+            html += '</tbody></table>';
+        }
+        clShowDialog('Account <span class="cl-host">' + escHtml(name) + '</span>', html);
+    }
+
+    function showClusterLab(name) {
+        var lab = clusterData.labs.find(function (x) { return x.name === name; });
+        if (!lab) return;
+        var rows = clusterData.users.filter(function (u) { return u.lab === name; });
+        var html = clTiles([
+            ['Accounts', clNum(rows.length)],
+            ['Running', clNum(lab.jobs)],
+            ['Pending', clNum(lab.pending)],
+            ['Cores · GPUs', clNum(lab.cores) + '<small>· ' + clNum(lab.gpus) + '</small>']
+        ]);
+        clShowDialog(escHtml(name), html + clAccountsTable(rows, false));
+    }
+
+    // Nodes or Accounts view, kept between refreshes of the content
+    function selectView(view) {
+        clusterView = view;
+        $('.cl-view').each(function () {
+            $(this).toggle($(this).data('view') === view);
+        });
+        $('.cl-view-btn').each(function () {
+            var on = $(this).data('view') === view;
+            $(this).toggleClass('active', on).attr('aria-pressed', on ? 'true' : 'false');
+        });
     }
 
     function reloadQueues(){
         var ajaxContent = get_ajax_content('cluster_queues_content',
-            {tab: tab, cluster_name: cluster_name, mode: mode});
+            {cluster_name: cluster_name, view: clusterView});
             ajaxContent.done(function(html) {
                 $('#queues_content').html(html);
                 clearTimeout(timeOutId);
@@ -161,7 +288,7 @@
 
     function check_reload(){
         if (reload_counter > 0) {
-            $('#reload_label').text('' + reload_counter + ' seconds');
+            $('#reload_label').text('' + reload_counter + ' s');
             reload_counter -= 1;
             timeOutId = setTimeout(check_reload, 1000);  // every second
         }

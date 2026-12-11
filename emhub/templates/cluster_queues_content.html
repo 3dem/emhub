@@ -1,95 +1,220 @@
+{# Content of the Cluster page, reloaded every 30 seconds: toolbar,
+   totals and two views, Nodes (a card per layout group with its nodes)
+   and Accounts (usage by account and by lab, side by side).
+   See cluster_queues.html for the styles and the dialogs. #}
 
-<div class="col-12 row p-0">
+{% macro pips(used, total) -%}
+    {%- if total -%}
+        <span class="cl-pips" role="img" aria-label="{{ used }} of {{ total }} GPUs in use">
+            {%- for i in range(total) %}<span class="{{ 'on' if i < used }}"></span>{% endfor -%}
+        </span>
+    {%- else -%}<span class="cl-num">–</span>{%- endif -%}
+{%- endmacro %}
 
-    <div class="card mr-3"  style="min-width: 700px;">
-        <div class="card-header py-2">
-            <div class="row align-items-center">
-                <h3 class="col mb-0">Overall</h3>
-                <div class="col-auto"><label class="mr-1 mb-0">Usage: </label><h3 class="d-inline mb-0">{{ overall.usage }}%</h3></div>
-            </div>
-        </div>
-        <div class="card-body py-2">
-            <div class="d-flex justify-content-between">
-                <span>Users: <strong>{{ overall.users }}</strong></span>
-                <span>Jobs: <strong>{{ overall.jobs }}</strong></span>
-                {% if overall.pending is not none %}
-                <span>Pending: <strong>{{ overall.pending }}</strong></span>
-                {% endif %}
-                <span>CPUs: <strong>{{ overall.cpus }}</strong></span>
-                <span>GPUs: <strong>{{ overall.gpus }}</strong></span>
-            </div>
-        </div>
+{% macro mini(used, total, cls='') -%}
+    {%- set p = (100 * used / total)|round|int if total else 0 -%}
+    <span class="cl-mini {{ cls }}" aria-hidden="true"><span style="width: {{ [p, 100]|min }}%"></span></span>
+{%- endmacro %}
+
+{% macro meter(p) -%}
+    <div class="cl-meter" aria-hidden="true"><span style="width: {{ [p, 100]|min }}%"></span></div>
+{%- endmacro %}
+
+{% macro chip(state) -%}
+    {%- if state in ['full', 'down', 'idle'] -%}
+        <span class="cl-chip {{ state }}">{{ state|capitalize }}</span>
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro states_note(states) -%}
+    {%- set parts = [] -%}
+    {%- for s in ['busy', 'full', 'down', 'idle'] if states[s] -%}
+        {%- set _ = parts.append('{} {}'.format(states[s], s)) -%}
+    {%- endfor -%}
+    {{ parts|join(' · ') }}
+{%- endmacro %}
+
+{# Row of the Accounts and Labs tables, opening its dialog #}
+{% macro usage_row(r, fn, vmax, title) -%}
+    <tr class="cl-row" tabindex="0" role="button" title="{{ title }}"
+        onclick='{{ fn }}({{ r.name|tojson }})'
+        onkeydown='if (event.key === "Enter" || event.key === " ") { event.preventDefault(); {{ fn }}({{ r.name|tojson }}); }'>
+        {{ caller() }}
+        <td class="r">{{ r.jobs }}</td>
+        <td class="r">{% if r.pending %}<span class="cl-pend">{{ r.pending }}</span>{% elif r.pending is defined and r.pending is not none %}0{% else %}–{% endif %}</td>
+        <td>{{ mini(r.cores, vmax, 'wide') }}<span class="cl-num">{{ '{:,}'.format(r.cores) }}</span></td>
+        <td class="r">{{ r.gpus }}</td>
+    </tr>
+{%- endmacro %}
+
+{% set o = overall %}
+
+<div class="cl-bar">
+    <div class="cl-seg" role="group" aria-label="View">
+        {% for v, label in [('nodes', 'Nodes'), ('accounts', 'Accounts')] %}
+            <button type="button" class="cl-view-btn{{ ' active' if view == v }}" data-view="{{ v }}"
+                    aria-pressed="{{ 'true' if view == v else 'false' }}" onclick="selectView('{{ v }}')">{{ label }}</button>
+        {% endfor %}
     </div>
+    <span class="cl-sp"></span>
+    <span title="Modification time of the newest data file">Updated <b style="color: #3d405c">{{ updated }}</b>{% if updated_ago %} · <span class="{{ 'cl-stale' if stale }}">{{ updated_ago }}</span>{% endif %}</span>
+    <span>Refresh in <span id="reload_label"></span></span>
+    <button type="button" class="cl-btn" onclick="reloadQueues()"><i class="fas fa-redo mr-1"></i>Refresh</button>
+</div>
 
-    <div class="card mr-3"  style="min-width: 700px;">
-        <div class="card-header">
-            <div class="row">
-                <div class="col-4">Tab: <h4>{{ tab }}</h4></div>
-            </div>
+{% if missing %}
+    <div class="lb-panel cl-missing"><i class="fas fa-exclamation-triangle mr-2" style="color: #b26b00"></i>{{ missing }}. The cluster data has not been written yet or the path in <code>config:queues</code> is wrong.</div>
+{% endif %}
 
-        </div>
+<div class="cl-tiles">
+    <div class="lb-panel cl-tile">
+        <div class="cl-k">GPUs in use</div>
+        <div class="cl-v">{{ '{:,}'.format(o.gpus_used) }}<small>of {{ '{:,}'.format(o.gpus_total) }} · {{ o.gpus_pct }}%</small></div>
+        {{ meter(o.gpus_pct) }}
     </div>
+    <div class="lb-panel cl-tile">
+        <div class="cl-k">Cores in use</div>
+        <div class="cl-v">{{ '{:,}'.format(o.cores_used) }}<small>of {{ '{:,}'.format(o.cores_total) }} · {{ o.cores_pct }}%</small></div>
+        {{ meter(o.cores_pct) }}
+    </div>
+    <div class="lb-panel cl-tile">
+        <div class="cl-k">Jobs</div>
+        <div class="cl-v">{{ '{:,}'.format(o.jobs) }}<small>running</small></div>
+        <div class="cl-note">{% if o.pending is not none %}<b style="color: #3d405c">{{ o.pending }}</b> pending{% else %}pending not reported{% endif %}</div>
+    </div>
+    <div class="lb-panel cl-tile">
+        <div class="cl-k">Nodes</div>
+        <div class="cl-v">{{ o.nodes }}</div>
+        <div class="cl-note" title="{{ states_note(o.states) }}">{{ states_note(o.states) }}</div>
+    </div>
+    <div class="lb-panel cl-tile">
+        <div class="cl-k">Accounts</div>
+        <div class="cl-v">{{ o.accounts }}</div>
+        <div class="cl-note">in {{ o.labs }} lab{{ 's' if o.labs != 1 }}</div>
+    </div>
+</div>
 
-    <div class="card"  style="min-width: 700px;">
-        <div class="card-body">
-            <div class="row mb-2">
-                <div class="col-12 d-flex align-items-center">
-                    <label class="mr-2 mb-0">Display:</label>
-                    <div class="switch-field">
-                        {% set radio_name = "cluster_view_mode" %}
-                        <input type="radio" id="{{ radio_name }}-compact" name="{{ radio_name }}"
-                               value="compact"{% if mode == 'compact' %} checked{% endif %}
-                               onclick="selectMode('compact')"/>
-                        <label for="{{ radio_name }}-compact">Compact</label>
-                        <input type="radio" id="{{ radio_name }}-full" name="{{ radio_name }}"
-                               value="full"{% if mode == 'full' %} checked{% endif %}
-                               onclick="selectMode('full')"/>
-                        <label for="{{ radio_name }}-full">Full</label>
-                    </div>
+<!-- Nodes view -->
+<div class="cl-view cl-groups" data-view="nodes" {{ 'style="display: none"'|safe if view != 'nodes' }}>
+    {% for group in queues %}
+        {% set s = group.stats %}
+        <div class="lb-panel cl-card">
+            <div class="cl-head">
+                <div class="cl-head-row">
+                    <span class="cl-title">{{ group.label }}</span>
+                    <span class="cl-sub">{{ s.nodes }} node{{ 's' if s.nodes != 1 }}</span>
+                    {# Utilization: of the GPUs, or of the cores in CPU groups #}
+                    <span class="cl-meta cl-pct" title="{{ 'GPUs' if s.gpus_total else 'Cores' }} in use in the available nodes">
+                        <b>{{ s.gpus_pct if s.gpus_total else s.cores_pct }}%</b> {{ 'GPUs' if s.gpus_total else 'cores' }}
+                    </span>
                 </div>
+                <div class="cl-sub">
+                    {% if s.gpus_total %}{{ s.gpus_used }}/{{ s.gpus_total }} GPUs · {% endif %}{{ '{:,}'.format(s.cores_used) }}/{{ '{:,}'.format(s.cores_total) }} cores · {{ s.jobs }} jobs{% if s.pending %} · {{ s.pending }} pending{% endif %}
+                </div>
+                {% set desc = group.gpu_types|join(', ') %}
+                {% if group.queues %}{% set desc = desc ~ (' · ' if desc) ~ ('queues ' if group.queues|length > 1 else 'queue ') ~ group.queues|join(', ') %}{% endif %}
+                {% if desc %}<div class="cl-meta" title="{{ desc }}">{{ desc }}</div>{% endif %}
             </div>
-            <div class="row">
-                <div class="col-4">Last updated: <h4>{{ updated }}</h4></div>
-                <div class="col-4">Next refresh: <h4 id="reload_label"></h4></div>
-                <div class="col-4"><a href="javascript:reloadQueues()" class="btn btn-primary"><i class="fas fa-redo"></i> Refresh</a></div>
-            </div>
-
+            {% if group.nodes %}
+            <table class="cl-t">
+                <thead><tr>
+                    <th scope="col">Host</th>
+                    <th scope="col">GPUs</th>
+                    <th scope="col">Cores</th>
+                    <th scope="col" class="r">Jobs</th>
+                    <th scope="col"><span class="sr-only">State</span></th>
+                </tr></thead>
+                <tbody>
+                {% for host in group.nodes %}
+                    {% set h = jobs[host] %}
+                    {% set nacc = h.users|length %}
+                    <tr class="cl-row{{ ' cl-down' if h.state == 'down' }}" tabindex="0" role="button"
+                        title="{{ host }}{{ ' (' ~ group.node_queues[host] ~ ')' if group.queues and group.queues|length > 1 }} · {{ h.used_cores }}/{{ h.max_cores }} cores · {{ h.used_gpus }}/{{ h.max_gpus }} GPUs · {{ nacc }} account{{ 's' if nacc != 1 }}{{ ' · ' ~ h.status if h.status != 'ok' }}"
+                        onclick='showClusterNode({{ host|tojson }})'
+                        onkeydown='if (event.key === "Enter" || event.key === " ") { event.preventDefault(); showClusterNode({{ host|tojson }}); }'>
+                        <td><span class="cl-host">{{ host }}</span></td>
+                        <td>{{ pips(h.used_gpus, h.max_gpus) }}</td>
+                        <td>{{ mini(h.used_cores, h.max_cores) }}<span class="cl-num">{{ h.used_cores }}/{{ h.max_cores }}</span></td>
+                        <td class="r">{{ h.jobs }}</td>
+                        <td>{{ chip(h.state) }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+                <div class="cl-empty">No nodes.</div>
+            {% endif %}
         </div>
-    </div>
-
+    {% endfor %}
 </div>
 
-<div class="pills-outline col-12 px-0">
-    <ul class="nav nav-pills mb-2" id="tabTomoNav" role="tablist">
-
-        <li class="nav-item">
-            {% set ariaSelected = 'true' if tab == 'nodes' else 'false' %}
-            {% set activeStr = 'active' if tab == 'nodes' else '' %}
-            <a class="nav-link {{ activeStr }}" id="queue-nodes-tab" data-toggle="tab" href="#queue-nodes" role="tab" aria-controls="current" aria-selected="{{ ariaSelected }}"  onclick="selectTab('nodes')">Nodes</a>
-        </li>
-
-         <li class="nav-item">
-             {% set ariaSelected = 'true' if tab == 'users' else 'false' %}
-             {% set activeStr = 'active' if tab == 'users' else '' %}
-            <a class="nav-link {{ activeStr }}" id="queue-users-tab" data-toggle="tab" href="#queue-users" role="tab" aria-controls="current" aria-selected="{{ ariaSelected }}" onclick="selectTab('users')">Users</a>
-        </li>
-
-    </ul>
-
-    <div class="tab-content" id="tabTomoContent">
-        <!-- tab "queue-nodes" -->
-        {% set activeStr = 'show active' if tab == 'nodes' else '' %}
-        <div class="tab-pane fade {{ activeStr }}" id="queue-nodes" role="tabpanel" aria-labelledby="queue-nodes-tab">
-            {% include "cluster_queues_content_nodes.html" %}
+<!-- Accounts view: usage by account and by lab -->
+{% set cmax = [users[0].cores if users else 0, 1]|max %}
+{% set lmax = [labs[0].cores if labs else 0, 1]|max %}
+<div class="cl-view cl-usage" data-view="accounts" {{ 'style="display: none"'|safe if view != 'accounts' }}>
+    <div class="lb-panel cl-card">
+        <div class="cl-head"><div class="cl-head-row"><span class="cl-title">Usage by accounts</span><span class="cl-sub">{{ users|length }} account{{ 's' if users|length != 1 }} with jobs, by cores</span></div></div>
+        {% if users %}
+        <div class="cl-scroll">
+            <table class="cl-t">
+                <thead><tr>
+                    <th scope="col">Account</th>
+                    <th scope="col">Lab</th>
+                    <th scope="col" class="r">Running</th>
+                    <th scope="col" class="r">Pending</th>
+                    <th scope="col">Cores</th>
+                    <th scope="col" class="r">GPUs</th>
+                </tr></thead>
+                <tbody>
+                {% for r in users %}
+                    {% call usage_row(r, 'showClusterAccount', cmax, r.name ~ ' · ' ~ r.lab) %}
+                        <td><span class="cl-host">{{ r.name }}</span></td>
+                        <td class="cl-lab">{{ r.lab if r.lab != r.name }}</td>
+                    {% endcall %}
+                {% endfor %}
+                </tbody>
+            </table>
         </div>
-
-        <!-- tab "queue-users" -->
-        {% set activeStr = 'show active' if tab == 'users' else '' %}
-        <div class="tab-pane fade {{ activeStr }}" id="queue-users" role="tabpanel" aria-labelledby="queue-users-tab">
-             {% include "cluster_queues_content_users.html" %}
+        {% else %}
+            <div class="cl-empty">No jobs running.</div>
+        {% endif %}
+    </div>
+    <div class="lb-panel cl-card">
+        <div class="cl-head"><div class="cl-head-row"><span class="cl-title">Usage by labs</span><span class="cl-sub">{{ labs|length }} lab{{ 's' if labs|length != 1 }}, by cores</span></div></div>
+        {% if labs %}
+        <div class="cl-scroll">
+            <table class="cl-t">
+                <thead><tr>
+                    <th scope="col">Lab</th>
+                    <th scope="col" class="r">Accounts</th>
+                    <th scope="col" class="r">Running</th>
+                    <th scope="col" class="r">Pending</th>
+                    <th scope="col">Cores</th>
+                    <th scope="col" class="r">GPUs</th>
+                </tr></thead>
+                <tbody>
+                {% for r in labs %}
+                    {% call usage_row(r, 'showClusterLab', lmax, r.name ~ ' · ' ~ r.accounts|join(', ')) %}
+                        <td>{{ r.name }}</td>
+                        <td class="r">{{ r.accounts|length }}</td>
+                    {% endcall %}
+                {% endfor %}
+                </tbody>
+            </table>
         </div>
+        {% else %}
+            <div class="cl-empty">No jobs running.</div>
+        {% endif %}
     </div>
 </div>
 
-
-
+<script>
+    // Data used by the dialogs (see cluster_queues.html)
+    clusterData = {
+        jobs: {{ jobs|tojson }},
+        users: {{ users|tojson }},
+        labs: {{ labs|tojson }},
+        account_labs: {{ account_labs|tojson }},
+        accounts_detail: {{ accounts_detail|tojson }}
+    };
+</script>
