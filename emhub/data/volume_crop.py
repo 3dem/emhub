@@ -41,8 +41,11 @@ from it too. A larger volume is not mapped: such a window is skipped
 
 A slab (``slab`` slices, 1: none) shows the mean of the slices centred on the
 section (cut at the box): less noise than a single slice, e.g. to see the
-particles of a tomogram. The Z sections of a slab are those kept in memory;
-a Y slab reads the window over its rows; an X slab is cut from the same rows
+particles of a tomogram. The Z sections of a slab are those kept in memory,
+unless they are too large to keep the slab there (a slab of large sections
+would push its own slices out and read them all again for every view): then
+only the window of each slice is read, from the file (and its file cache).
+A Y slab reads the window over its rows; an X slab is cut from the same rows
 as its section, so it reads nothing more. The contrast is still that of the
 thumbnail of a single slice (the levels follow the spread of the values).
 
@@ -355,10 +358,20 @@ def _read(path, axis, index, h0, h1, v0, v1, slab=1):
         if single:
             return a, a, t_read
         mean = np.zeros(a.shape, dtype=np.float32)
-        for i in range(i0, i1):
-            s, t = _z_section(path, i)
-            mean += s[v0:v1, h0:h1]
-            t_read += t
+        if (i1 - i0) * Y * X * 4 <= _SECTIONS_BYTES // 2:
+            for i in range(i0, i1):
+                s, t = _z_section(path, i)
+                mean += s[v0:v1, h0:h1]
+                t_read += t
+        else:
+            # Sections too large to keep the slab in memory (it would push
+            # its own slices out and read them whole again for every view):
+            # only the window of each slice, from the file
+            t1 = time.time()
+            with mrcfile.mmap(path, mode='r', permissive=True) as mrc:
+                for i in range(i0, i1):
+                    mean += mrc.data[i, v0:v1, h0:h1]
+            t_read += time.time() - t1
         return a, mean / (i1 - i0), t_read
     with mrcfile.mmap(path, mode='r', permissive=True) as mrc:
         data = mrc.data

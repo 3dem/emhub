@@ -170,6 +170,24 @@ class TestVolumeCrop(unittest.TestCase):
             vc._VOLUME_FRESH, vc._read_through = fresh, read_through
             vc._volume.update(key=None, data=None)
 
+    def test_slab_of_large_sections(self):
+        # Sections too large to keep the slab in memory: the window of each
+        # slice is read from the file, the same mean, and they are not kept
+        kept = vc._SECTIONS_BYTES
+        try:
+            vc._SECTIONS_BYTES = 4 * self.data[0].nbytes
+            with vc._sections_lock:
+                for k in [k for k in vc._sections if k[0] == 'z']:
+                    del vc._sections[k]
+            i0, i1 = slab_range(5, 6, 12)
+            one, mean, _ = _read(self.path, 'z', 5, 2, 15, 1, 18, 6)
+            np.testing.assert_allclose(one, self.data[5][1:18, 2:15], rtol=1e-6)
+            np.testing.assert_allclose(mean, self.data[i0:i1].mean(axis=0)[1:18, 2:15], rtol=1e-5, atol=1e-6)
+            with vc._sections_lock:
+                self.assertEqual([k[-1] for k in vc._sections if k[0] == 'z'], [5])
+        finally:
+            vc._SECTIONS_BYTES = kept
+
     def test_slab_at_the_box_edge(self):
         c = volume_crop(self.path, 'z', 0, 0, 0, 16, 20, 64, 64, slab=9)
         self.assertEqual(c['slab'], 5)

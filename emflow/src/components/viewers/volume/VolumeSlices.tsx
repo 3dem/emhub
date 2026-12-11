@@ -196,7 +196,13 @@ type View = {
   /** The slice of the picture when it is not the one of the position (its
    * crop could not be read), else null. */
   other: number | null;
+  /** The seconds the last picture of averaged slices took when it was slow
+   * (a large volume), else null: the section says so. */
+  slow?: number | null;
 };
+
+/** Seconds from which a picture of averaged slices is slow. */
+const SLOW_CROP = 1.5;
 
 // hold: a pan that starts once the pointer has moved (a left press of the
 // pick tool off the picks: a click until then)
@@ -390,8 +396,17 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         }
         cropBusy.current[a] = true;
       }
+      const asked = performance.now();
       loadCrop(req).then((crop) => {
         keepCrop(id, crop);
+        // Averaged Z slices of a large volume take a while (each slice of
+        // the slab is read over the window): said on the section
+        if (needed && a === "z" && (req.slab ?? 1) > 1) {
+          const took = (performance.now() - asked) / 1000, was = v.slow ?? null;
+          v.slow = took >= SLOW_CROP ? took : null;
+          // The note comes or goes
+          if ((was === null) !== (v.slow === null)) drawOverlay(a);
+        }
         if (same()) {
           // Still the same view: draw it now
           paint(crop);
@@ -549,6 +564,9 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     drawPicks(a, v);
     // The picture is of another slice (the crop of this one was not read)
     if (v.other !== null) label(`Slice ${v.other} shown (zoom in for slice ${currentKey(a)})`, 4, 18);
+    else if (v.slow && slabOf() > 1) {
+      label(`Large volume: ${slabOf()} averaged slices take ${v.slow.toFixed(1)} s. Zoom in or lower the Slab.`, 4, 18);
+    }
     const r = rulers[a];
     if (mode === "ruler" && r && r.key === currentKey(a)) seg(r.a, r.b, rulerLength(voxelSize, a, r));
     const pa = pend.current[a];

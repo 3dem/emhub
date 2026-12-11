@@ -375,7 +375,9 @@ table: TableViewerData = {
   skipped).
   The crop keeps the thumbnail's contrast (its levels, scaled by the ratio
   of the spread of the crop to the window binned as the thumbnail). Z
-  sections are kept in server memory (≤ 512 MB) after the first crop.
+  sections are kept in server memory (≤ 512 MB) after the first crop; the
+  slices of a slab too, unless they are too large to keep the slab there
+  (over 256 MB): then only the window of each slice is read from the file.
   A Relion map (Class3D class rows: `build_class3d_volume_pane_content`;
   Volume outputs, e.g. Refine3D `run_class001.mrc`:
   `build_volume_output_pane_content`) gets `iterations` `{path, payload}`
