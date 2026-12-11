@@ -430,6 +430,311 @@ def _pct(used, total):
     return round(100 * used / total) if total else 0
 
 
+def load_cluster(queuesConf):
+    """ Load the usage of a cluster (an entry of config:queues) from its
+    data folder or JSON file.
+
+    Returns: (layout, jobsJson, usersData, accountsDetail, newest, missing)
+        newest: path of the newest data file (None if there is none)
+        missing: message when there is no data
+    """
+    if 'data_folder' in queuesConf:
+        layout, jobsJson, usersData, accountsDetail, files = \
+            _load_cluster_folder(queuesConf)
+        newest = max(files, key=os.path.getmtime) if files else None
+        missing = (None if files else
+                   f"No data files found in {queuesConf['data_folder']}")
+    else:
+        layout, jobsJson, usersData, accountsDetail, jsonfile = \
+            _load_cluster_json(queuesConf)
+        newest = jsonfile if os.path.exists(jsonfile) else None
+        missing = None if newest else f"Data file not found: {jsonfile}"
+
+    for group in layout:
+        group['stats'] = _group_stats([jobsJson[n] for n in group['nodes']],
+                                      group.get('pending'))
+
+    return layout, jobsJson, usersData, accountsDetail, newest, missing
+
+
+def cluster_snapshot(queuesConf, lab_for=None):
+    """ Usage of a cluster to store in the cluster usage database
+    (DataCluster.add_sample): one row per account and queue (per account
+    and group for a single JSON file, where the queue is not known) and
+    one per layout group with its capacity.
+
+    Args:
+        lab_for: function returning the lab of an account (the account
+            itself if not given).
+    Returns: dict with 'data_time' (local datetime of the newest data
+        file), 'usage' and 'capacity', or None if there is no data.
+    """
+    layout, jobsJson, usersData, accountsDetail, newest, missing = \
+        load_cluster(queuesConf)
+    if newest is None:
+        return None
+
+    lab_for = lab_for or (lambda a: a)
+    byQueue = 'data_folder' in queuesConf
+    usage = {}
+    for account, entries in accountsDetail.items():
+        lab = lab_for(account)
+        for d in entries:
+            queue = d['queue'] if byQueue else d['group']
+            key = (account, d['group'], queue)
+            row = usage.get(key)
+            if row is None:
+                row = usage[key] = {
+                    'account': account, 'lab': lab, 'group': d['group'],
+                    'queue': queue, 'jobs': 0, 'cores': 0, 'gpus': 0,
+                    'pending': 0 if byQueue else None}
+            for k in ['jobs', 'cores', 'gpus']:
+                row[k] += d.get(k) or 0
+            if byQueue:
+                row['pending'] += d.get('pending') or 0
+
+    capacity = []
+    for group in layout:
+        s = group['stats']
+        capacity.append({
+            'group': group.get('label', group.get('id', '')),
+            'nodes': s['nodes'],
+            'nodes_down': s['states']['down'],
+            'cores_total': s['cores_total'],
+            'cores_used': s['cores_used'],
+            'gpus_total': s['gpus_total'],
+            'gpus_used': s['gpus_used'],
+            'jobs': s['jobs'],
+            'pending': s['pending']
+        })
+
+    mtime = dt.datetime.fromtimestamp(os.path.getmtime(newest))
+    return {
+        'data_time': mtime.astimezone(),
+        'usage': list(usage.values()),
+        'capacity': capacity
+    }
+
+
+def lab_resolver(dm):
+    """ Function returning the lab of a cluster account, from the users,
+    config:sessions groups and config:computing accounts. """
+    labMaps = _build_cluster_lab_maps(dm)
+    return lambda account: _lab_label_for_account(account, *labMaps)
+
+
+# ------------------------- Cluster Usage report ------------------------------
+# Colours of the labs in the charts (the top ones), the rest are 'Others'
+OTHERS = 'Others'
+OTHERS_COLOR = '#c2c4d2'
+TOP_LABS = 8
+METRICS = {'gpus': 'GPU-hours', 'cores': 'Core-hours'}
+
+
+def usage_report(dbc, cluster, start, end, gran, to_local, metric='gpus',
+                 group=None, now=None, groups_order=None):
+    """ Data of the Cluster Usage report from the cluster usage database.
+
+    Args:
+        dbc: DataCluster
+        start, end: local datetimes of the period [start, end)
+        gran: time step of the charts: 'day', 'month' or 'year'
+        to_local: function converting a UTC datetime to the local date
+        metric: 'gpus' or 'cores', of the chart and the labs order
+        group: only the usage of this layout group (None: all)
+        now: local datetime, the period ends at most now (for coverage)
+        groups_order: groups in the order of the cluster layout
+    """
+    from .report_data import (time_buckets, bucket_key, nice_max, tick_label,
+                              CHART_COLORS)
+
+    usage = dbc.usage_by_hour(cluster, start, end, by=('lab', 'group'))
+    capacity = dbc.capacity_by_hour(cluster, start, end)
+    seconds = dbc.seconds_by_hour(cluster, start, end)
+
+    groupsSet = {c['group'] for c in capacity} | {u['group'] for u in usage}
+    groups = [g for g in (groups_order or []) if g in groupsSet]
+    groups += sorted(g for g in groupsSet if g not in groups)
+    if group:
+        usage = [u for u in usage if u['group'] == group]
+        capacity = [c for c in capacity if c['group'] == group]
+
+    buckets = time_buckets(start.date(), (end - dt.timedelta(seconds=1)).date(),
+                           gran)
+    keys = {b['key']: b for b in buckets}
+    bucketOf = {}
+
+    def _bucket(hour):
+        if hour not in bucketOf:
+            bucketOf[hour] = bucket_key(to_local(hour), gran)
+        return bucketOf[hour]
+
+    covered = sum(seconds.values())  # seconds with samples
+    coveredBucket = defaultdict(int)
+    for h, sec in seconds.items():
+        coveredBucket[_bucket(h)] += sec
+
+    # Totals per lab, and per lab and time step of the metric
+    labs = defaultdict(lambda: defaultdict(float))
+    labBucket = defaultdict(lambda: defaultdict(float))
+    for u in usage:
+        t = labs[u['lab']]
+        for k in ['cores', 'gpus', 'jobs', 'pending']:
+            t[k] += u[k]
+        t['groups'] = t.get('groups') or set()
+        t['groups'].add(u['group'])
+        labBucket[u['lab']][_bucket(u['hour'])] += u[metric]
+
+    def _labRow(name, t):
+        return {
+            'lab': name,
+            'gpu_hours': t['gpus'] / 3600,
+            'core_hours': t['cores'] / 3600,
+            'jobs_avg': t['jobs'] / covered if covered else 0,
+            'pending_avg': t['pending'] / covered if covered else 0,
+            'groups': [g for g in groups if g in t.get('groups', ())]
+        }
+
+    labRows = [_labRow(k, t) for k, t in labs.items()]
+    mkey = 'gpu_hours' if metric == 'gpus' else 'core_hours'
+    labRows.sort(key=lambda r: (r[mkey], r['core_hours']), reverse=True)
+    allMetric = sum(r[mkey] for r in labRows)
+    for r in labRows:
+        r['share'] = 100 * r[mkey] / allMetric if allMetric else 0
+    active = [r for r in labRows if r['gpu_hours'] or r['core_hours']]
+
+    # Chart series: the top labs, the rest as Others
+    top = [r['lab'] for r in active[:TOP_LABS]]
+    if len(active) == TOP_LABS + 1:
+        top.append(active[-1]['lab'])
+    colors = {lab: CHART_COLORS[i % len(CHART_COLORS)]
+              for i, lab in enumerate(top)}
+    series = top + ([OTHERS] if len(active) > len(top) else [])
+    colors[OTHERS] = OTHERS_COLOR
+
+    columns = []
+    for b in buckets:
+        segs = []
+        for lab in top:
+            v = labBucket[lab].get(b['key'], 0) / 3600
+            if v:
+                segs.append({'lab': lab, 'value': v})
+        others = sum(labBucket[r['lab']].get(b['key'], 0)
+                     for r in active[len(top):]) / 3600
+        if others:
+            segs.append({'lab': OTHERS, 'value': others})
+        columns.append(dict(b, segments=segs,
+                            total=sum(s['value'] for s in segs),
+                            covered=coveredBucket.get(b['key'], 0) / 3600))
+    vmax, ticks = nice_max(max([c['total'] for c in columns] or [0]))
+    for c in columns:
+        for seg in c['segments']:
+            seg['pct'] = 100 * seg['value'] / vmax
+        c['pct'] = 100 * c['total'] / vmax
+
+    # Capacity per group: used of available, per time step too
+    caps = defaultdict(lambda: defaultdict(float))
+    capBucket = defaultdict(lambda: defaultdict(lambda: [0.0] * 4))
+    for c in capacity:
+        t = caps[c['group']]
+        for k, v in c.items():
+            if k not in ('hour', 'group'):
+                t[k] += v
+        v = capBucket[c['group']][_bucket(c['hour'])]
+        for i, k in enumerate(['gpus_used', 'gpus_total',
+                               'cores_used', 'cores_total']):
+            v[i] += c[k]
+
+    def _pct(used, total):
+        return 100 * used / total if total else None
+
+    groupRows = []
+    for g in groups:
+        if g not in caps:
+            continue
+        t = caps[g]
+        sec = t['seconds'] or 1
+        # GPUs for the GPU-hours metric, if the group has GPUs
+        res = 'gpus' if metric == 'gpus' and t['gpus_total'] else 'cores'
+        i = 0 if res == 'gpus' else 2
+        steps = []
+        for b in buckets:
+            v = capBucket[g].get(b['key'], [0] * 4)
+            steps.append({'key': b['key'], 'label': b['label'],
+                          'pct': _pct(v[i], v[i + 1])})
+        groupRows.append({
+            'group': g,
+            'gpus_pct': _pct(t['gpus_used'], t['gpus_total']),
+            'cores_pct': _pct(t['cores_used'], t['cores_total']),
+            'gpu_hours_used': t['gpus_used'] / 3600,
+            'gpu_hours_total': t['gpus_total'] / 3600,
+            'core_hours_used': t['cores_used'] / 3600,
+            'core_hours_total': t['cores_total'] / 3600,
+            'nodes': t['nodes'] / sec,
+            'nodes_down': t['nodes_down'] / sec,
+            'pending_avg': t['pending'] / sec,
+            'resource': res,
+            'pct': _pct(t[f'{res}_used'], t[f'{res}_total']),
+            'steps': steps
+        })
+
+    def _sum(k):
+        return sum(r[k] for r in groupRows)
+
+    periodEnd = min(end, now) if now else end
+    periodHours = max((periodEnd - start).total_seconds() / 3600, 0)
+    first, last, nSamples = dbc.sample_range(cluster)
+
+    return {
+        'labs': labRows,
+        'active_labs': len(active),
+        'series': [{'lab': lab, 'color': colors[lab]} for lab in series],
+        'colors': colors,
+        'columns': columns,
+        'vmax': vmax,
+        'ticks': [{'value': v, 'label': tick_label(round(v)), 'pct': 100 * v / vmax}
+                  for v in ticks],
+        'groups': groups,
+        'group_rows': groupRows,
+        'total': {
+            'gpu_hours': sum(r['gpu_hours'] for r in labRows),
+            'core_hours': sum(r['core_hours'] for r in labRows),
+            'gpus_pct': _pct(_sum('gpu_hours_used'), _sum('gpu_hours_total')),
+            'cores_pct': _pct(_sum('core_hours_used'), _sum('core_hours_total')),
+            'jobs_avg': sum(r['jobs_avg'] for r in labRows),
+            'pending_avg': sum(r['pending_avg'] for r in labRows),
+            'covered_hours': covered / 3600,
+            'period_hours': periodHours,
+            'coverage': _pct(covered / 3600, periodHours),
+        },
+        'first_sample': first,
+        'last_sample': last,
+        'samples': nSamples,
+    }
+
+
+def usage_report_lab(dbc, cluster, start, end, lab, group=None):
+    """ Usage of the accounts of a lab in the period, per account and group. """
+    rows = dbc.usage_by_hour(cluster, start, end, by=('lab', 'account', 'group'))
+    covered = sum(dbc.seconds_by_hour(cluster, start, end).values())
+    totals = defaultdict(lambda: defaultdict(float))
+    for u in rows:
+        if u['lab'] != lab or (group and u['group'] != group):
+            continue
+        t = totals[(u['account'], u['group'])]
+        for k in ['cores', 'gpus', 'jobs', 'pending']:
+            t[k] += u[k]
+    result = []
+    for (account, g), t in totals.items():
+        result.append({
+            'account': account, 'group': g,
+            'gpu_hours': t['gpus'] / 3600, 'core_hours': t['cores'] / 3600,
+            'jobs_avg': t['jobs'] / covered if covered else 0,
+            'pending_avg': t['pending'] / covered if covered else 0})
+    result.sort(key=lambda r: (r['gpu_hours'], r['core_hours']), reverse=True)
+    return result
+
+
 def register_content(dc):
 
     @dc.content
@@ -438,39 +743,23 @@ def register_content(dc):
         queuesConfig = dm.get_config('queues')
         clusterName = kwargs.get('cluster_name') or next(iter(queuesConfig))
         queuesConf = queuesConfig[clusterName]
-        missing = None
-
-        if 'data_folder' in queuesConf:
-            queuesLayout, jobsJson, usersData, accountsDetail, files = \
-                _load_cluster_folder(queuesConf)
-            if not files:
-                missing = f"No data files found in {queuesConf['data_folder']}"
-            newest = max(files, key=os.path.getmtime) if files else None
-        else:
-            queuesLayout, jobsJson, usersData, accountsDetail, jsonfile = \
-                _load_cluster_json(queuesConf)
-            newest = jsonfile if os.path.exists(jsonfile) else None
-            if newest is None:
-                missing = f"Data file not found: {jsonfile}"
+        queuesLayout, jobsJson, usersData, accountsDetail, newest, missing = \
+            load_cluster(queuesConf)
 
         updated = Pretty.modified(newest, format=None) if newest else None
 
-        labMaps = _build_cluster_lab_maps(dm)
+        lab_for = lab_resolver(dm)
         users = []
         for k, u in usersData.items():
             u['name'] = k
-            u['lab'] = _lab_label_for_account(k, *labMaps)
+            u['lab'] = lab_for(k)
             users.append(u)
         users.sort(key=lambda u: (u['cores'], u['gpus'], u['jobs']),
                    reverse=True)
         labs = _aggregate_labs_usage(users)
 
         # Per group and overall totals
-        allHosts = []
-        for group in queuesLayout:
-            hosts = [jobsJson[n] for n in group['nodes']]
-            allHosts.extend(hosts)
-            group['stats'] = _group_stats(hosts, group.get('pending'))
+        allHosts = [jobsJson[n] for g in queuesLayout for n in g['nodes']]
 
         hasPending = any('pending' in u for u in users)
         overall = _group_stats(
@@ -508,3 +797,98 @@ def register_content(dc):
     @dc.content
     def cluster_queues_content(**kwargs):
         return cluster_queues(**kwargs)
+
+    # ----------------------- Cluster Usage report ----------------------------
+    def _usage_filters(kwargs):
+        """ Filters of the Cluster Usage report: cluster, period (local
+        dates, the last 30 days by default), time step, metric and group. """
+        from .report_data import granularities
+        from emhub.utils import datetime_from_isoformat
+
+        dm = dc.app.dm
+        dbc = dm.get_cluster_db()
+        configured = list(dm.get_config('queues') or {})
+        withData = dbc.clusters() if dbc else []
+        clusters = withData + [c for c in configured if c not in withData]
+        cluster = kwargs.get('cluster')
+        if cluster not in clusters:
+            cluster = clusters[0] if clusters else None
+
+        today = dm.dt_as_local(dm.now()).date()
+
+        def _date(key, default):
+            v = kwargs.get(key)
+            return (datetime_from_isoformat(v.replace('/', '-')).date()
+                    if v else default)
+
+        start = _date('start', today - dt.timedelta(days=29))
+        end = _date('end', today)
+        if end < start:
+            start, end = end, start
+        default_gran, grans = granularities(start, end)
+        gran = kwargs.get('gran')
+        if gran not in grans:
+            gran = default_gran
+
+        conf = dm.get_config('queues').get(cluster, {}) if cluster else {}
+        layout = conf.get('layout', [])
+        groups_order = [g.get('label', g.get('id', '')) for g in layout]
+        group = kwargs.get('group') or ''
+        metric = kwargs.get('metric')
+        if metric not in METRICS:
+            metric = 'gpus'
+
+        return {
+            'dm': dm, 'dbc': dbc,
+            'clusters': clusters, 'clusters_with_data': withData,
+            'cluster': cluster, 'start_date': start, 'end_date': end,
+            'start': start.strftime('%Y/%m/%d'), 'end': end.strftime('%Y/%m/%d'),
+            'gran': gran, 'grans': grans, 'group': group,
+            'groups_order': groups_order, 'metric': metric,
+            'metrics': METRICS,
+            # Local datetimes of the period [start, end + 1 day)
+            'start_dt': dm.date(start),
+            'end_dt': dm.date(end + dt.timedelta(days=1)),
+        }
+
+    def _cluster_usage(**kwargs):
+        dc.check_user_access('usage_report')
+        f = _usage_filters(kwargs)
+        dm, dbc = f.pop('dm'), f.pop('dbc')
+        f['has_data'] = dbc is not None and f['cluster'] in f['clusters_with_data']
+        if f['has_data']:
+            f.update(usage_report(
+                dbc, f['cluster'], f['start_dt'], f['end_dt'], f['gran'],
+                lambda h: dm.dt_as_local(h).date(),
+                metric=f['metric'], group=f['group'] or None,
+                now=dm.now(), groups_order=f['groups_order']))
+            f['local'] = dm.dt_as_local
+        else:
+            f['groups'] = f['groups_order']
+        return f
+
+    @dc.content
+    def report_cluster_usage(**kwargs):
+        """ Cluster Usage report page: filters and the report content. """
+        return _cluster_usage(**kwargs)
+
+    @dc.content
+    def report_cluster_usage_content(**kwargs):
+        return _cluster_usage(**kwargs)
+
+    @dc.content
+    def report_cluster_usage_lab(**kwargs):
+        """ Dialog with the usage of the accounts of a lab. """
+        dc.check_user_access('usage_report')
+        f = _usage_filters(kwargs)
+        dbc = f['dbc']
+        lab = kwargs.get('lab', '')
+        rows = (usage_report_lab(dbc, f['cluster'], f['start_dt'], f['end_dt'],
+                                 lab, f['group'] or None) if dbc else [])
+        return {
+            'lab': lab, 'rows': rows, 'cluster': f['cluster'],
+            'group': f['group'], 'start_date': f['start_date'],
+            'end_date': f['end_date'],
+            'gpu_hours': sum(r['gpu_hours'] for r in rows),
+            'core_hours': sum(r['core_hours'] for r in rows),
+        }

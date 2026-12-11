@@ -1,0 +1,224 @@
+{# Cluster Usage report: filters (cluster, group, metric, time step and
+   period) above the report content, reloaded with
+   'report_cluster_usage_content'. The data comes from the cluster usage
+   database (emhub-cluster.sqlite), filled by emhub.data.cluster_snapshot.
+   Labs open the usage of their accounts ('report_cluster_usage_lab'). #}
+{% import "logbooks_macros.html" as lbm %}
+
+<div class="container-fluid dashboard-content lb-page">
+    <!-- Header -->
+    {% set title = "Cluster Usage" %}
+    {% include 'include_header.html' %}
+
+    {{ lbm.style() }}
+
+<style>
+.cu-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 10px 16px; }
+.cu-label { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.cu-label > span, .cu-k { font-size: 11px; font-weight: 600; color: #71748d; letter-spacing: .04em; text-transform: uppercase; line-height: 1.2; }
+.cu-label select { height: 28px; padding: 0 6px; font-size: 13px; }
+.cu-period { margin-left: auto; }
+.cu-seg { display: inline-flex; border: 1px solid #d5d8e3; border-radius: 6px; overflow: hidden; background: #fff; height: 28px; }
+.cu-seg button { border: 0; background: none; padding: 0 10px; font-size: 12.5px; color: #71748d; cursor: pointer; }
+.cu-seg button + button { border-left: 1px solid #d5d8e3; }
+.cu-seg button:hover:not(:disabled) { color: #3d405c; background: #f5f6fa; }
+.cu-seg button.active { background: #eef0ff; color: #3f4fe0; font-weight: 600; }
+.cu-seg button:disabled { color: #c2c4d2; cursor: default; }
+.cu-seg button:focus-visible { outline: 2px solid #5969ff; outline-offset: -2px; }
+.cu-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.cu-tile { padding: 9px 14px; min-width: 0; }
+.cu-v { font-size: 21px; font-weight: 600; color: #3d405c; font-variant-numeric: tabular-nums; line-height: 1.3; white-space: nowrap; }
+.cu-v small { font-size: 12px; font-weight: 500; color: #71748d; }
+.cu-note { font-size: 11.5px; color: #71748d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cu-meter { height: 4px; border-radius: 2px; background: #eef0f5; margin-top: 5px; overflow: hidden; }
+.cu-meter span { display: block; height: 4px; background: #5969ff; }
+.cu-card { padding: 10px 14px; min-width: 0; margin-top: 10px; }
+.cu-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 6px; }
+.cu-title { font-size: 13.5px; font-weight: 600; color: #3d405c; }
+.cu-sub { font-size: 11.5px; color: #71748d; }
+.cu-legend { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 12px; color: #3d405c; margin-left: auto; }
+.cu-sq { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
+/* Stacked bars: one column per time step, segments per lab */
+.cu-chart { position: relative; height: 145px; margin: 14px 0 0 38px; }
+.cu-grid { position: absolute; left: -38px; right: 0; border-top: 1px solid #eef0f5; }
+.cu-grid.cu-base { border-top-color: #d5d8e3; }
+.cu-grid span { position: absolute; left: 0; top: -15px; font-size: 10.5px; color: #71748d; font-variant-numeric: tabular-nums; }
+.cu-bars { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 3px; }
+.cu-col { flex: 1 1 0; min-width: 0; max-width: 56px; height: 100%; margin: 0 auto; display: flex; flex-direction: column-reverse; }
+.cu-col b { font-size: 10.5px; font-weight: 500; color: #71748d; text-align: center; white-space: nowrap; line-height: 14px; }
+.cu-seg-bar { display: block; width: 100%; border: 0; padding: 0; margin-top: 2px; cursor: pointer; min-height: 1px; }
+.cu-seg-bar:first-child { margin-top: 0; }
+.cu-seg-bar.cu-top { border-radius: 4px 4px 0 0; }
+.cu-seg-bar:hover { filter: brightness(0.85); }
+.cu-seg-bar:disabled { cursor: default; filter: none; }
+.cu-seg-bar:focus-visible { outline: 2px solid #3d405c; outline-offset: 1px; }
+.cu-col.cu-nodata { background: repeating-linear-gradient(135deg, #f4f5fa 0 4px, #fff 4px 8px); border-radius: 4px 4px 0 0; }
+.cu-xlabels { display: flex; gap: 3px; margin: 4px 0 0 38px; }
+.cu-xlabels span { flex: 1 1 0; min-width: 0; max-width: 56px; margin: 0 auto; text-align: center; font-size: 11px; color: #71748d; white-space: nowrap;
+    overflow: visible; display: flex; justify-content: center; }
+.cu-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 10px; }
+.cu-scroll { overflow-y: auto; max-height: calc(100vh - 642px); min-height: 150px; }
+.cu-table { width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.cu-table th { font-size: 11px; font-weight: 600; color: #71748d; padding: 3px 6px; border-bottom: 1px solid #e4e6ef; white-space: nowrap; text-align: right;
+    position: sticky; top: 0; background: #fff; }
+.cu-table td { padding: 4px 6px; border-top: 1px solid #f0f1f6; white-space: nowrap; text-align: right; color: #3d405c; }
+.cu-table th:first-child, .cu-table td:first-child { text-align: left; }
+.cu-table td.cu-left, .cu-table th.cu-left { text-align: left; }
+.cu-table tr.cu-all td { font-weight: 700; border-top: 1px solid #e4e6ef; }
+.cu-share { display: inline-block; width: 46px; height: 6px; border-radius: 3px; background: #eef0f5; vertical-align: 1px; margin-right: 5px; overflow: hidden; }
+.cu-share span { display: block; height: 6px; border-radius: 3px; }
+.cu-btn { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; max-width: 220px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.cu-btn:hover { color: #3f4fe0; text-decoration: underline; }
+.cu-btn:focus-visible { outline: 2px solid #5969ff; outline-offset: 1px; }
+.cu-red { color: #d6334b; font-weight: 600; }
+.cu-dim { color: #b5b8c8; }
+/* Groups: utilization, and per time step as small bars */
+.cu-group { border-top: 1px solid #f0f1f6; padding: 7px 0; }
+.cu-group:first-of-type { border-top: 0; }
+.cu-group-head { display: flex; align-items: baseline; gap: 8px; }
+.cu-group-name { font-size: 13px; font-weight: 600; color: #3d405c; }
+.cu-pct { margin-left: auto; font-size: 12px; color: #71748d; }
+.cu-pct b { font-size: 15px; color: #3d405c; font-variant-numeric: tabular-nums; }
+.cu-steps { display: flex; align-items: flex-end; gap: 2px; height: 26px; margin-top: 4px; border-bottom: 1px solid #e4e6ef; }
+.cu-steps span { flex: 1 1 0; max-width: 24px; background: #5969ff; border-radius: 2px 2px 0 0; min-height: 1px; }
+.cu-steps span.cu-none { background: none; }
+.cu-empty { padding: 26px 16px; color: #71748d; font-size: 13px; }
+.cu-empty code { font-size: 12px; }
+.cu-loading { opacity: .5; }
+@media (max-width: 1100px) { .cu-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cu-row { grid-template-columns: 1fr; } }
+</style>
+
+    <div class="lb-panel cu-filters">
+        <label class="cu-label"><span>Cluster</span>
+            <select id="cu-cluster" class="form-control form-control-sm" style="width: 150px">
+                {% for c in clusters %}
+                    <option value="{{ c }}" {{ 'selected' if c == cluster }}>{{ c }}{{ '' if c in clusters_with_data else ' (no data)' }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="cu-label"><span>Nodes</span>
+            <select id="cu-group" class="form-control form-control-sm" style="width: 150px">
+                <option value="">All groups</option>
+                {% for g in groups %}
+                    <option value="{{ g }}" {{ 'selected' if g == group }}>{{ g }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <div class="cu-label"><span>Metric</span>
+            <div class="cu-seg" role="group" aria-label="Metric">
+                {% for k, label in metrics.items() %}
+                    <button type="button" class="cu-metric {{ 'active' if k == metric }}" data-value="{{ k }}"
+                            aria-pressed="{{ 'true' if k == metric else 'false' }}" onclick="cuSet('metric', '{{ k }}')">{{ label }}</button>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="cu-label"><span>Step</span>
+            <div class="cu-seg" role="group" aria-label="Time step" id="cu-grans">
+                {% for g in ['day', 'month', 'year'] %}
+                    <button type="button" class="cu-gran {{ 'active' if g == gran }}" data-value="{{ g }}" {{ 'disabled' if g not in grans }}
+                            aria-pressed="{{ 'true' if g == gran else 'false' }}" onclick="cuSet('gran', '{{ g }}')">{{ g|capitalize }}</button>
+                {% endfor %}
+            </div>
+        </div>
+        <label class="cu-label cu-period"><span>Period</span>
+            <input class="form-control form-control-sm" type="text" id="cu-daterange" style="width: 190px" value="{{ start }} - {{ end }}" />
+        </label>
+    </div>
+
+    <div id="report-content">
+        {% include 'report_cluster_usage_content.html' %}
+    </div>
+</div>
+
+<div class="modal fade" id="cu-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
+        <div class="modal-content"></div>
+    </div>
+</div>
+
+<script>
+    var cuArgs = {
+        cluster: {{ cluster|tojson }},
+        group: {{ group|tojson }},
+        metric: {{ metric|tojson }},
+        gran: {{ gran|tojson }},
+        start: {{ start|tojson }},
+        end: {{ end|tojson }}
+    };
+    var cuLoad = 0;
+
+    $('#cu-daterange').daterangepicker({
+        locale: {format: 'YYYY/MM/DD', firstDay: 1},
+        opens: 'left',
+        ranges: {
+            'Last 7 Days': [moment().subtract(6, 'days'), moment()],
+            'Last 30 Days': [moment().subtract(29, 'days'), moment()],
+            'This Month': [moment().startOf('month'), moment().endOf('month')],
+            'Last Month': [moment().subtract(1, 'month').startOf('month'), moment().subtract(1, 'month').endOf('month')],
+            'Last 6 Months': [moment().subtract(6, 'months'), moment()],
+            'This Year': [moment().startOf('year'), moment().endOf('year')],
+            'Last Year': [moment().subtract(1, 'year').startOf('year'), moment().subtract(1, 'year').endOf('year')]
+        }
+    }, function (start, end) {
+        cuArgs.start = start.format('YYYY/MM/DD');
+        cuArgs.end = end.format('YYYY/MM/DD');
+        cuArgs.gran = null;  // the default one of the new period
+        updateReport();
+    });
+    $('#cu-cluster').on('change', function () {
+        cuArgs.cluster = $(this).val();
+        cuArgs.group = '';
+        updateReport(true);
+    });
+    $('#cu-group').on('change', function () {
+        cuArgs.group = $(this).val();
+        updateReport();
+    });
+
+    function cuSet(key, value) {
+        cuArgs[key] = value;
+        updateReport();
+    }
+
+    /* Reload the content; with `page` the whole page (another cluster has
+       other groups) */
+    function updateReport(page) {
+        var args = Object.assign({}, cuArgs);
+        if (!args.gran) delete args.gran;
+        if (page) {
+            get_ajax_content('report_cluster_usage', args).done(function (html) {
+                $('#main-content').html(html);
+            }).fail(ajax_request_failed);
+            return;
+        }
+        var load = ++cuLoad;
+        $('#report-content').addClass('cu-loading');
+        get_ajax_content('report_cluster_usage_content', args).done(function (html) {
+            if (load !== cuLoad) return;
+            $('#report-content').html(html).removeClass('cu-loading');
+            // The content tells the time steps of the period
+            var info = $('#cu-info').data();
+            cuArgs.gran = info.gran;
+            $('.cu-gran').each(function () {
+                var g = $(this).data('value');
+                $(this).prop('disabled', info.grans.indexOf(g) < 0)
+                    .toggleClass('active', g === info.gran).attr('aria-pressed', g === info.gran);
+            });
+            $('.cu-metric').each(function () {
+                var on = $(this).data('value') === cuArgs.metric;
+                $(this).toggleClass('active', on).attr('aria-pressed', on);
+            });
+        }).fail(ajax_request_failed);
+    }
+
+    /* Usage of the accounts of a lab */
+    function cuLab(lab) {
+        var content = $('#cu-modal .modal-content').empty()
+            .append('<div class="modal-body lb-muted" style="font-size: 13px">Loading…</div>');
+        $('#cu-modal').modal('show');
+        get_ajax_content('report_cluster_usage_lab', Object.assign({lab: lab}, cuArgs)).done(function (html) {
+            content.html(html);
+        }).fail(ajax_request_failed);
+    }
+</script>

@@ -219,6 +219,7 @@ class DataManager(DbManager):
 
         # Initialize main database
         dbPath = os.path.join(dataPath, dbName)
+        self._dbPath = dbPath
         self.init_db(dbPath, cleanDb=cleanDb, create=create)
 
         self._lastSession = None
@@ -237,6 +238,18 @@ class DataManager(DbManager):
     def _create_models(self):
         """ Function called from the init_db method. """
         create_data_models(self)
+
+    def get_cluster_db(self):
+        """ Database with the history of the cluster usage
+        (emhub-cluster.sqlite, filled by emhub.data.cluster_snapshot),
+        or None if it does not exist yet. """
+        from .data_cluster import DataCluster, cluster_db_path
+        path = cluster_db_path(self._dbPath)
+        if not os.path.exists(path):
+            return None
+        if getattr(self, '_db_cluster', None) is None:
+            self._db_cluster = DataCluster(path)
+        return self._db_cluster
 
     def log(self, log_type, log_name, *args, **kwargs):
         log_user_id = None if self._user is None else self._user.id
