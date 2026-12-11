@@ -41,7 +41,8 @@ import {
   type SliceBorder, type SliceContour, type SliceDrawing,
 } from "./maskDrawing";
 import {
-  PICK_COLOR, PICK_RADIUS, PICK_SELECTED_COLOR, hitPick, movePick, newPick, pickSection, pickVoxel, type VolumePick,
+  PICK_COLOR, PICK_RADIUS, PICK_SELECTED_COLOR, hitPick, movePick, newPick, pickSection, pickVoxel, strokePick,
+  type VolumePick,
 } from "./picking";
 import {
   HV,
@@ -651,8 +652,9 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
 
   // Each pick: the circle where the shown slice cuts its sphere, a fine
   // line with nothing inside (the particle shows through), in the color of
-  // its set: solid on the slice of its centre (where it is largest), dashed
-  // on the others. The selected one is thicker and in the color of the
+  // its set over a dark edge (strokePick: it shows on the light and on the
+  // dark grains): solid on the slice of its centre (where it is largest),
+  // dashed on the others. The selected one is thicker and in the color of the
   // selection (green, whatever its set: it stands out among the others),
   // with four ticks (a reticle), over the others
   const drawPicks = (a: Axis, v: View) => {
@@ -665,13 +667,12 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       if (!s) return;
       const [cx, cy] = toPx(v, s.h, s.v), r = s.r * k;
       if (cx < -r || cy < -r || cx > v.cw + r || cy > v.ch + r) return;
-      const color = pickColors?.[pk.set ?? 0] ?? PICK_COLOR;
-      ctx.strokeStyle = selected ? PICK_SELECTED_COLOR : color;
-      ctx.lineWidth = selected ? 2 : 1;
+      const color = selected ? PICK_SELECTED_COLOR : pickColors?.[pk.set ?? 0] ?? PICK_COLOR;
+      const width = selected ? 2.5 : 1.5;
       ctx.setLineDash(Math.abs(s.off) <= 0.5 ? [] : [4, 3]);
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, 2 * Math.PI);
-      ctx.stroke();
+      strokePick(ctx, color, width);
       if (selected) {
         const t = Math.min(5, r / 3);
         ctx.setLineDash([]);
@@ -680,7 +681,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
           ctx.moveTo(cx + ux * (r - t), cy + uy * (r - t));
           ctx.lineTo(cx + ux * (r + t), cy + uy * (r + t));
         }
-        ctx.stroke();
+        strokePick(ctx, color, width);
       }
     };
     ctx.save();

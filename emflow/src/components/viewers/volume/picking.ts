@@ -21,7 +21,21 @@ export const PICK_RADIUS = 8;
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
 /** Color of the picks without a set color. */
-export const PICK_COLOR = "#ffd43b";
+export const PICK_COLOR = "#ffd60a";
+
+/** Stroke the path of a pick marker so it shows on any tomogram: a dark
+ * line under the colored one. A tomogram is a grey noise with black and
+ * white grains of the size of the line, so a color alone is lost where the
+ * grains have its lightness; the dark edge gives the contrast on the light
+ * ones and the (light, saturated) color on the dark ones. */
+export function strokePick(ctx: CanvasRenderingContext2D, color: string, width: number) {
+  ctx.strokeStyle = "rgba(0, 0, 0, 0.7)";
+  ctx.lineWidth = width + 2;
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
 
 /** The color of the selected pick, whatever its set: one color for the
  * selection (a green that shows on the grey of a tomogram, where white is

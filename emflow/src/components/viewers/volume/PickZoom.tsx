@@ -11,7 +11,8 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import styles from "../VolumeViewer.module.css";
 import { HV, type Axis, type CropRequest, type Vec3, type VolumeCrop } from "./volumeMath";
 import {
-  PICK_COLOR, PICK_RADIUS, PICK_SELECTED_COLOR, movePick, newPick, pickSection, pickVoxel, type VolumePick,
+  PICK_COLOR, PICK_RADIUS, PICK_SELECTED_COLOR, movePick, newPick, pickSection, pickVoxel, strokePick,
+  type VolumePick,
 } from "./picking";
 
 type Props = {
@@ -113,13 +114,12 @@ export default function PickZoom(props: Props) {
       const cx = (s.h - h0) * k, cy = (s.v - v0) * k, r = s.r * k;
       if (cx < -r || cy < -r || cx > side + r || cy > side + r) return;
       o.globalAlpha = main ? 1 : 0.55;
-      const color = props.pickColors?.[pk.set ?? 0] ?? PICK_COLOR;
-      o.strokeStyle = main ? PICK_SELECTED_COLOR : color;
-      o.lineWidth = main ? 2 : 1;
+      const color = main ? PICK_SELECTED_COLOR : props.pickColors?.[pk.set ?? 0] ?? PICK_COLOR;
+      const width = main ? 2.5 : 1.5;
       o.setLineDash(Math.abs(s.off) <= 0.5 ? [] : [4, 3]);
       o.beginPath();
       o.arc(cx, cy, r, 0, 2 * Math.PI);
-      o.stroke();
+      strokePick(o, color, width);
       if (!main) return;
       const t = Math.min(8, r / 4);
       o.setLineDash([]);
@@ -128,7 +128,7 @@ export default function PickZoom(props: Props) {
         o.moveTo(cx + ux * (r - t), cy + uy * (r - t));
         o.lineTo(cx + ux * (r + t), cy + uy * (r + t));
       }
-      o.stroke();
+      strokePick(o, color, width);
     };
     o.save();
     picks?.forEach((pk, i) => { if (i !== selected) circle(pk, false); });

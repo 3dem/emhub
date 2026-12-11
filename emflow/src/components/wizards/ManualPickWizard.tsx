@@ -48,8 +48,11 @@ type Tomogram = {
 // The dialog body: the window but the dialog margins, title and actions
 const ROW_HEIGHT = "calc(100vh - 212px)";
 /** Colors of the labels, in their order, and of the picks without one. */
-// No green: it is the color of the selected pick (PICK_SELECTED_COLOR)
-const LABEL_COLORS = ["#f783ac", "#4dabf7", "#ffd43b", "#b197fc", "#ff9f1c", "#ff6b6b"];
+// Light, saturated colors (the viewer draws them over a dark edge), far
+// from each other. No green: it is the color of the selected pick
+// (PICK_SELECTED_COLOR); no cyan: the slice lines; no yellow: the picks
+// without a label
+const LABEL_COLORS = ["#ff4fd8", "#3ea6ff", "#ff8a00", "#b98cff", "#ff5a4f"];
 // The two lists: in light mode a darker border, a grey background and a
 // stronger selected row, so they stand apart as they do in dark mode
 const LIST_SX = (theme: Theme) => (theme.palette.mode === "light" ? {
@@ -59,7 +62,7 @@ const LIST_SX = (theme: Theme) => (theme.palette.mode === "light" ? {
     bgcolor: alpha(theme.palette.primary.main, 0.18),
   },
 } : {});
-const NO_LABEL_COLOR = "#ffd43b";
+const NO_LABEL_COLOR = "#ffd60a";
 // The draft of the picks in localStorage (keys start with "emflow:"); the
 // first key used is still read, so its drafts are not lost
 const DRAFT_PREFIX = "emflow:manualPick:draft:";
