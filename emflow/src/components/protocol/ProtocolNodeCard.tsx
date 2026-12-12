@@ -5,6 +5,11 @@ import { Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, 
 import DnsOutlinedIcon from "@mui/icons-material/DnsOutlined";
 import DesktopWindowsOutlinedIcon from "@mui/icons-material/DesktopWindowsOutlined";
 import PendingActionsOutlinedIcon from "@mui/icons-material/PendingActionsOutlined";
+import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
+import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
+import FolderPlusOutlinedIcon from "@mui/icons-material/CreateNewFolderOutlined";
+import NewProjectFromProtocolsDialog from "./NewProjectFromProtocolsDialog";
+import type { ProtocolExportInfo, ProtocolImportInfo } from "@/types/protocolNode";
 import type {
   CSSProperties,
   Dispatch,
@@ -153,6 +158,9 @@ type StatusNodeProps = {
     localPid?: string;
     localHost?: string;
     localScheduled?: boolean;
+    readOnly?: boolean;
+    importedFrom?: ProtocolImportInfo | null;
+    exportedTo?: ProtocolExportInfo[];
     tick?: number;
     numberOfSteps?: number;
     stepsDone?: number;
@@ -911,6 +919,8 @@ export default function ProtocolNodeCard({
   const canPasteWorkflow = Boolean(workflowClipboard?.workflow);
 
   const [exportBrowserOpen, setExportBrowserOpen] = useState(false);
+  // Protocols of "New Project from Selection" (dialog open if not empty)
+  const [newProjectProtocolIds, setNewProjectProtocolIds] = useState<string[]>([]);
   const [exportProtocolIds, setExportProtocolIds] = useState<string[]>([]);
 
   useEffect(() => {
@@ -1472,7 +1482,11 @@ export default function ProtocolNodeCard({
   const showExportItem = isMenuItemVisible("export");
   const showComputingItem = isMenuItemVisible("computingSummary") && !isProjectNode
     && typeof svc.getComputingSummaryUrl === "function";
-  const hasWorkflowMenu = showCopyItem || showPasteItem || showExportItem || showComputingItem;
+  const showNewProjectItem = isMenuItemVisible("newProject") && !isProjectNode
+    && typeof svc.createProjectFromProtocols === "function"
+    && typeof svc.checkNewProjectFromProtocols === "function";
+  const hasWorkflowMenu = showCopyItem || showPasteItem || showExportItem || showComputingItem
+    || showNewProjectItem;
 
   const FromIcon = graphDirection === "TB" ? ArrowDown : ArrowRight;
   const ToIcon = graphDirection === "TB" ? ArrowUp : ArrowLeft;
@@ -1690,6 +1704,17 @@ export default function ProtocolNodeCard({
       win?.close();
       toast.error(err instanceof Error ? err.message : String(err));
     }
+  }, [getSelectedProtocolIdsForExport, isProjectNode, normalizedProjectId]);
+
+  // New Project from Selection: the host creates a project linked to them
+  const handleNewProject = useCallback(() => {
+    if (isProjectNode || normalizedProjectId == null) return;
+    const protocolIds = getSelectedProtocolIdsForExport();
+    if (protocolIds.length === 0) {
+      toast.error("No protocols selected.");
+      return;
+    }
+    setNewProjectProtocolIds(protocolIds);
   }, [getSelectedProtocolIdsForExport, isProjectNode, normalizedProjectId]);
 
   const handleCloseExportDialog = useCallback(() => {
@@ -2899,6 +2924,16 @@ export default function ProtocolNodeCard({
                             </div>
                           </DropdownMenuItem>
                           )}
+                          {showNewProjectItem && (
+                          <DropdownMenuItem onSelect={() => handleNewProject()}>
+                            <div className={styles.menuRow}>
+                              <span className={styles.menuLeft}>
+                                <FolderPlusOutlinedIcon className={styles.menuItemIcon} />
+                                <span>New Project from Selection</span>
+                              </span>
+                            </div>
+                          </DropdownMenuItem>
+                          )}
                         </DropdownMenuSubContent>
                       </DropdownMenuSub>
                     )}
@@ -2990,6 +3025,39 @@ export default function ProtocolNodeCard({
                     >
                       {data.status}
                     </span>
+
+                    {data.readOnly && (
+                      <Tooltip
+                        title={`Read-only, imported from ${data.importedFrom?.source || "another project"}`
+                          + (data.importedFrom && data.importedFrom.locked === false
+                            ? " (not locked there anymore, it might change)" : "")
+                          + ". Duplicate it to have a copy that can be changed."}
+                        placement="top"
+                        arrow
+                        slotProps={{ popper: { sx: { zIndex: 26000 } } }}
+                      >
+                        <span className={styles.clusterJobPill} data-kind="readonly"
+                              aria-label="Read-only (imported)">
+                          <LockOutlinedIcon className={styles.clusterJobPillIcon} aria-hidden="true" />
+                        </span>
+                      </Tooltip>
+                    )}
+
+                    {(data.exportedTo?.length ?? 0) > 0 && (
+                      <Tooltip
+                        title={`Used by ${(data.exportedTo || []).map((e) => e.target).join(", ")}: `
+                          + "it can not be changed or deleted here."}
+                        placement="top"
+                        arrow
+                        slotProps={{ popper: { sx: { zIndex: 26000 } } }}
+                      >
+                        <span className={styles.clusterJobPill} data-kind="exported"
+                              aria-label="Used by other projects">
+                          <ShareOutlinedIcon className={styles.clusterJobPillIcon} aria-hidden="true" />
+                          {data.exportedTo!.length}
+                        </span>
+                      </Tooltip>
+                    )}
 
                     {(data.clusterJobId || data.localPid) && (() => {
                       // Cluster job id or, for jobs run locally, the process id
@@ -3410,6 +3478,16 @@ export default function ProtocolNodeCard({
                 </div>
               </ContextMenuItem>
               )}
+              {showNewProjectItem && (
+              <ContextMenuItem onClick={() => handleNewProject()}>
+                <div className={styles.menuRow}>
+                  <span className={styles.menuLeft}>
+                    <FolderPlusOutlinedIcon className={styles.menuItemIcon} />
+                    <span>New Project from Selection</span>
+                  </span>
+                </div>
+              </ContextMenuItem>
+              )}
             </ContextMenuSubContent>
           </ContextMenuSub>
         )}
@@ -3522,6 +3600,15 @@ export default function ProtocolNodeCard({
             </Button>
           </DialogActions>
         </Dialog>
+      ) : null}
+
+      {newProjectProtocolIds.length > 0 && normalizedProjectId != null ? (
+        <NewProjectFromProtocolsDialog
+          open
+          onClose={() => setNewProjectProtocolIds([])}
+          projectId={normalizedProjectId as Id}
+          protocolIds={newProjectProtocolIds}
+        />
       ) : null}
 
       {exportBrowserOpen && normalizedProjectId != null ? (

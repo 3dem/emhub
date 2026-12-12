@@ -58,6 +58,8 @@ from emhub.utils import (datetime_from_isoformat, datetime_to_isoformat,
                          send_json_data, send_error)
 from emhub.data.data_manager import SqlFilterError
 from emhub.data import workflow_store
+from emhub.data.processing.permissions import (can_edit_entry_processing,
+                                               can_edit_session_processing)
 from emhub.data.processing import (resolve_project_root, resolve_processing_path,
                                    project_file_path, absolute_project_path)
 from .api_viewers import *
@@ -1028,8 +1030,9 @@ def get_processing_project(**kwargs):
 def _check_can_edit_processing(root, entry_id=None, session_id=None):
     """ Raise unless the current user may change the processing project at
     root: edit the project of its tomo_processing entry (entry_id, or the
-    entries with that processing path), or the session whose OTF folder
-    it is (session_id).  A path with no entry is for managers only. """
+    entries with that processing path) or be an editor it is shared with,
+    or the session whose OTF folder it is (session_id).  A path with no
+    entry is for managers only. """
     root = os.path.abspath(root)
 
     if session_id:
@@ -1056,11 +1059,13 @@ def _check_can_edit_processing(root, entry_id=None, session_id=None):
     else:
         entries = [e for e in app.dm.get_entries(condition="type='tomo_processing'")
                    if _root(e) == root]
-    projects = [p for e in entries if (p := app.dm.get_project_by(id=e.project_id))]
-    if not (any(app.user.can_edit_project(p) for p in projects)
+    if not (any(can_edit_entry_processing(
+                    app.user, e, app.dm.get_project_by(id=e.project_id))
+                for e in entries)
             or (not entries and app.user.is_manager)):
-        raise Exception('Only the project owner, its collaborators and managers '
-                        'can launch jobs in this project')
+        raise Exception('Only the project owner, its collaborators, the users '
+                        'it is shared with as editors and managers can '
+                        'launch jobs in this project')
 
 
 def _check_can_edit_project(attrs):
@@ -1068,7 +1073,8 @@ def _check_can_edit_project(attrs):
     selected in attrs, checking the selectors in the same order as
     DataManager.get_processing_project does (path, entry_id, session_id):
     the session owner lab, the editors of the session or entry project and
-    managers. A path is checked as in _check_can_edit_processing. """
+    managers (and for an entry, the users it is shared with as editors).
+    A path is checked as in _check_can_edit_processing. """
     if 'path' in attrs:
         _check_can_edit_processing(resolve_project_root(attrs['path']))
 
@@ -1077,17 +1083,16 @@ def _check_can_edit_project(attrs):
         if entry is None:
             raise Exception(f"Invalid entry id: {attrs['entry_id']}")
         project = app.dm.get_project_by(id=entry.project_id)
-        if not (project and app.user.can_edit_project(project)):
-            raise Exception('Only the project owner, its collaborators and '
-                            'managers can change this processing project')
+        if not can_edit_entry_processing(app.user, entry, project):
+            raise Exception('Only the project owner, its collaborators, the '
+                            'users it is shared with as editors and managers '
+                            'can change this processing project')
 
     elif 'session_id' in attrs:
         session = app.dm.get_session_by(id=int(attrs['session_id']))
         if session is None:
             raise Exception(f"Invalid session id: {attrs['session_id']}")
-        project = session.project
-        if not (app.user.is_manager or app.user.same_pi(session.owner)
-                or (project is not None and app.user.can_edit_project(project))):
+        if not can_edit_session_processing(app.user, session):
             raise Exception('Only the session owner lab, the project editors '
                             'and managers can change this processing project')
 
@@ -1911,6 +1916,192 @@ def load_workflow():
     return handle_workflow(_load_workflow, edit=True)
 
 
+def _tomo_entries_by_root():
+    """ {project root: entry} of the tomo_processing entries. """
+    entries = {}
+    for e in app.dm.get_entries(condition="type='tomo_processing'"):
+        path = e.extra.get('data', {}).get('processing_path', '')
+        if path and (root := resolve_project_root(path)):
+            entries.setdefault(root, e)
+    return entries
+
+
+def _new_tomo_entry_root(processing_path):
+    """ Absolute root of a processing path for a new tomo_processing entry,
+    raise if it is empty or another entry has it. """
+    if not processing_path:
+        raise Exception("Missing 'processing_path'")
+    # Absolute or ~ only (also checked by the entry validation), before
+    # comparing it with the other projects
+    root = absolute_project_path(processing_path, 'Processing path')
+    if e := _tomo_entries_by_root().get(root):
+        raise Exception(f"There is already a tomo project (entry {e.id}) "
+                        f"for '{processing_path}'")
+    return root
+
+
+def _tomo_entry_project_id(attrs):
+    """ Project of a new tomo_processing entry: attrs['project_id'] (that
+    the user must be able to edit) or the default tomo project of the
+    current user (created if needed), as in the processing_tomo_list page. """
+    if project_id := attrs.get('project_id'):
+        project = app.dm.get_project_by(id=int(project_id))
+        if project is None:
+            raise Exception(f"Project {project_id} does not exist")
+        if not app.user.can_edit_project(project):
+            raise Exception(f"You can not add entries to project {project_id}")
+        return int(project_id)
+    return int(app.dc.get_data('pseudo_projects',
+                               entry_type='tomo_processing',
+                               project_type='processing_tomo'
+                               )['default_project_id'])
+
+
+def _project_link_entry(path):
+    """ {'path', 'entry_id', 'title'} of a project linked to this one (the
+    source of imported jobs or the target of exported ones). """
+    root = resolve_project_root(path) if path else None
+    entry = _tomo_entries_by_root().get(root) if root else None
+    title = entry.title if entry is not None else ''
+    return {
+        'path': path,
+        'entry_id': entry.id if entry is not None else None,
+        'title': title or os.path.basename(Path.rmslash(path or '')),
+    }
+
+
+@api_bp.route('/check_export_jobs', methods=['POST'])
+@flask_login.login_required
+def check_export_jobs():
+    """ Check if a new project can be created from the jobs run_ids of a
+    project (see /api/create_project_from_jobs): returns the jobs they also
+    need ('missing') and the ones that did not succeed ('not_succeeded'),
+    both empty if it can. Nothing is written. """
+    def _check(pp, pm, **attrs):
+        run_ids = [Path.rmslash(str(r)) for r in attrs.get('run_ids') or []]
+        if not run_ids:
+            raise Exception("Missing 'run_ids': select the jobs")
+        wf = pm.get_workflow()
+        unknown = [r for r in run_ids if not wf.hasJob(r)]
+        if unknown:
+            raise Exception(f"Unknown jobs: {', '.join(unknown)}")
+        # Next to this project, a name that is not used (no folder there and
+        # no entry for it, the folder of a project may have been deleted)
+        source = Path.rmslash(pp['project'].path)
+        taken = _tomo_entries_by_root()
+        suggested = f"{source}_jobs"
+        n = 2
+        while os.path.lexists(suggested) or suggested in taken:
+            suggested = f"{source}_jobs{n}"
+            n += 1
+        return {
+            'run_ids': run_ids,
+            'missing': pm.getMissingDependencies(run_ids),
+            'not_succeeded': [r for r in run_ids
+                              if wf.getJob(r)['status'] != 'Succeeded'],
+            'source_path': source,
+            'suggested_path': suggested,
+        }
+
+    return handle_workflow(_check)
+
+
+@api_bp.route('/create_project_from_jobs', methods=['POST'])
+@flask_login.login_required
+def create_project_from_jobs():
+    """ Create a new tomography processing project (a 'tomo_processing'
+    entry) from some jobs (run_ids) of a project (selected as in the other
+    workflow requests: entry_id, session_id or path). The new project, at
+    processing_path (it must not exist, its parent folder must), has links
+    to the folders of these jobs, with the same ids, and they are read-only
+    there; they can not be changed in this project while the new one uses
+    them (see emwrap ProjectManager.exportJobs and /api/release_export).
+    The jobs must have succeeded and include all the jobs they need.
+
+    Changing the source project is needed (its jobs are locked), so the
+    current user must be able to edit it. The entry (title, description) goes to
+    project_id or to the default tomo project of the current user. """
+    def _create(pp, pm, **attrs):
+        run_ids = attrs.get('run_ids') or []
+        if not run_ids:
+            raise Exception("Missing 'run_ids': select the jobs")
+        processing_path = (attrs.get('processing_path') or '').strip()
+        root = _new_tomo_entry_root(processing_path)
+        if os.path.lexists(root):
+            raise Exception(f"The folder of the new project already exists: "
+                            f"{processing_path}")
+        project_id = _tomo_entry_project_id(attrs)
+
+        user = app.user.email or app.user.name or str(app.user.id)
+        new_pm = pm.exportJobs(run_ids, root, user=user)
+        source = {'path': pp['project'].path,
+                  'jobs': [j.id for j in new_pm.get_workflow().jobs()]}
+        for key in ('entry_id', 'session_id'):
+            if attrs.get(key):
+                source[key] = int(attrs[key])
+        entry_attrs = {
+            'type': 'tomo_processing',
+            'project_id': project_id,
+            'title': attrs.get('title') or os.path.basename(root),
+            'description': attrs.get('description') or '',
+            'extra': {'data': {
+                'processing_path': processing_path,
+                'data_path': '',
+                'share_table': [],
+                'source': source,
+            }}
+        }
+        try:
+            load_validate_func(entry_attrs)
+            entry = app.dm.create_entry(**entry_attrs)
+        except Exception:
+            # Only links are removed (rmtree does not follow them), the
+            # exports of the source are released when its jobs are checked
+            import shutil
+            shutil.rmtree(root, ignore_errors=True)
+            raise
+        return {'entry': entry.json(),
+                'protocols': pp['project'].get_workflow(update=True, widget=True)}
+
+    return handle_workflow(_create, edit=True)
+
+
+@api_bp.route('/get_job_links', methods=['POST'])
+@flask_login.login_required
+def get_job_links():
+    """ Jobs of a project shared with other projects: the imported ones
+    (read-only links to the jobs of another project) and the exported ones
+    (used by other projects, locked here), with the entries of these
+    projects. Nothing is written. """
+    def _links(pp, pm, **attrs):
+        links = pm.getJobLinks()
+        for info in links['imported'].values():
+            info['project'] = _project_link_entry(info['source'])
+        for records in links['exported'].values():
+            for r in records:
+                r['project'] = _project_link_entry(r['target'])
+        return links
+
+    return handle_workflow(_links)
+
+
+@api_bp.route('/release_export', methods=['POST'])
+@flask_login.login_required
+def release_export():
+    """ Release an export (export_id) of a project: its jobs can be changed
+    or deleted again, the other project keeps its links to them (still
+    read-only there). Only who can edit the project. """
+    def _release(pp, pm, **attrs):
+        export_id = attrs.get('export_id')
+        if not export_id:
+            raise Exception("Missing 'export_id'")
+        pm.releaseExport(export_id)
+        return {'released': export_id,
+                'protocols': pp['project'].get_workflow(update=True, widget=True)}
+
+    return handle_workflow(_release, edit=True)
+
+
 @api_bp.route('/create_tomo_project', methods=['POST'])
 @flask_login.login_required
 def create_tomo_project():
@@ -1926,29 +2117,8 @@ def create_tomo_project():
     """
     def _handle(**attrs):
         processing_path = (attrs.get('processing_path') or '').strip()
-        if not processing_path:
-            raise Exception("Missing 'processing_path'")
-
-        # Absolute or ~ only (also checked by the entry validation), before
-        # comparing it with the other projects
-        root = absolute_project_path(processing_path, 'Processing path')
-        for e in app.dm.get_entries(condition="type='tomo_processing'"):
-            path = e.extra.get('data', {}).get('processing_path', '')
-            if path and resolve_project_root(path) == root:
-                raise Exception(f"There is already a tomo project (entry {e.id}) "
-                                f"for '{processing_path}'")
-
-        if project_id := attrs.get('project_id'):
-            project = app.dm.get_project_by(id=int(project_id))
-            if project is None:
-                raise Exception(f"Project {project_id} does not exist")
-            if not app.user.can_edit_project(project):
-                raise Exception(f"You can not add entries to project {project_id}")
-        else:
-            project_id = app.dc.get_data('pseudo_projects',
-                                         entry_type='tomo_processing',
-                                         project_type='processing_tomo'
-                                         )['default_project_id']
+        _new_tomo_entry_root(processing_path)
+        project_id = _tomo_entry_project_id(attrs)
 
         entry_attrs = {
             'type': 'tomo_processing',

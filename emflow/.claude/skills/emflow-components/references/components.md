@@ -84,9 +84,25 @@ Expected behavior:
 - **Node menu** items (`types/protocol-node-menu-items.ts`): open, browse,
   rename, duplicate, copyWorkflow, pasteWorkflow, delete, restart, continue,
   reset, stop, selectFrom, selectTo, collapse, manageTags, export,
-  computingSummary, upload, nextSteps. Visibility comes from `svc.getContextMenuVisibilityPolicy()`
-  (`collapse` is shown unless `false`); hidden items must not be reachable by
-  shortcut either.
+  computingSummary, newProject, upload, nextSteps. Visibility comes from `svc.getContextMenuVisibilityPolicy()`
+  (`collapse`, `computingSummary` and `newProject` are shown unless `false`);
+  hidden items must not be reachable by shortcut either. EMhub hides the items
+  that change the project (rename, duplicate, paste, delete, stop, manageTags,
+  newProject) for users who can only see it (`project_details.can_edit`).
+- **Protocols shared with other projects** (`readOnly`, `importedFrom`,
+  `exportedTo` of a protocol, `ProtocolImportInfo` / `ProtocolExportInfo` in
+  `types/protocolNode.ts`): "Workflow > New Project from Selection" (only with
+  `svc.checkNewProjectFromProtocols` and `svc.createProjectFromProtocols`)
+  opens `NewProjectFromProtocolsDialog` for the selected protocols: it lists
+  the missing ones they need ("Add them") and the not succeeded ones (Create
+  disabled), the title and the folder (suggested by the host), and shows a
+  link to the new project. In the new project the protocols are `readOnly`
+  (links to the source): a lock pill in the node footer, a banner in the form
+  and Save / Launch disabled (Duplicate gives a copy to change). In the
+  source they are locked while it uses them (`exportedTo`): a share pill with
+  their count in the footer, a banner per export in the form with Release
+  (`svc.releaseProtocolExport`, after a confirm) and Save / Launch disabled.
+  The form also disables them when `info.canEdit === false`.
 - **Collapsed groups** (tree views only): "Collapse" (jobs with children,
   `data.canCollapse`) hides the subtree of a job, the jobs of "Select from".
   `collapseProtocols` (`graph_utils.ts`) removes them at the start of the
@@ -122,9 +138,10 @@ Expected behavior:
   `{status, errors, workflow}` update the graph.
 - **Copy / paste protocols** (Mod+C / Mod+V on one or more selected
   nodes; node menus "Workflow" submenu with Duplicate, "Copy", "Paste" and
-  Export, with their shortcuts, and "Computing Summary" (only with
+  Export, with their shortcuts, "Computing Summary" (only with
   `svc.getComputingSummaryUrl`: opens the returned host page in a new tab
-  for the selected protocols); canvas menu "Paste" with its shortcut): copy calls
+  for the selected protocols) and "New Project from Selection" (see
+  Protocols shared with other projects); canvas menu "Paste" with its shortcut): copy calls
   `exportWorkflowProtocols` with the selected protocols (from a node menu,
   the clicked node alone when it is not selected) and keeps the result in
   `components/projects/workflowClipboard.ts` (localStorage key

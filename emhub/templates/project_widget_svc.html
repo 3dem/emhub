@@ -96,6 +96,13 @@ function buildProtocolInfo(jobId, jobType, jobNode) {
     stderrLog: null,
     stdoutLog: null,
     color: "#D2F5CB",
+    // Shared with other projects: an imported job is read-only (a link to
+    // the job of another project), an exported one is used elsewhere
+    readOnly: !!(jobNode && jobNode.readOnly),
+    importedFrom: jobNode ? (jobNode.importedFrom || null) : null,
+    exportedTo: jobNode ? (jobNode.exportedTo || []) : [],
+    // The user can only see the project (the server checks it anyway)
+    canEdit: project_details.can_edit !== false,
     executeMode: {
       launch: {
         label: 'Launch',
@@ -974,28 +981,79 @@ var svc = {
   },
 
   async getContextMenuVisibilityPolicy(projectId) {
+    // Users who can only see the project do not get the items that change it
+    var canEdit = project_details.can_edit !== false;
     return {
       open: true,
       browse: true,
-      rename: true,
-      duplicate: true,
+      rename: canEdit,
+      duplicate: canEdit,
       copyWorkflow: true,
-      pasteWorkflow: true,
-      delete: true,
+      pasteWorkflow: canEdit,
+      delete: canEdit,
       restart: false,
       continue: false,
       reset: false,
-      stop: true,
+      stop: canEdit,
       selectFrom: true,
       selectTo: true,
       collapse: true,
-      manageTags: true,
+      manageTags: canEdit,
       openProtocolClass: true,
       export: true,
       computingSummary: true,
+      newProject: canEdit,
       upload: false,
       nextSteps: false,
     };
+  },
+
+  // Workflow > New Project from Selection: what the selected jobs also
+  // need, the ones that did not succeed and a folder for the new project
+  async checkNewProjectFromProtocols(projectId, protocolIds) {
+    var data = await workflowsRequest(Api.urls.check_export_jobs,
+                                      { run_ids: protocolIds });
+    var check = data.workflow;
+    return {
+      missing: check.missing || [],
+      notSucceeded: check.not_succeeded || [],
+      suggestedPath: check.suggested_path || '',
+    };
+  },
+
+  // A new tomo project with links to the jobs (read-only there), they are
+  // locked here while it uses them
+  async createProjectFromProtocols(projectId, payload) {
+    var data = await workflowsRequest(Api.urls.create_project_from_jobs, {
+      run_ids: payload.protocolIds,
+      processing_path: payload.path,
+      title: payload.title || '',
+      description: payload.description || '',
+    });
+    var result = data.workflow;
+    if (result.protocols) {
+      project_details.protocols = result.protocols;
+      cache.refresh();
+    }
+    var entry = result.entry || {};
+    return {
+      url: entry.id != null
+        ? "{{ url_for_content('tomo_session') }}" + '&tomo_session_id=' + encodeURIComponent(entry.id)
+        : null,
+      title: entry.title || '',
+      workflow: project_details.protocols,
+    };
+  },
+
+  // Release an export: the jobs can be changed or deleted here again
+  async releaseProtocolExport(projectId, exportId) {
+    var data = await workflowsRequest(Api.urls.release_export,
+                                      { export_id: exportId });
+    if (data.workflow && data.workflow.protocols) {
+      project_details.protocols = data.workflow.protocols;
+      cache.refresh();
+    }
+    return { status: 0, errors: [], workflow: project_details.protocols };
   },
 
   async renameProtocol(projectId, protocolId, payload) {

@@ -352,9 +352,12 @@ def register_content(dc):
             'get_project_args': ppDict['args']
         }
 
-    def _get_project_widget_data(data, project_id, project_path, entry_extra=None):
+    def _get_project_widget_data(data, project_id, project_path, entry_extra=None,
+                                 can_edit=False):
         """ Add the data needed by the project widget (project_widget.html)
-        to the processing content data of a project. """
+        to the processing content data of a project. can_edit: if the
+        current user can change the project (otherwise the page is shown
+        read-only, the server checks it anyway). """
         pp = data['processing_project']
         pm = pp.project
         protocols = pp.get_workflow(widget=True)
@@ -367,7 +370,8 @@ def register_content(dc):
             "status": "active",
             "path": project_path,
             'protocols': protocols,
-            'tags': pm.getLabels()
+            'tags': pm.getLabels(),
+            'can_edit': bool(can_edit),
         }
 
         from emhub.data.widget_menu import get_widget_menu, fix_widget_menu_icons
@@ -403,7 +407,10 @@ def register_content(dc):
         # with open(f'project_{project_id}.json', 'w') as f:
         #     json.dump(project_details, f, indent=4)
 
-        return _get_project_widget_data(data, project_id, project_path, entry.extra)
+        from emhub.data.processing.permissions import can_edit_entry_processing
+        return _get_project_widget_data(
+            data, project_id, project_path, entry.extra,
+            can_edit=can_edit_entry_processing(dc.app.user, entry))
 
     @dc.content
     def session_workflow(**kwargs):
@@ -421,7 +428,10 @@ def register_content(dc):
         data = _get_project_widget_processing(session_id=session_id)
         project_path = data['processing_project'].path
         data['session'] = session
-        data = _get_project_widget_data(data, session_id, project_path)
+        from emhub.data.processing.permissions import can_edit_session_processing
+        data = _get_project_widget_data(
+            data, session_id, project_path,
+            can_edit=can_edit_session_processing(dc.app.user, session))
         # Links from the widget (e.g. the OTF dashboard) go to the session
         data['project_details']['session_id'] = session_id
         return data

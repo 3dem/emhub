@@ -689,6 +689,14 @@ class RelionSessionData(SessionData):
             "PROJECT": root
         }
 
+        # Jobs shared with other projects (see emwrap project_links)
+        try:
+            jobLinks = self.project.getJobLinks()
+        except Exception as e:
+            print(f"{Pretty.now()} ERROR reading the job links of {self.path}: {e}",
+                  flush=True)
+            jobLinks = {'imported': {}, 'exported': {}}
+
         for job in workflow.jobs():
             parents = [i.parent.id for i in job.inputs]
             children = []
@@ -751,6 +759,12 @@ class RelionSessionData(SessionData):
                 "isInteractive": False,
                 "numberOfSteps": 1,
                 "stepsDone": 1,
+                # Read-only link to a job of another project (importedFrom:
+                # source, created, user, locked: the source can not change it)
+                "readOnly": job.id in jobLinks['imported'],
+                "importedFrom": jobLinks['imported'].get(job.id),
+                # Used by other projects (target, id...), locked here
+                "exportedTo": jobLinks['exported'].get(job.id, []),
             }
 
             if not parents:

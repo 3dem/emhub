@@ -168,6 +168,30 @@ class TestMcpServer(unittest.TestCase):
         self.assertEqual(c['attrs'], {'processing_path': '/data/tomo/p1',
                                       'data_path': '/data/raw'})
 
+    def test_project_from_jobs(self):
+        mcp, client = self._server(['processing'], roles=['user'], results={
+            'create_project_from_jobs': {'entry': {'id': 7}, 'protocols': {}},
+            'release_export': {'released': 'abc', 'protocols': {}}})
+        r = _tool_result(mcp, 'processing_create_project_from_jobs',
+                         entry_id=5, run_ids=['External/job001'],
+                         processing_path='/data/tomo/p2', title='P2')
+        c = client.calls[-1]
+        self.assertEqual(c['method'], 'create_project_from_jobs')
+        self.assertEqual(c['key'], 'workflow')
+        self.assertEqual(c['attrs'], {'entry_id': 5,
+                                      'run_ids': ['External/job001'],
+                                      'processing_path': '/data/tomo/p2',
+                                      'title': 'P2'})
+        self.assertEqual(r, {'entry': {'id': 7}})
+
+        _call_tool(mcp, 'processing_get_job_links', entry_id=5)
+        self.assertEqual(client.calls[-1]['method'], 'get_job_links')
+        r = _tool_result(mcp, 'processing_release_export', entry_id=5,
+                         export_id='abc')
+        self.assertEqual(client.calls[-1]['attrs'],
+                         {'entry_id': 5, 'export_id': 'abc'})
+        self.assertEqual(r, {'released': 'abc'})
+
     def test_duplicate_and_copy_jobs(self):
         dup = {'protocols': {}, 'duplicated': [
             {'sourceId': 'CtfFind/job003/', 'newId': 'CtfFind/job009/'}]}
