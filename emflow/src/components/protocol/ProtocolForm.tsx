@@ -20,6 +20,7 @@ import {
   FormControl,
   InputLabel,
   Select,
+  Alert,
 } from "@mui/material";
 import styles from "./ProtocolForm.module.css";
 import {
@@ -35,6 +36,7 @@ import TableParamRow from "./TableParamRow";
 import ParamRow from "./ParamRow";
 import OutputSelectorDialog from "./OutputSelectorDialog";
 import { useProjectService } from "@/ProjectServiceContext";
+import { useProjectRefresh } from "@/context/ProjectRefreshContext";
 import RemoteFileDialog from "@/components/files/RemoteFileDialog";
 import ExecuteModeButton from "./ExecuteModeButton";
 import { useProtocolLogs } from "@/hooks/useProtocolLogs";
@@ -346,6 +348,38 @@ export default function ProtocolForm({
   const isProtocolActive = ["launched", "running", "scheduled"].includes(
     String(protocolDetails.status ?? "").trim().toLowerCase()
   );
+
+  // Protocols shared with other projects (info from the host): an imported
+  // one is read-only (a link to the protocol of another project), an
+  // exported one is used by other projects and can not be changed here
+  // until released. canEdit false: the user can only see the project.
+  const refreshProject = useProjectRefresh();
+  const [releasedExports, setReleasedExports] = useState<string[]>([]);
+  const [releasingExport, setReleasingExport] = useState<string | null>(null);
+  const isReadOnly = !!(info as any)?.readOnly;
+  const importedFrom = (info as any)?.importedFrom ?? null;
+  const canEditProject = (info as any)?.canEdit !== false;
+  const lockedExports: { id: string; target: string; created?: string; user?: string }[] =
+    (Array.isArray((info as any)?.exportedTo) ? (info as any).exportedTo : [])
+      .filter((e: any) => e && !releasedExports.includes(String(e.id)));
+  const editBlocked = isReadOnly || !canEditProject || lockedExports.length > 0;
+
+  const handleReleaseExport = async (exportId: string, target: string) => {
+    if (!svc.releaseProtocolExport) return;
+    if (!window.confirm(
+      `Release this job for ${target}?\n\nIt can then be changed or deleted here, `
+      + "and the other project might stop working.")) return;
+    setReleasingExport(exportId);
+    try {
+      await svc.releaseProtocolExport(projectId, exportId);
+      setReleasedExports((prev) => [...prev, exportId]);
+      refreshProject();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setReleasingExport(null);
+    }
+  };
 
   // Exit animation state
   const [isClosing, setIsClosing] = useState(false);
@@ -2644,6 +2678,44 @@ export default function ProtocolForm({
       />
 
 
+      {(isReadOnly || !canEditProject || lockedExports.length > 0) && (
+        <Box sx={{ px: 2, pt: 1, display: "flex", flexDirection: "column", gap: 0.5,
+                   "& .MuiAlert-root": { py: 0, fontSize: "0.8rem", wordBreak: "break-word" } }}>
+          {isReadOnly ? (
+            <Alert severity="info">
+              Read-only: imported from {importedFrom?.source || "another project"}.
+              {importedFrom && importedFrom.locked === false
+                ? " That project does not lock it anymore, it might change."
+                : ""}{" "}
+              Duplicate it to have a copy that can be changed.
+            </Alert>
+          ) : !canEditProject ? (
+            <Alert severity="info">You can only see this project.</Alert>
+          ) : null}
+          {!isReadOnly && lockedExports.map((e) => (
+            <Alert
+              key={e.id}
+              severity="warning"
+              action={canEditProject && svc.releaseProtocolExport ? (
+                <Button
+                  color="inherit"
+                  size="small"
+                  sx={{ whiteSpace: "nowrap", wordBreak: "normal", flexShrink: 0 }}
+                  disabled={releasingExport !== null}
+                  onClick={() => void handleReleaseExport(String(e.id), e.target)}
+                >
+                  {releasingExport === e.id ? "Releasing..." : "Release"}
+                </Button>
+              ) : undefined}
+            >
+              <span title={[e.user, e.created].filter(Boolean).join(", ")}>
+                Used by {e.target}, it can not be changed or deleted here.
+              </span>
+            </Alert>
+          ))}
+        </Box>
+      )}
+
       {/* FOOTER */}
       <div className={styles.formFooter}>
         <Button
@@ -2661,6 +2733,7 @@ export default function ProtocolForm({
           onClick={handleSave}
           disabled={
             isBusy ||
+            editBlocked ||
             protocolDetails.status === "running" ||
             protocolDetails.status === "scheduled"
           }
@@ -2675,7 +2748,7 @@ export default function ProtocolForm({
             selectedMode={selectedExecuteMode}
             onSelectedModeChange={setSelectedExecuteMode}
             onExecute={handleExecute}
-            disabled={isBusy || isProtocolActive}
+            disabled={isBusy || isProtocolActive || editBlocked}
             loading={isExecuting}
           />
 
@@ -2685,7 +2758,7 @@ export default function ProtocolForm({
             startIcon={isExecuting ? <CircularProgress size={16} color="inherit" /> : <ExecuteIcon />}
             color="success"
             onClick={() => handleExecute("launch")}
-            disabled={isBusy || isProtocolActive}
+            disabled={isBusy || isProtocolActive || editBlocked}
             sx={{ textTransform: "none" }}
           >
             {isExecuting ? "Processing..." : "Launch"}

@@ -900,13 +900,33 @@ function fakeClusterJobInspection(protocolId) {
   };
 }
 
+// Protocols shared with other projects (New Project from Selection): the
+// first one is used by another project (locked here), the second one is
+// read-only (imported from another project), unless released
+const fakeReleasedExports = new Set();
+function withFakeProjectLinks(project) {
+  const ids = Object.keys(project.protocols || {}).filter((id) => id !== "PROJECT");
+  const exported = project.protocols[ids[0]];
+  if (exported && !fakeReleasedExports.has("fake-export")) {
+    exported.exportedTo = [{ id: "fake-export", target: "/data/projects/Other_jobs",
+                             created: "2026-12-11 10:00:00", user: "someone@example.org" }];
+  }
+  const imported = project.protocols[ids[1]];
+  if (imported) {
+    imported.readOnly = true;
+    imported.importedFrom = { id: "fake-import", source: "/data/projects/Source", locked: true };
+  }
+  return project;
+}
+
 export function createFakeService() {
   return {
     fetchList: async () => [],
 
     fetchProject: async () => {
       log("fetchProject");
-      return withFakeClusterJobIds(withFakeOutputPrefixes(structuredClone(workflow)));
+      return withFakeProjectLinks(
+        withFakeClusterJobIds(withFakeOutputPrefixes(structuredClone(workflow))));
     },
 
     fetchProtocolDetails: async (projectId, protocolId) => {
@@ -918,6 +938,9 @@ export function createFakeService() {
         data.values = prot.values;
         data.form = forms[prot.info.protocolClassName] ?? {};
       }
+      const node = withFakeProjectLinks(structuredClone(workflow)).protocols[protocolId] ?? {};
+      Object.assign(data.info, { readOnly: !!node.readOnly, importedFrom: node.importedFrom ?? null,
+                                 exportedTo: node.exportedTo ?? [] });
       return data;
     },
 
@@ -1375,6 +1398,29 @@ export function createFakeService() {
                   "ts_export_particles.diameter": outputs.diameter },
         warnings: outputs.out_box % 2 ? [`The output box size (${outputs.out_box} px) is odd.`] : [],
       };
+    },
+
+    checkNewProjectFromProtocols: async (projectId, protocolIds) => {
+      log("checkNewProjectFromProtocols", protocolIds);
+      // The parents of the selected ones, not selected (one level is enough here)
+      const missing = new Set();
+      for (const id of protocolIds) {
+        for (const p of workflow.protocols[id]?.parents ?? []) {
+          if (p !== "PROJECT" && !protocolIds.includes(p)) missing.add(p);
+        }
+      }
+      return { missing: [...missing], notSucceeded: [], suggestedPath: `${workflow.path}_jobs` };
+    },
+
+    createProjectFromProtocols: async (projectId, payload) => {
+      log("createProjectFromProtocols", payload);
+      return { url: null, title: payload.title || payload.path.split("/").pop() };
+    },
+
+    releaseProtocolExport: async (projectId, exportId) => {
+      log("releaseProtocolExport", exportId);
+      fakeReleasedExports.add(exportId);
+      return { status: 0, errors: [] };
     },
 
     getContextMenuVisibilityPolicy: async () => ({

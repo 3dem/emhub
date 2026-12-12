@@ -1110,6 +1110,34 @@ export type ProtocolTagIdsResult = {
 // UI policies (project-level)
 // ─────────────────────────────────────────────────────────────────────────────
 
+// ─────────────────────────────────────────────────────────────────────────────
+// New project from some protocols (linked, read-only there)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type NewProjectFromProtocolsCheck = {
+  // Protocols needed by the selected ones (also indirectly) not selected
+  missing: string[];
+  // Selected protocols that did not succeed (only succeeded ones can be used)
+  notSucceeded: string[];
+  // Default folder of the new project (it must not exist)
+  suggestedPath?: string;
+};
+
+export type NewProjectFromProtocolsPayload = {
+  protocolIds: string[];
+  path: string;
+  title?: string;
+  description?: string;
+};
+
+export type NewProjectFromProtocolsResult = {
+  // Page of the new project
+  url?: string | null;
+  title?: string;
+  // Refreshed protocols of this project (now locked), as the other actions
+  workflow?: any;
+};
+
 export type ContextMenuVisibilityPolicy = {
   delete: boolean;
   nextSteps: boolean;
@@ -1128,6 +1156,10 @@ export type ContextMenuVisibilityPolicy = {
   selectTo: boolean,
   // Collapse a subtree into a group node (shown unless false)
   collapse?: boolean,
+  // Workflow > Computing Summary / New Project from Selection (shown
+  // unless false, when the service implements their methods)
+  computingSummary?: boolean,
+  newProject?: boolean,
   stop: boolean,
   upload: boolean,
 };
@@ -1712,6 +1744,19 @@ export interface ProjectService<
   // computing resources (node, queue, CPUs, GPUs, memory) used by the given
   // protocols, opened from the node menu "Workflow > Computing Summary".
   getComputingSummaryUrl?(projectId: Id, protocolIds: Id[]): Promise<string>;
+
+  // Optional (without them the menu item is hidden): a new project from the
+  // selected protocols, linked to them (read-only there, they can not be
+  // changed here while it uses them), from the node menu
+  // "Workflow > New Project from Selection". check: what is missing to
+  // create it (protocols they need, not succeeded ones), nothing is written.
+  checkNewProjectFromProtocols?(projectId: Id, protocolIds: Id[]): Promise<NewProjectFromProtocolsCheck>;
+  createProjectFromProtocols?(projectId: Id, payload: NewProjectFromProtocolsPayload): Promise<NewProjectFromProtocolsResult>;
+
+  // Optional: release an export (ProtocolExportInfo.id) of protocols used by
+  // another project, so they can be changed or deleted here again. Returns
+  // the refreshed protocols, as the other workflow actions.
+  releaseProtocolExport?(projectId: Id, exportId: string): Promise<any>;
 
   writeRemoteFile(
     projectId: Id,

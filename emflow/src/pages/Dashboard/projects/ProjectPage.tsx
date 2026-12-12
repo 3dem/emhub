@@ -1456,6 +1456,9 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
           selectFrom: Boolean(remotePolicy.selectFrom),
           selectTo: Boolean(remotePolicy.selectTo),
           collapse: remotePolicy.collapse !== false,
+          // Shown unless the host hides them (and implements their methods)
+          computingSummary: remotePolicy.computingSummary !== false,
+          newProject: remotePolicy.newProject !== false,
           stop: Boolean(remotePolicy.stop),
           upload: Boolean(remotePolicy.upload),
         };
