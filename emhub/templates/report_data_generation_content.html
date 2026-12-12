@@ -4,6 +4,8 @@
    session sizes and SPA vs tomography. Sizes in decimal TB (10^12 bytes).
    Every bar, row and dataset opens its sessions (dgSessions). #}
 
+{% import "entry_macros.html" as macros %}
+
 {% macro sq(color) -%}<span class="dg-sq" style="background: {{ color }}"></span>{%- endmacro %}
 {% macro num(v, d=2) -%}{{ ('{:,.%df}' % d).format(v) }}{%- endmacro %}
 
@@ -183,7 +185,8 @@
             <tbody>
                 {% for it in largest %}
                     <tr>
-                        <td class="dg-name" style="max-width: 150px">{{ sq(colors[it.rid]) }}{% if it.can_view %}<a href="{{ url_for_content('session_default', session_id=it.session.id) }}" target="_blank" rel="noopener" title="{{ it.session.name }} · {{ it.resource }}">{{ it.session.shortname }}</a>{% else %}<span title="Session of another lab · {{ it.resource }}">{{ it.session.shortname }}</span>{% endif %}</td>
+                        {# As macros.session (as in the sessions dialog): the type and the badge #}
+                        <td style="max-width: 160px"><span class="dg-ses" title="{{ it.session.name }} · {{ it.resource }}{{ '' if it.can_view else ' · Session of another lab' }}">{{ sq(colors[it.rid]) }}{% if it.can_view %}{{ macros.session(it.session) }}{% else %}{{ macros.session_type(it.session) }}<span class="badge badge-light">{{ it.session.shortname }}</span>{% endif %}</span></td>
                         <td class="dg-left" style="max-width: 90px" title="{{ it.owner.name if it.owner }}">{{ (it.group.label|shortname) if it.group else '–' }}</td>
                         <td>{{ it.date.strftime('%b %-d') }}</td>
                         <td>{{ '{:,}'.format(it.images) }}</td>
@@ -245,4 +248,6 @@
     dgGran = {{ gran|tojson }};
     dgMetric = {{ metric_view|tojson }};
     if (typeof dgChartView === 'function') dgChartView();
+    // Sessions open in a new window, keeping the report
+    $('.dg-ses a[href]').attr({target: '_blank', rel: 'noopener'});
 </script>

@@ -1043,7 +1043,7 @@ def register_content(dc):
     def _data_generation_filters(kwargs):
         """ Filters of the Data Generation report: period (local dates,
         this year by default), dashboards and instruments with sessions
-        (microscopes and FIB-SEMs), the selected ones, their chart colours
+        (microscopes and FIB-SEMs), the selected ones
         and the time step ('day', 'month' or 'year') of the charts. """
         from .report_data import granularities
 
@@ -1098,9 +1098,6 @@ def register_content(dc):
             'dashboard': dashboard,
             'shown_resources': shown,
             'selected_resources': selected,
-            # Report instruments, then the others of the dashboards
-            'instrument_order': list(dict.fromkeys(
-                tagged + [rid for d in dashboards for rid in d['instruments']])),
             'gran': gran,
             'grans': grans,
             'metric_view': (kwargs.get('metric_view')
@@ -1183,12 +1180,8 @@ def register_content(dc):
         resources_dict = data['resources_dict']
         start, end, today = data['start_date'], data['end_date'], data['today']
         gran, metric = data['gran'], data['metric_view']
-        # Colours in a fixed order, so they don't change with the filters:
-        # the instruments with sessions first (in the report order)
-        order = data['instrument_order']
-        data['colors'] = chart_colors(
-            [rid for rid in order if rid in first_dates] +
-            [rid for rid in order if rid not in first_dates], resources_dict)
+        # The colour of each instrument (its resource colour)
+        data['colors'] = chart_colors(resources_dict, resources_dict)
 
         total = summary(items)
         total['per_day'], total['images_per_day'], total['days'] = per_day(

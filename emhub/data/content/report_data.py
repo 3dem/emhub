@@ -23,11 +23,8 @@ TIB = 1024 ** 4
 # Sessions Overview); the others are atlases, screening or tests
 MIN_IMAGES = 100
 
-# Instrument colours of the charts (categorical palette, validated for
-# colour-blind readers in this order); an instrument keeps its colour
-# whatever is selected. Past these, the resource colour is used.
-CHART_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600',
-                '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
+# Colour of the instruments without a resource colour
+NO_COLOR = '#9a9db5'
 
 # Upper edges (TB) of the session size bins; a last open bin follows
 SIZE_BINS_TB = [0.5, 1, 2, 4, 8, 16]
@@ -80,17 +77,11 @@ def session_kind(files, images):
 
 
 def chart_colors(resource_ids, resources_dict=None):
-    """ {rid: colour}: CHART_COLORS in the order of `resource_ids` (all the
-    instruments of the report, so a colour does not change with the
-    selection), then the resource colour. """
-    colors = {}
-    for i, rid in enumerate(resource_ids):
-        if i < len(CHART_COLORS):
-            colors[rid] = CHART_COLORS[i]
-        else:
-            r = (resources_dict or {}).get(rid) or {}
-            colors[rid] = r.get('color', '#9a9db5')
-    return colors
+    """ {rid: colour}: the colour of each instrument (its resource colour,
+    as in the booking calendar), so it is the same in every report. """
+    resources_dict = resources_dict or {}
+    return {rid: (resources_dict.get(rid) or {}).get('color') or NO_COLOR
+            for rid in resource_ids}
 
 
 # Colours of the labs without a colour in config:reports 'groups_colors',

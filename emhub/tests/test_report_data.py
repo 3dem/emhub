@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from emhub.data.content.report_data import (
     TB, decimal_size, short_number, session_kind, chart_colors,
     granularities, bucket_key, time_buckets, aggregate, summary, per_day,
-    size_bins, size_bin_index, kinds, top_groups, nice_max, CHART_COLORS,
+    size_bins, size_bin_index, kinds, top_groups, nice_max, NO_COLOR,
     in_service_since, tick_label, heat_step, HEAT_RAMP, LabColors,
     hash_color, LAB_COLORS, OTHERS_COLOR)
 
@@ -43,13 +43,13 @@ class TestReportData(unittest.TestCase):
         self.assertEqual(session_kind(None, None), 'other')
 
     def test_chart_colors(self):
-        resources = {9: {'color': '#123456'}}
-        rids = list(range(1, 10))
-        colors = chart_colors(rids, resources)
-        self.assertEqual([colors[r] for r in rids[:8]], CHART_COLORS)
-        self.assertEqual(colors[9], '#123456')
-        # The colour of an instrument depends on its place in all of them
-        self.assertEqual(chart_colors([3, 1])[1], CHART_COLORS[1])
+        resources = {1: {'color': 'rgba(58, 186, 232, 1.0)'},
+                     2: {'color': '#123456'}, 3: {'color': ''}}
+        colors = chart_colors([1, 2, 3, 4], resources)
+        # The resource colour, whatever the order or the selection
+        self.assertEqual(colors, {1: 'rgba(58, 186, 232, 1.0)', 2: '#123456',
+                                  3: NO_COLOR, 4: NO_COLOR})
+        self.assertEqual(chart_colors([2, 1], resources)[1], colors[1])
 
     def test_granularities(self):
         d = dt.date
