@@ -22,6 +22,7 @@ import TableViewerContent from "./components/viewers/TableViewerContent";
 import TiltSeriesViewer from "./components/viewers/TiltSeriesViewer";
 import TableViewerGrid from "./components/viewers/TableViewerGrid";
 import ClusterJobDialog from "./components/protocol/ClusterJobDialog";
+import CreateTomoProjectDialog from "./components/projects/CreateTomoProjectDialog";
 import { mountComponent, type MountableComponent, type MountOptions, type Mounted } from "./widget/mount";
 import { ROOT_CLASS } from "./widget/constants";
 import { DataLoader } from "./data/DataLoader";
@@ -36,6 +37,12 @@ export type { DataLoaderOptions } from "./data/DataLoader";
 export type { VolumeViewerProps, VolumeViewerHandle } from "./components/viewers/VolumeViewer";
 export type { PlotProps } from "./components/viewers/Plot";
 export type { ClusterJobInspection, JobProfileRun } from "./services/ProjectService";
+export type {
+  CreateTomoProjectDialogProps,
+  TomoProjectValues,
+  ShareUser,
+  TomoLinkedJobsCheck,
+} from "./components/projects/CreateTomoProjectDialog";
 
 /** Components that hosts can mount by name with `mount()`. */
 const COMPONENTS: Record<string, MountableComponent> = {
@@ -70,6 +77,11 @@ const COMPONENTS: Record<string, MountableComponent> = {
    *  onClose, inspect: (protocolId) => Promise<ClusterJobInspection>}; e.g.
    *  the rows of the EMhub Computing Summary page. */
   JobInspector: { component: ClusterJobDialog },
+  /** The new tomography project dialog, props {open, onClose, create,
+   *  browseRoot, listDir, previewEntry, listUsers, defaults, onCreated} (see CreateTomoProjectDialog);
+   *  e.g. the "New project" button of the EMhub tomo projects page. With
+   *  props.jobs it is the "New Project from Selection" of the project page. */
+  CreateTomoProjectDialog: { component: CreateTomoProjectDialog },
 };
 
 export const components = Object.keys(COMPONENTS);

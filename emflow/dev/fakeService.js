@@ -1409,8 +1409,40 @@ export function createFakeService() {
           if (p !== "PROJECT" && !protocolIds.includes(p)) missing.add(p);
         }
       }
-      return { missing: [...missing], notSucceeded: [], suggestedPath: `${workflow.path}_jobs` };
+      return {
+        missing: [...missing], notSucceeded: [], suggestedPath: `${workflow.path}_jobs`,
+        sourceTitle: "Fake tomo project", sourcePath: workflow.path,
+        sourceDataPath: "/research/cryoem/raw/FakeTomo",
+        acquisition: { pixel_size: "1.08", total_dose: "3.0" },
+      };
     },
+
+    // Folder browser of the new project dialog (a small fake tree)
+    listShareUsers: async () => [
+      { id: 2, name: "Ana Pérez", email: "ana.perez@example.org" },
+      { id: 3, name: "Bob Chen", email: "bob.chen@example.org" },
+      { id: 4, name: "Carla Diaz", email: "carla.diaz@example.org" },
+    ],
+    getProjectBrowserRoot: async () => ({ root: "/home/fake", label: "Home" }),
+    // paths relative to the browser root (/home/fake), RemoteEntry items
+    listProjectBrowserDir: async (path) => {
+      log("listProjectBrowserDir", path);
+      const tree = {
+        "": [["projects", true], ["raw", true], ["notes.txt", false]],
+        "projects": [["FakeTomo", true, true], ["Apof_2026", true, true], ["scratch", true]],
+        "raw": [["FakeTomo", true], ["Krios02_1210", true]],
+      };
+      const rel = (path || "").replace(/^\.?\/+|\/+$/g, "");
+      return (tree[rel] ?? []).map(([name, isDir, isProject]) => ({
+        name, isDir, isProject: !!isProject,
+        path: rel ? `${rel}/${name}` : name,
+        absPath: `/home/fake/${rel ? `${rel}/` : ""}${name}`,
+        size: isDir ? 0 : 120, mime: isDir ? null : "text",
+      }));
+    },
+    previewProjectBrowserEntry: async (path) => ({
+      kind: "text", mime: "text/plain", text: `Fake preview of ${path}`, meta: { name: path },
+    }),
 
     createProjectFromProtocols: async (projectId, payload) => {
       log("createProjectFromProtocols", payload);

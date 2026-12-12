@@ -113,6 +113,7 @@ class TestProjectFromJobs(unittest.TestCase):
             'title': 'Source project',
             'extra': {'data': {
                 'processing_path': cls.root, 'data_path': '',
+                'pixel_size': '1.08',
                 'share_table': [{'user_email': other_email,
                                  'user_perms': 'view-only'}]}}}})
         assert 'error' not in result, result
@@ -137,6 +138,7 @@ class TestProjectFromJobs(unittest.TestCase):
         result = self.call_as('user_id', 'update_entry_extra', {'attrs': {
             'id': self.entry_id, 'extra': {'data': {
                 'processing_path': self.root, 'data_path': '',
+                'pixel_size': '1.08',
                 'share_table': [{'user_email': self.other_email,
                                  'user_perms': perms}]}}}})
         self.assertNotIn('error', result)
@@ -229,6 +231,100 @@ class TestProjectFromJobs(unittest.TestCase):
         self.assertEqual(check['suggested_path'], suggested + '2')
         protocols = self.protocols('user_id')
         self.assertEqual(protocols['External/job001']['exportedTo'], [])
+
+    def test_source_defaults(self):
+        # Values of the source to start the new project from
+        check = self.wf('user_id', 'check_export_jobs',
+                        run_ids=['External/job001'])['workflow']
+        self.assertEqual(check['source_title'], 'Source project')
+        self.assertEqual(check['acquisition'], {'pixel_size': '1.08'})
+        self.assertEqual(check['source_data_path'],
+                         os.path.realpath(self.root + '_raw'))
+
+    def test_list_share_users(self):
+        """ Active users with only id, name and email, sorted by name,
+        without the logged user. """
+        users = self.call_as('user_id', 'list_share_users', {'attrs': {}})['users']
+        me = self.f['user_id']
+        self.assertTrue(users)
+        self.assertNotIn(me, [u['id'] for u in users])
+        for u in users:
+            self.assertEqual(set(u), {'id', 'name', 'email'})
+            self.assertTrue(u['email'])
+        names = [(u['name'] or u['email']).lower() for u in users]
+        self.assertEqual(names, sorted(names))
+        inactive = {u.id for u in self.app.dm.get_users() if u.status != 'active'}
+        self.assertFalse(inactive & {u['id'] for u in users})
+
+    def test_project_browser(self):
+        browse_root = os.path.join(self.tmp, 'BrowseRoot')
+        os.makedirs(os.path.join(browse_root, 'Folder'), exist_ok=True)
+        os.makedirs(os.path.join(browse_root, '.hidden'), exist_ok=True)
+        open(os.path.join(browse_root, 'notes.txt'), 'w').close()
+        project = os.path.join(browse_root, 'Project')
+        os.makedirs(project, exist_ok=True)
+        open(os.path.join(project, 'default_pipeline.star'), 'w').close()
+
+        def call(method, **attrs):
+            return self.call_as('user_id', method, {'attrs': attrs})
+
+        # projects_root when it is an existing folder, else the home folder
+        with unittest.mock.patch.object(ProcessingConfig, 'get_projects_root',
+                                        lambda: None):
+            r = call('get_project_browser_root')['browser']
+            self.assertEqual(r, {'root': os.path.expanduser('~'), 'label': 'Home'})
+
+        with unittest.mock.patch.object(ProcessingConfig, 'get_projects_root',
+                                        lambda: browse_root):
+            r = call('get_project_browser_root')['browser']
+            self.assertEqual(r['label'], 'projects_root')
+            # Paths relative to the root ('' is the root), as list_project_dir
+            items = call('list_project_browser_dir', path='')['items']
+            self.assertEqual(
+                [(e['name'], e['path'], e['isDir'], e['isProject']) for e in items],
+                [('Folder', 'Folder', True, False), ('Project', 'Project', True, True),
+                 ('notes.txt', 'notes.txt', False, False)])
+            self.assertEqual(items[1]['absPath'], project)
+            items = call('list_project_browser_dir', path='Project')['items']
+            self.assertEqual([e['path'] for e in items],
+                             ['Project/default_pipeline.star'])
+            # Absolute paths inside the root are accepted too
+            items2 = call('list_project_browser_dir', path=project)['items']
+            self.assertEqual([e['path'] for e in items2],
+                             ['Project/default_pipeline.star'])
+            # Outside of the root (also through ..), not a folder
+            for path in [self.tmp, '..', 'Folder/../..',
+                         os.path.join(browse_root, '..'), 'notes.txt']:
+                self.assertIn('error', call('list_project_browser_dir', path=path), path)
+
+            # Preview of a file inside the root only
+            with open(os.path.join(browse_root, 'notes.txt'), 'w') as f:
+                f.write('hello')
+            preview = call('get_project_browser_preview', path='notes.txt')['preview']
+            self.assertEqual((preview['kind'], preview['text']), ('text', 'hello'))
+            outside = os.path.join(self.tmp, 'outside.txt')
+            open(outside, 'w').close()
+            for path in [outside, '../outside.txt', 'Folder']:
+                self.assertIn('error', call('get_project_browser_preview', path=path), path)
+
+    def test_create_tomo_project_values(self):
+        # Acquisition values and sharing of the new project dialog
+        raw = os.path.join(self.tmp, 'RawNew')
+        os.makedirs(raw, exist_ok=True)
+        path = os.path.join(self.tmp, 'NewTomo')
+        r = self.call_as('user_id', 'create_tomo_project', {'attrs': {
+            'processing_path': path, 'data_path': raw, 'title': 'New tomo',
+            'project_id': self.f['user_project_id'],
+            'pixel_size': '1.5', 'voltage': '300', 'total_dose': '',
+            'share_table': [{'user_email': self.other_email,
+                             'user_perms': 'editor'}]}})
+        self.assertNotIn('error', r, r)
+        data = r['entry']['extra']['data']
+        self.assertEqual(data['pixel_size'], '1.5')
+        self.assertEqual(data['voltage'], '300')
+        self.assertNotIn('total_dose', data)
+        self.assertEqual(data['share_table'][0]['user_perms'], 'editor')
+        self.assertTrue(os.path.islink(os.path.join(path, 'data')))
 
     def test_shared_editor(self):
         # 'view-only' can only see the project, 'editor' can change it

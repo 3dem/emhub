@@ -105,6 +105,8 @@
 <div class="tp-menu tp-picker" id="tp-picker" style="display: none"></div>
 
 {# New / edit tag #}
+<div id="tp-create-host"></div>
+
 <div class="modal fade" id="tp-tag-modal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" role="document" style="max-width: 420px">
         <div class="modal-content">
@@ -511,8 +513,72 @@
     }
 
     // ---------------------- Projects -------------------------------------
+    // New project: the emflow dialog (CreateTomoProjectDialog), mounted on
+    // the first use; the entry form if the emflow bundle does not have it
+    var tomoCreateDialog = null;
+
+    function tomoApi(url, attrs, key) {
+        return new Promise(function (resolve, reject) {
+            send_ajax_json(url, attrs, function (json) {
+                if (json && json.error)
+                    reject(new Error(String(json.error).replace(/^ERROR from Server: /, '')
+                                                       .split('. Traceback:')[0]));
+                else
+                    resolve(key ? json[key] : json);
+            }, function (xhr) {
+                reject(new Error(xhr.responseText || 'Request failed'));
+            });
+        });
+    }
+
     function createTomoProject(project_id) {
-        showEntryForm(null, project_id, 'tomo_processing');
+        if (!window.EMFlow || !EMFlow.components ||
+            EMFlow.components.indexOf('CreateTomoProjectDialog') < 0) {
+            showEntryForm(null, project_id, 'tomo_processing');
+            return;
+        }
+        var created = false;
+        var props = {
+            open: true,
+            onClose: function () {
+                tomoCreateDialog.update({open: false});
+                if (created) window.location.reload();
+            },
+            browseRoot: function () {
+                return tomoApi(Api.urls.get_project_browser_root, {}, 'browser');
+            },
+            listDir: function (path) {
+                return tomoApi(Api.urls.list_project_browser_dir, {path: path}, 'items');
+            },
+            previewEntry: function (path) {
+                return tomoApi(Api.urls.get_project_browser_preview, {path: path}, 'preview');
+            },
+            listUsers: function () {
+                return tomoApi(Api.urls.list_share_users, {}, 'users');
+            },
+            create: function (v) {
+                var attrs = Object.assign({
+                    project_id: project_id,
+                    title: v.title,
+                    description: v.description,
+                    processing_path: v.processingPath,
+                    data_path: v.dataPath,
+                    share_table: v.shareTable
+                }, v.acquisition || {});
+                return tomoApi(Api.urls.create_tomo_project, attrs, 'entry').then(function (e) {
+                    return {
+                        title: e.title,
+                        url: "{{ url_for_content('tomo_session') }}" + '&tomo_session_id=' + encodeURIComponent(e.id)
+                    };
+                });
+            },
+            onCreated: function () { created = true; }
+        };
+        if (tomoCreateDialog)
+            tomoCreateDialog.update(props);
+        else
+            tomoCreateDialog = EMFlow.mount('CreateTomoProjectDialog', {
+                container: '#tp-create-host', props: props});
     }
 
     function cardTitle(entry_id) {

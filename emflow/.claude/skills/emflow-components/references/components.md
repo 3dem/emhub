@@ -9,7 +9,7 @@ changes.
 
 | File | Expected behavior |
 | --- | --- |
-| `index.tsx` | Library entry. `COMPONENTS` registry (`ProjectPage`, `VolumeViewer`, `Plot`, `ImageSlider`, `TiltSeriesViewer`, `TableViewerContent`, `TableViewerGrid`, `JobInspector` = `ClusterJobDialog`), `mount(name, options)`, `mountProjectPage({container, service, projectName \| projectId, theme, cssHref?})` (= `mount("ProjectPage")` with `props: {projectName}`), `components` (the names), `DataLoader`, `Plotly`, `version`, `buildTimestamp`, `rootClass`. Sets `window.Plotly` to the bundled plotly.js if the page has none. Logs `[emflow] ready ...` once. |
+| `index.tsx` | Library entry. `COMPONENTS` registry (`ProjectPage`, `VolumeViewer`, `Plot`, `ImageSlider`, `TiltSeriesViewer`, `TableViewerContent`, `TableViewerGrid`, `JobInspector` = `ClusterJobDialog`, `CreateTomoProjectDialog`), `mount(name, options)`, `mountProjectPage({container, service, projectName \| projectId, theme, cssHref?})` (= `mount("ProjectPage")` with `props: {projectName}`), `components` (the names), `DataLoader`, `Plotly`, `version`, `buildTimestamp`, `rootClass`. Sets `window.Plotly` to the bundled plotly.js if the page has none. Logs `[emflow] ready ...` once. |
 | `widget/mount.tsx` | `mountComponent(entry, {container, props, theme="auto", cssHref?, fill?, loader?, service?})`: shell + overlay root + emotion cache + ThemeProvider + OverlayRootProvider + DataLoaderProvider (+ ProjectServiceProvider when `service` is given) + error boundary (red `<pre>`, never thrown to the host). Returns `{update(patch), props, instance, unmount, root}`: props live in a store (`update` re-renders without a new root); `instance` is the ref of a `forwardRef` component (its imperative API). Unmounts by itself when the shell leaves the document (e.g. jQuery `.html()`) or on page unload. |
 | `widget/shell.ts` | `createWidgetShell(target, {fill})` (`.emflow-root` + mount point; `fill`: 100% of the target height, else the content height), `ensureStylesheet` (one `<link id="emflow-css">`, skipped if already linked), `observeRemoval`. |
 | `widget/overlay.tsx` | One overlay root per mount: `<div class="emflow-root emflow-overlays" style="display:contents">` on `<body>`. `useOverlayRoot()` returns it (fallback `document.body`). Sets MUI default `container` for Modal/Dialog/Popover/Popper. `useEmflowMuiTheme(options)` for nested MUI themes. |
@@ -93,9 +93,12 @@ Expected behavior:
   `exportedTo` of a protocol, `ProtocolImportInfo` / `ProtocolExportInfo` in
   `types/protocolNode.ts`): "Workflow > New Project from Selection" (only with
   `svc.checkNewProjectFromProtocols` and `svc.createProjectFromProtocols`)
-  opens `NewProjectFromProtocolsDialog` for the selected protocols: it lists
-  the missing ones they need ("Add them") and the not succeeded ones (Create
-  disabled), the title and the folder (suggested by the host), and shows a
+  opens `NewProjectFromProtocolsDialog` for the selected protocols: the
+  `CreateTomoProjectDialog` in jobs mode with the svc as transport (see
+  "Other components"). It shows how many protocols will be linked from this
+  project, lists the missing ones they need ("Add them") and the not
+  succeeded ones (Create disabled), the title, folder and acquisition
+  suggested by the host, the `data` link of this project (read-only) and a
   link to the new project. In the new project the protocols are `readOnly`
   (links to the source): a lock pill in the node footer, a banner in the form
   and Save / Launch disabled (Duplicate gives a copy to change). In the
@@ -209,13 +212,41 @@ were removed with their ProjectService methods.
 
 ## Other components
 
+- `projects/CreateTomoProjectDialog` (mountable as `CreateTomoProjectDialog`):
+  the new tomography project dialog (MUI).
+  Props `{open, onClose, create(values, protocolIds?), browseRoot?(),
+  listDir?(relPath), previewEntry?(relPath), listUsers?(), jobs?: {protocolIds,
+  check(ids)}, defaults?, onCreated?}`; the host gives the transport as
+  functions (as for JobInspector). Fields: title, description, processing
+  folder, raw data folder, acquisition (pixel size, voltage, Cs, amplitude
+  contrast, dose per tilt) and the share table. Share with: an Autocomplete
+  over `listUsers()` (loaded once on open, filtered by name or email, picking
+  a user adds it with the chosen permission; the chip shows the name and
+  toggles view-only/editor on click), or a typed email without `listUsers`.
+  A "?" icon on both folders shows on hover the requirements and what is
+  created (new folder + `data` link, an existing project registered as it
+  is, or one link per job in jobs mode). The folder icons (only with
+  `browseRoot` and `listDir`) open `files/RemoteFileDialog` (the protocol
+  form browser, with previews through `previewEntry`) rooted at
+  `browseRoot().root` (EMhub: `projects_root` of EMWRAP_CONFIG if it exists,
+  else the home folder), starting at the parent of the current value; paths
+  are relative to the root and turned back into absolute ones. Processing
+  folder: save mode (open the parent, type the new name, or the name of an
+  existing project to register it). Raw data: select mode (a file picks its
+  folder). The MUI dialog is hidden while RemoteFileDialog (Radix) is open;
+  it creates its own portal root on `document.body` when there is no
+  ProjectPage. Without `jobs`: a new project (EMhub tomo projects page
+  `processing_tomo_list.html`, "New project"; it falls back to the entry form
+  when the bundle has no such component). With `jobs`: "New Project from
+  Selection" (check on open and after "Add them").
+
 | File | Expected behavior | svc |
 | --- | --- | --- |
 | `components/projects/ProjectWorkflowsPanel.tsx` (+ `.module.css`) | Lists the workflows of a category picked in the header tabs (**Built-in** / **Site** / **Project**, `workflowCategories.ts`) with a reload button; the header (`WorkflowsHeader`) shows the folder of the category when `fetchWorkflows` returns `{workflows, folder}`; search, double-click to load one into the project (`loadWorkflow` with its `category`; `{status: 1, errors}` shows in the load dialog). ProjectPage fetches `fetchWorkflows(category)` every time the panel opens or the category changes, showing the per-category cached list meanwhile; a stale response is dropped. Items tagged with another `category` are filtered out. | `fetchWorkflows`, `loadWorkflow` |
 | `components/projects/WorkflowExportDialog.tsx` (+ `.module.css`) | MUI dialog of the protocol Export action, with the same dark header as the panel (`WorkflowsHeader`: Site / Project tabs, reload, "Save to" path = category folder + `<file name>.json`, only the folder while the name is invalid, hidden when the host gives no folder); left, the workflows of that category (`fetchWorkflows(category)`); right, file name (validated like the backend, `.json` added), label and description (labels always shrunk above the inputs, focus only colors them; file name and label 56px; the columns are 400px high, less in short windows (`clamp(240px, 100vh - 300px, 400px)`) so the dialog never scrolls, and the list and the description both stretch to their bottom, long descriptions scroll). Selecting a workflow fills the form; **Clear** (left of the actions) and changing the category empty it; saving with an existing file name asks "Replace workflow?" and then calls `saveWorkflow` with `overwrite: true`. Save errors (e.g. created meanwhile, no permission for site) show inline and reload the list. | `fetchWorkflows`, `saveWorkflow` |
 | `components/projects/GraphMiniMap.tsx` | Minimap of the project graph (replaces reactflow's `<MiniMap>`). Dragging the view box only pans the graph: the minimap frame is frozen during the drag so the box keeps its size; clicking outside the box centers the view there; the wheel zooms around the center of the visible area (within minZoom/maxZoom). Its moves are programmatic (React Flow fires no `onMoveEnd`), so it calls its `onMoveEnd(viewport)` prop when a drag ends and 250 ms after the last wheel step; ProjectPage saves the viewport there. | reactflow store |
 | `components/tags/TagManager.tsx`, `TagPicker.tsx`, `TagsDialog.tsx`, `stores/tag_store.ts` | Project tags (title, color, description): create/edit/delete, assign to protocols, filter the graph by tags. | `listProjectTags`, `createProjectTag`, `updateProjectTag`, `deleteProjectTag`, `listProtocolTagIds`, `setProtocolTagIds` |
-| `components/files/RemoteFileDialog.tsx` | File browser rooted at `resolveBrowserPaths` (`rootAbs`, `startPath`), directory listing, preview (text/json/table/image/none kinds), save-as mode for exports. Portals into `#emflow-portal-root` (created fixed on `document.body` when missing; the ProjectPage one, already inside the widget scope, must not get `ROOT_CLASS`: its flex/min-height layout would take 400px of the page). | `resolveBrowserPaths`, `listRemoteDirectory`, `previewRemoteEntry` |
+| `components/files/RemoteFileDialog.tsx` | File browser rooted at `resolveBrowserPaths` (`rootAbs`, `startPath`), directory listing, preview (text/json/table/image/none kinds), save mode ("save as": no auto-selection, clicking an entry fills the name, `onPick(currentFolderAbs, entry, name)`; used by CreateTomoProjectDialog for the processing folder). Width `min(1300px, 100vw - 32px)`. Portals into `#emflow-portal-root` (created fixed on `document.body` when missing; the ProjectPage one, already inside the widget scope, must not get `ROOT_CLASS`: its flex/min-height layout would take 400px of the page). | `resolveBrowserPaths`, `listRemoteDirectory`, `previewRemoteEntry` |
 | `components/ui/*` | shadcn-style primitives: `Button` (cva variants), `Dialog` (Radix, portal to `#emflow-portal-root`), `DropdownMenu`, `ContextMenu`, `OverflowTooltipText`. | - |
 | `lib/utils.ts`, `lib/plot.ts` | `cn()` (clsx + tailwind-merge); Plotly component bound to `plotly.js-dist-min` (3.x), and `Plotly` itself (exported as `EMFlow.Plotly`, `window.Plotly`). | - |
 | `icons/index.ts` | Only the SVG icons in use, as React components (svgr). Add the SVG + export when needed. | - |

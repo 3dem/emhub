@@ -1,5 +1,12 @@
 // src/services/ProjectService.ts
 
+import type { RemoteEntry, RemotePreview } from "@/components/files/RemoteFileDialog";
+import type {
+  ShareUser,
+  ProjectBrowserRoot,
+  TomoAcquisition,
+  TomoShareRow,
+} from "@/components/projects/CreateTomoProjectDialog";
 export interface loadWorkflowPayload {
   workflowId: string;
   /** Category of the workflow (default "builtin"). */
@@ -1121,6 +1128,12 @@ export type NewProjectFromProtocolsCheck = {
   notSucceeded: string[];
   // Default folder of the new project (it must not exist)
   suggestedPath?: string;
+  // Values of this project to start the new one from: its title, the folder
+  // of its 'data' link (the new project gets the same) and acquisition
+  sourceTitle?: string;
+  sourcePath?: string;
+  sourceDataPath?: string;
+  acquisition?: TomoAcquisition;
 };
 
 export type NewProjectFromProtocolsPayload = {
@@ -1128,6 +1141,8 @@ export type NewProjectFromProtocolsPayload = {
   path: string;
   title?: string;
   description?: string;
+  acquisition?: TomoAcquisition;
+  shareTable?: TomoShareRow[];
 };
 
 export type NewProjectFromProtocolsResult = {
@@ -1752,6 +1767,17 @@ export interface ProjectService<
   // create it (protocols they need, not succeeded ones), nothing is written.
   checkNewProjectFromProtocols?(projectId: Id, protocolIds: Id[]): Promise<NewProjectFromProtocolsCheck>;
   createProjectFromProtocols?(projectId: Id, payload: NewProjectFromProtocolsPayload): Promise<NewProjectFromProtocolsResult>;
+
+  // Optional: the folder browser of the new project dialog (RemoteFileDialog
+  // of "New Project from Selection"; without them no browse buttons): its
+  // root (projects_root or the home folder), the entries of a folder and
+  // the preview of a file, paths relative to the root.
+  getProjectBrowserRoot?(): Promise<ProjectBrowserRoot>;
+  listProjectBrowserDir?(path: string): Promise<RemoteEntry[]>;
+  previewProjectBrowserEntry?(path: string): Promise<RemotePreview | null>;
+  // Optional: active users to share the new project with (Share with box
+  // searches them by name or email; without it the email is typed).
+  listShareUsers?(): Promise<ShareUser[]>;
 
   // Optional: release an export (ProtocolExportInfo.id) of protocols used by
   // another project, so they can be changed or deleted here again. Returns

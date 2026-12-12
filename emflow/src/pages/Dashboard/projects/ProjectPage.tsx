@@ -8631,7 +8631,8 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
     <div className={`${ROOT_CLASS} ${hostIsDark ? "dark" : ""}`} style={{ flex: "1 1 auto", minHeight: 0 }}>
       <div className="h-app min-h-0 flex flex-col relative overflow-hidden bg-background text-foreground">
 
-        {/* Header */}
+        {/* Header (pp-headerContainer: its layout follows the widget width) */}
+        <div className="pp-headerContainer">
         <div className="pp-headerRow">
           <div className="pp-headerLeft">
             <div ref={searchBoxRef} className="pp-searchBox">
@@ -8820,6 +8821,7 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
             </div>
 
           </div>
+        </div>
         </div>
 
 

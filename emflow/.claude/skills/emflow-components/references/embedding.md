@@ -3,7 +3,9 @@
 ## Mount API
 
 Any registered component (`EMFlow.components`: `ProjectPage`, `VolumeViewer`,
-`Plot`, `ImageSlider`, `TiltSeriesViewer`, `TableViewerContent`, `TableViewerGrid`, `JobInspector`) is mounted the same way.
+`Plot`, `ImageSlider`, `TiltSeriesViewer`, `TableViewerContent`, `TableViewerGrid`, `JobInspector`,
+`CreateTomoProjectDialog`) is mounted the same way. `CreateTomoProjectDialog` is mounted by EMhub's tomo
+projects page on the first "New project" (`#tp-create-host`, opened again with `update({open: true, ...})`).
 `JobInspector` is the job dialog of the protocol cards (`ClusterJobDialog`), props `{open, protocolId,
 onClose, inspect}`: EMhub's Computing Summary page (`computing_summary.html`) mounts it on the first row
 click, `inspect` posting to `/api/inspect_cluster_job` with the page's project selector, and opens it
@@ -137,6 +139,15 @@ A new component that portals must use one of these targets. A nested MUI
   `visible`/`invisible`) and all variant utilities (`hover:`, `dark:`, `md:`)
   are emitted with `!important`. Custom CSS (ProjectPage.css, modules) is not.
 - `@keyframes` are renamed `emflow-*`; CSS modules are `emflow_<name>_<hash>`.
+- MUI inputs keep `box-sizing: content-box` (`.MuiInputBase-input` in
+  `ProjectPage.css`): EMhub adds `emflow.css` at the end of `<body>`, after
+  the emotion styles of a mount placed earlier in the page, and the global
+  `* { box-sizing: border-box }` would collapse the text fields there.
+- Responsive layouts follow the widget width, not the window: the widget is
+  narrower than the window in EMhub (sidebar, padding). The ProjectPage
+  header uses container queries (`.pp-headerContainer`, `@container
+  pp-header`: one row from 1400px, two rows below, stacked under 600px);
+  prefer `@container` over `@media (max-width)` for widget layouts.
 - Tailwind preflight is not included (host base styles apply); Tailwind only
   scans `src/` (`source("../../..")` in ProjectPage.css).
 - `dark:` utilities follow the `dark` class (`@custom-variant dark`), never

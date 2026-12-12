@@ -1018,6 +1018,10 @@ var svc = {
       missing: check.missing || [],
       notSucceeded: check.not_succeeded || [],
       suggestedPath: check.suggested_path || '',
+      sourceTitle: check.source_title || '',
+      sourcePath: check.source_path || '',
+      sourceDataPath: check.source_data_path || '',
+      acquisition: check.acquisition || {},
     };
   },
 
@@ -1029,6 +1033,8 @@ var svc = {
       processing_path: payload.path,
       title: payload.title || '',
       description: payload.description || '',
+      share_table: payload.shareTable || [],
+      ...(payload.acquisition || {}),
     });
     var result = data.workflow;
     if (result.protocols) {
@@ -1043,6 +1049,29 @@ var svc = {
       title: entry.title || '',
       workflow: project_details.protocols,
     };
+  },
+
+  // Folder browser of the new project dialog: projects_root or home
+  async getProjectBrowserRoot() {
+    var data = await workflowsRequest(Api.urls.get_project_browser_root, {});
+    return data.browser;
+  },
+
+  // path relative to the browser root: RemoteFileDialog entries
+  async listProjectBrowserDir(path) {
+    var data = await workflowsRequest(Api.urls.list_project_browser_dir, { path: path });
+    return data.items || [];
+  },
+
+  async previewProjectBrowserEntry(path) {
+    var data = await workflowsRequest(Api.urls.get_project_browser_preview, { path: path });
+    return data.preview || null;
+  },
+
+  // Active users to share a new project with (id, name, email)
+  async listShareUsers() {
+    var data = await workflowsRequest(Api.urls.list_share_users, {});
+    return data.users || [];
   },
 
   // Release an export: the jobs can be changed or deleted here again
