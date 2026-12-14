@@ -1118,7 +1118,8 @@
   font-size: 0.72rem;
 }
 
-/* The help of the pick tool: wider than the other panels, a list */
+/* The help of the Slices (the mouse, the pick tool): wider than the other
+   panels, a list */
 .helpPanel {
   width: 310px;
 }
