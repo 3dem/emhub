@@ -83,7 +83,9 @@ shared default (fetch, no base url). VolumeViewer and Plot take a
   modal). The shell template removes the `.dashboard-wrapper` min-height
   while the viewer is shown.
 - Volume viewers: `tomo_otf_dashboard.html` (`otfOrthoViewer`, the pane from
-  `resolve_table_view_pane` as `data`) and `processing_tomogram_card.html`
+  `resolve_table_view_pane` as `data` with its `viewerConfig` spread in the
+  props, so the tomogram is the same view as in the project tables: slices
+  and 3D planes, no 3D volume tab) and `processing_tomogram_card.html`
   mount `VolumeViewer`.
 - Theme of the mounts: `theme: "auto"` (default) is the theme chosen in the
   project page (localStorage `emflow:theme`), else the host page's (`dark`

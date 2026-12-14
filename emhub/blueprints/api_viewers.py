@@ -1450,7 +1450,8 @@ MAP_VIEWER_CONFIG = {
     'tools': {'crosshair': False, 'particles': False},
 }
 
-# Tomograms in the TableViewer (Tomograms, TomoCoordinates, TomoParticles):
+# Tomograms in the TableViewer (Tomograms, TomoCoordinates, TomoParticles)
+# and in the OTF dashboard (which spreads the viewerConfig of the pane):
 # slices and 3D planes, no 3D volume tab (the density, a block-mean grid, is
 # only the volume drawn in the 3D planes)
 TOMOGRAM_VIEWER_CONFIG = {

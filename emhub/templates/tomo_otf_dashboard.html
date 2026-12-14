@@ -755,15 +755,20 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         // emflow VolumeViewer; it unmounts by itself when the panel is replaced.
         // It fits its sections to the height of the box (fill), as the tilt
         // series viewer beside it, so neither needs scrolling.
+        // The same view as the tomograms of the project tables: the config
+        // sent with the pane (viewerConfig, EMhub's TOMOGRAM_VIEWER_CONFIG:
+        // slices and 3D planes, no 3D volume tab), the slice images of the
+        // pane, and from the server only the crops of a zoomed view and the
+        // volume of the 3D planes when it is turned on (the loader).
         EMFlow.mount('VolumeViewer', {
             container: $body[0], fill: true, theme: otfTheme(),
-            loader: EMFlow.DataLoader.emhub(),   // the density of the 3D volume tab
-            props: {
+            loader: EMFlow.DataLoader.emhub(),
+            props: $.extend({}, pane.viewerConfig, {
                 height: 'fill',
                 data: $.extend({}, pane, {voxelSize: voxel || pane.voxelSize || null}),
                 info: 'Volume dimensions (X × Y × Z): ' + d.join(' × ') + ' voxels' +
                       (voxel ? ' at ' + voxel.toFixed(2) + ' Å' : '') + '.'
-            }
+            })
         });
     }
 
