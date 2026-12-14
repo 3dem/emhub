@@ -20,7 +20,8 @@
 //     one drawn as a fine circle of
 //     `pickDiameter`; the free cell right of the Y section is then the zoom
 //     view of the selected pick (volume/PickZoom.tsx), where it is placed
-//     finely.
+//     finely. The sections leave the zoom view the room of its smallest size
+//     (also while another tool is the active one).
 //   - 3D planes: three orthogonal planes in a rotatable scene, at most two
 //     shown, the volume around them (its densest voxels, from the `density`
 //     grid) and the particles as dots, spheres (oriented by an arrow) or
@@ -398,6 +399,14 @@ const ZOOM_VIEW_PX = 2;
 /** The mark of the position in the zoom view of the select tool: the color
  * of the slice lines (white is lost on a tomogram). */
 const POSITION_COLOR = "#00e5ff";
+/** The zoom view (of the select tool, or of the picks), in the corner of
+ * the Slices: its smallest and largest side, and the height of its head
+ * (px). It is as wide as the X section when that is no smaller. */
+const ZOOM_MIN = 120;
+const ZOOM_MAX = 380;
+const ZOOM_HEAD = 24;
+/** Gaps between the rows and between the columns of the sections (px). */
+const GRID_GAP = [6, 14];
 // Volume of the 3D planes: opacity and share of the voxels start in the
 // middle of their sliders (5-100%, 1-40%)
 const VOL_OPACITY = 0.52;
@@ -1416,17 +1425,32 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     // The last measured values of extra, per tab (see the measure below)
     const extraSeen = useRef<Record<VolumeViewerTab, { e: number; t: number }[]>>({ slices: [], view3d: [], volume3d: [] });
     const avail = (t: VolumeViewerTab) => Math.max(40, box.room - extra[t] - 4);
+    // The corner of the Slices (right of the Y slider and the Y section)
+    // holds the zoom view, of the picks or of the select tool (only with
+    // the host's crops): its room is kept also while another tool is the
+    // active one, so the sections do not change size with the tool
+    const zoomCorner = !props.onDrawing && (Boolean(props.onPicks) || (Boolean(loadCrop) && Boolean(toolsCfg.select)));
+    // The height of the row of the Y slider (measured, see below)
+    const [sliderRow, setSliderRow] = useState(32);
+    // What the smallest zoom view needs of the row of the Y section
+    const zoomNeed = zoomCorner ? Math.max(0, ZOOM_MIN + ZOOM_HEAD - sliderRow - GRID_GAP[0]) : 0;
     // Screen px per voxel of the sections
     const scale = useMemo(() => {
       const availW = Math.max(60, box.width - 40);
       const cap = full ? Infinity : viewSize / Math.max(X, Y);
+      // The Y and Z sections, or the Z section under the smallest zoom view
+      // when the Y section (as high as the volume is thick) is lower than it.
       // In a very short container the sections keep a usable size (the
       // viewer scrolls there; expand it for more)
-      const byHeight = Math.max(avail("slices") / (Y + Z), MIN_SECTION / Math.max(X, Y));
-      return Math.max(0.05, Math.min(cap, byHeight, (availW - 14) / (X + Z)));
+      const room = avail("slices");
+      const byHeight = Math.max(Math.min(room / (Y + Z), (room - zoomNeed) / Y), MIN_SECTION / Math.max(X, Y));
+      // The Z and X sections side by side, or the Z section and the zoom view
+      const byWidth = Math.min((availW - GRID_GAP[1]) / (X + Z),
+                               zoomCorner ? (availW - GRID_GAP[1] - ZOOM_MIN) / X : Infinity);
+      return Math.max(0.05, Math.min(cap, byHeight, byWidth));
       // avail reads box and extra
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [box, full, viewSize, X, Y, Z, extra.slices]);
+    }, [box, full, viewSize, X, Y, Z, extra.slices, zoomNeed, zoomCorner]);
     // 3D planes: the scene and its controls beside it. As expanded, the
     // scene takes all the room (no height cap, up to 1.4 times as wide as
     // high), as the Slices do
@@ -1489,14 +1513,17 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     }, []);
 
     // Measured after each render of the shown tab: from the top of the first
-    // element to the bottom of the output bar, but the sections (their height
-    // is (Y + Z) * scale) or the 3D box; it does not change with their size
+    // element to the bottom of the output bar, but the sections (the Z
+    // section and the row of the Y section, which is as high as it or as
+    // the corner needs) or the 3D box; it does not change with their size
     useLayoutEffect(() => {
       const el = rootRef.current;
       if (!el?.firstElementChild || !el.lastElementChild) return;
       const content = el.lastElementChild.getBoundingClientRect().bottom
         - el.firstElementChild.getBoundingClientRect().top;
-      const main = tab === "slices" ? (Y + Z) * scale
+      const rows = tab === "slices" ? slicesRef.current?.rows() ?? null : null;
+      if (rows && Math.abs(rows.slider - sliderRow) > 1) setSliderRow(rows.slider);
+      const main = tab === "slices" ? Y * scale + Math.max(Z * scale, rows?.y ?? 0)
         : (tab === "view3d" ? view3dBox : isoBox).current?.offsetHeight ?? 0;
       if (!content || !main) return;
       const e = Math.ceil(content - main);
@@ -2011,9 +2038,10 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     }, [tab, sceneError]);
 
     /* ---------- layout ---------- */
-    // The zoom view (of the picks, or of the select tool): its side, and
-    // the CSS filter of the section images
-    const zoomSide = Math.round(Math.max(120, Math.min(380, Z * scale - 26)));
+    // The zoom view (of the picks, or of the select tool): as wide as the X
+    // section, over it (it fits beside the Y slider and the Y section),
+    // within its limits; and the CSS filter of the section images
+    const zoomSide = Math.round(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.floor(Z * scale))));
     const imageFilter = [
       toolsCfg.contrast && contrast !== 1 ? `contrast(${contrast})` : "",
       toolsCfg.contrast && brightness !== 1 ? `brightness(${brightness})` : "",

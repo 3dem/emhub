@@ -111,6 +111,9 @@ export type SliceColorBy = { density: VolumeDensity; range: [number, number]; op
 
 export type VolumeSlicesHandle = {
   clearPending: () => void;
+  /** The heights (px) of the row of the Y slider and of the row of the Y
+   * section (higher than it when the corner needs more), null: not known. */
+  rows: () => { slider: number; y: number } | null;
 };
 
 type Props = {
@@ -235,6 +238,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
   // Latest props for the event handlers and the image callbacks
   const p = useRef(props);
   p.current = props;
+  const gridRef = useRef<HTMLDivElement>(null);
   const views = useRef<Partial<Record<Axis, View>>>({});
   const imgCanvas = useRef<Partial<Record<Axis, HTMLCanvasElement | null>>>({});
   const ovCanvas = useRef<Partial<Record<Axis, HTMLCanvasElement | null>>>({});
@@ -942,6 +946,12 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       draftPicks.current = null;
       VIEW_ORDER.forEach(drawOverlay);
     },
+    rows() {
+      const el = gridRef.current;
+      if (!el) return null;
+      const r = getComputedStyle(el).gridTemplateRows.split(" ").map(parseFloat);
+      return r.length >= 2 && r.every(Number.isFinite) ? { slider: r[0], y: r[1] } : null;
+    },
   }), [drawOverlay]);
 
   /* ---------- contour and border tools: editing ---------- */
@@ -1455,7 +1465,9 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
   ].filter(Boolean).join(" ");
 
   const figure = (a: Axis) => (
-    <figure className={styles.fig} style={{ width: size[a][0] * scale, height: size[a][1] * scale }}>
+    // The Y section stays on the Z section when the corner makes its row higher
+    <figure className={styles.fig}
+            style={{ width: size[a][0] * scale, height: size[a][1] * scale, alignSelf: a === "y" ? "end" : undefined }}>
       <canvas
         ref={(el) => { imgCanvas.current[a] = el; }}
         className={styles.img}
@@ -1505,11 +1517,11 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
   );
 
   return (
-    <div className={styles.grid}>
+    <div ref={gridRef} className={styles.grid}>
       {slider("y")}
-      <div />
-      {figure("y")}
+      {/* The free cells right of the Y slider and of the Y section, as one */}
       <div className={styles.gridCorner}>{props.corner}</div>
+      {figure("y")}
       {figure("z")}
       {figure("x")}
       {slider("z")}
