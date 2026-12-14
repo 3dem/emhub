@@ -13,9 +13,23 @@ import re
 from emwrap.base import ProcessingConfig
 from emwrap.base import workflow_refs
 
+from emhub.data import workflow_store
 from emhub.data.processing.processing_relion.project import RelionSessionData
 
 _JOB_ID_RE = re.compile(r'^(?P<folder>[^/]+)/job(?P<index>\d+)$', re.IGNORECASE)
+
+
+def project_workflows_folder(processing_path):
+    """ Folder of the workflows of a processing project (as the project
+    widget saves them, <project>/.emhub/workflows), from the processing
+    path of its tomo_processing entry. """
+    from emhub.data.processing import resolve_processing_path
+    path = resolve_processing_path(processing_path)
+    # Paths mounted with a different root (see DataManager.get_processing_project)
+    if path_map := os.environ.get('EMHUB_PATH_MAP', None):
+        a, b = path_map.split(':')
+        path = path.replace(a, b)
+    return os.path.join(path, '.emhub', 'workflows')
 
 
 def get_job_form_definition(job_type, job_values=None):
@@ -88,16 +102,26 @@ def jobs_to_protocols(jobs):
 
 
 class WorkflowEditor:
-    """Read and update a single EMwrap workflow template JSON file."""
+    """Read and update a single workflow template JSON file: a built-in
+    one (emwrap, folder=None) or one of the site or project folders (see
+    data/workflow_store.py) with its folder. """
 
-    def __init__(self, workflow_id, jobs=None):
+    def __init__(self, workflow_id, jobs=None, folder=None):
         self.workflow_id = workflow_id
-        self.workflow_path = ProcessingConfig.get_workflow_file(workflow_id)
+        self.folder = folder
+        if folder:
+            self.workflow_path = workflow_store.workflow_path(folder, workflow_id)
+        else:
+            self.workflow_path = ProcessingConfig.get_workflow_file(workflow_id)
         self._workflow_def = None
         self.jobs = copy.deepcopy(jobs) if jobs is not None else None
 
     def load(self):
-        self._workflow_def = ProcessingConfig.get_workflow(self.workflow_id)
+        if self.folder:
+            self._workflow_def = workflow_store.read_workflow(self.folder,
+                                                              self.workflow_id)
+        else:
+            self._workflow_def = ProcessingConfig.get_workflow(self.workflow_id)
         if self.jobs is None:
             self.jobs = copy.deepcopy(self._workflow_def.get('jobs', []))
         return self._workflow_def
@@ -107,6 +131,13 @@ class WorkflowEditor:
         if self._workflow_def is None:
             self.load()
         return self._workflow_def
+
+    def save(self, workflow_def):
+        """ Write the workflow definition in its file, return the path. """
+        if self.folder:
+            return workflow_store.write_workflow(self.folder, self.workflow_id,
+                                                 workflow_def, overwrite=True)
+        return ProcessingConfig.save_workflow(self.workflow_id, workflow_def)
 
     def _ensure_jobs(self):
         if self.jobs is None:
@@ -182,7 +213,9 @@ class WorkflowEditor:
             self._instanciate_job_entries(job_dict, external_inputs='clear')
         return jobs_to_protocols(self.jobs)
 
-    def get_widget_data(self):
+    def get_widget_data(self, workflow_args=None):
+        """ Data of the widget page; workflow_args are the request args
+        that select the workflow (workflow_id, category and entry_id). """
         workflow_def = self.load()
         workflow_id = self.workflow_id
         title = workflow_def.get('title') or workflow_def.get('name', workflow_id)
@@ -197,7 +230,7 @@ class WorkflowEditor:
         templates = {}
         for wf in ProcessingConfig.get_workflows():
             template_id = wf['id']
-            if template_id == workflow_id:
+            if template_id == workflow_id and not self.folder:
                 continue
             template_def = ProcessingConfig.get_workflow(template_id)
             templates[template_id] = {
@@ -227,5 +260,5 @@ class WorkflowEditor:
             'project_id': workflow_id,
             'project_details': project_details,
             'project_entry_extra': {'tags': {'project': [], 'protocols': {}}},
-            'get_project_args': {'workflow_id': workflow_id},
+            'get_project_args': workflow_args or {'workflow_id': workflow_id},
         }

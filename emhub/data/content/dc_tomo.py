@@ -31,19 +31,28 @@ import sys
 import json
 from uuid import uuid4
 import re
-import shutil
 import random
 from datetime import datetime, timedelta
 from collections import defaultdict
 
-from emtools.utils import Path, FolderManager, Process, Pretty
+from emtools.utils import Path, Process, Pretty
 from emtools.image import Thumbnail
-from emtools.metadata import StarFile, RelionStar, WarpXml
+from emtools.metadata import StarFile, WarpXml
 
 from emwrap.base import ProcessingConfig
+from emhub.data import workflow_store
 from emhub.data.processing import resolve_processing_path, absolute_project_path
 from emhub.utils.python_env import python_env_rows
 
+# Where the workflows are stored, with the labels of the load/export dialogs
+# of the project widget (emflow workflowCategories.ts)
+WORKFLOW_GROUPS = [
+    (workflow_store.BUILTIN, {'label': 'Built-in',
+                              'hint': 'Shipped with the processing software'}),
+    (workflow_store.SITE, {'label': 'Site', 'hint': 'Shared by the whole facility'}),
+    (workflow_store.PROJECT, {'label': 'Projects',
+                              'hint': 'Stored in the folder of each project'}),
+]
 
 DEFAULT_SESSION = {
     'path': '/Volumes/CoESCB/home/common/purified_ApoF_tomo_data2_processing',  #'/Volumes/CoESCB/home/common/Thermo_20250620-Sample7',
@@ -344,10 +353,37 @@ def load_benchmark_run_jobs(processing_path):
 
 def register_content(dc):
 
-    def _get_workflow_widget_data(workflow_id):
+    def _workflow_editor(**kwargs):
+        """ WorkflowEditor of the workflow selected by the request args:
+        workflow_id, category (builtin, site or project) and entry_id (the
+        tomo_processing entry of a project workflow). Return the editor
+        and the args to send back when saving. """
+        from emhub.blueprints.api import workflow_editor_folder
         from emhub.data.workflow_widget import WorkflowEditor
 
-        data = WorkflowEditor(workflow_id).get_widget_data()
+        args = {'workflow_id': kwargs['workflow_id'],
+                'category': workflow_store.check_category(kwargs.get('category'))}
+        if args['category'] == workflow_store.PROJECT:
+            args['entry_id'] = kwargs.get('entry_id')
+        editor = WorkflowEditor(args['workflow_id'],
+                                folder=workflow_editor_folder(**args))
+        return editor, args
+
+    def _workflow_source(args):
+        """ Label of where a workflow is stored, for the editor pages. """
+        info = dict(WORKFLOW_GROUPS)[args['category']]
+        source = {'category': args['category'], 'label': info['label'], 'title': ''}
+        if entry_id := args.get('entry_id'):
+            if entry := dc.app.dm.get_entry_by(id=entry_id):
+                data = entry.extra.get('data', {})
+                source['title'] = entry.title or os.path.basename(
+                    data.get('processing_path', '').rstrip('/'))
+                source['entry_id'] = entry_id
+        return source
+
+    def _get_workflow_widget_data(**kwargs):
+        editor, args = _workflow_editor(**kwargs)
+        data = editor.get_widget_data(workflow_args=args)
 
         from emhub.data.widget_menu import get_widget_menu, fix_widget_menu_icons
 
@@ -355,23 +391,61 @@ def register_content(dc):
         fix_widget_menu_icons(pmenu)
 
         data['menu'] = pmenu
+        data['workflow_args'] = args
+        data['workflow_source'] = _workflow_source(args)
         return data
+
+    def _project_workflow_entries():
+        """ The tomo_processing entries of the projects listed in the
+        Workflows page: all for managers, the visible ones for others. """
+        if dc.app.user.is_manager:
+            return dc.app.dm.get_entries(condition="type='tomo_processing'")
+        data = dc.get_data('pseudo_projects', entry_type='tomo_processing',
+                           project_type='processing_tomo')
+        ids = {e['id'] for entries in data['pseudo_projects'].values() for e in entries}
+        ids.update(e['id'] for e in data['shared_projects'])
+        return [e for e in (dc.app.dm.get_entry_by(id=i) for i in ids) if e]
 
     @dc.content
     def processing_tomo_workflows(**kwargs):
-        workflows_dir = ProcessingConfig.get_workflows_dir()
-        workflows_exists = bool(workflows_dir) and os.path.exists(workflows_dir)
+        """ Workflows page: the workflows by where they are stored, as in the
+        load/export dialogs of the project widget (built-in, site and the
+        projects with workflows), or the editor of one with workflow_id. """
+        if kwargs.get('workflow_id'):
+            return _get_workflow_widget_data(**kwargs)
 
-        data = {
-            'workflows': ProcessingConfig.get_workflows(),
-            'workflows_dir': workflows_dir or 'NO WORKFLOWS DIR SET',
-            'workflows_dir_exists': workflows_exists,
-        }
+        from emhub.data.workflow_widget import project_workflows_folder
+        groups = []
+        for category, info in WORKFLOW_GROUPS:
+            if category == workflow_store.BUILTIN:
+                folder = ProcessingConfig.get_workflows_dir()
+            elif category == workflow_store.SITE:
+                folder = os.path.join(dc.app.instance_path, 'workflows')
+            else:
+                continue
+            groups.append(dict(info, id=category, folder=folder,
+                               workflows=workflow_store.list_workflows(folder, category)))
 
-        if workflow_id := kwargs.get('workflow_id'):
-            data.update(_get_workflow_widget_data(workflow_id))
+        projects = []
+        for e in _project_workflow_entries():
+            path = e.extra.get('data', {}).get('processing_path', '')
+            if not path:
+                continue
+            folder = project_workflows_folder(path)
+            if workflows := workflow_store.list_workflows(folder, workflow_store.PROJECT):
+                projects.append({
+                    'entry_id': e.id,
+                    'title': e.title or os.path.basename(path.rstrip('/')),
+                    'path': path,
+                    'folder': folder,
+                    'workflows': workflows,
+                })
+        projects.sort(key=lambda p: p['title'].lower())
+        groups.append(dict(dict(WORKFLOW_GROUPS)[workflow_store.PROJECT],
+                           id=workflow_store.PROJECT, projects=projects,
+                           workflows=[w for p in projects for w in p['workflows']]))
 
-        return data
+        return {'workflow_groups': groups}
 
     @dc.content
     def emwrap_config(**kwargs):
@@ -393,14 +467,14 @@ def register_content(dc):
         if not dc.app.user.is_manager:
             raise Exception("Invalid access")
 
-        workflow_id = kwargs['workflow_id']
-        workflow_file = ProcessingConfig.get_workflow_file(workflow_id)
-        workflow_def = ProcessingConfig.get_workflow(workflow_id)
+        editor, args = _workflow_editor(**kwargs)
+        workflow_def = editor.load()
 
         return {
-            'workflow_id': workflow_id,
-            'workflow_file': os.path.basename(workflow_file),
-            'workflow_name': workflow_def.get('name', workflow_id),
+            'workflow_id': args['workflow_id'],
+            'workflow_args': args,
+            'workflow_file': os.path.basename(editor.workflow_path),
+            'workflow_name': workflow_def.get('name', args['workflow_id']),
             'workflow_description': workflow_def.get('description', ''),
             'workflow_jobs': workflow_def.get('jobs', [])
         }
@@ -410,38 +484,23 @@ def register_content(dc):
         if not dc.app.user.is_manager:
             raise Exception("Invalid access")
 
-        return _get_workflow_widget_data(kwargs['workflow_id'])
+        return _get_workflow_widget_data(**kwargs)
 
     @dc.content
     def tomo_session(**kwargs):
+        """ Page of a tomography processing project: the emflow widget. """
         if tsId := kwargs.get('tomo_session_id', None):
-            mode = kwargs.get('mode', 'widget')
-
             if tp := dc.app.dm.get_entry_by(id=tsId):
                 data = tp.extra['data']
                 path = resolve_processing_path(data['processing_path'])
-                tomo_session = {
-                    'path': path,
-                    'title': data.get('title', os.path.basename(path)),
-                    'tomograms_star': 'tomograms.star',
-                }
                 data = {
-                    'tomo_session': tomo_session,
-                    'tomograms': [],  # To be loaded
+                    'tomo_session': {
+                        'path': path,
+                        'title': data.get('title', os.path.basename(path)),
+                    },
                     'tomo_session_id': tsId
                 }
-                if mode == 'widget':
-                    data.update(dc.get_data('project_widget', entry_id=tsId, **kwargs))
-                elif mode == 'workflow':
-                    data.update(tomo_processing_content(entry_id=tsId, **kwargs))
-
-                tsession = json.loads(kwargs.get('tomo_session', '{}'))
-                if 'tomograms_star' in tsession:
-                    tomo_session['tomograms_star'] = tsession['tomograms_star']
-                if 'coordinates_star' in tsession:
-                    tomo_session['coordinates_star'] = tsession['coordinates_star']
-                data.update(tomo_session_content(tomo_session=json.dumps(tomo_session)))
-                data['mode'] = mode
+                data.update(dc.get_data('project_widget', entry_id=tsId, **kwargs))
                 return data
             else:
                 raise Exception(f"Can load tomography session: {tsId}")
@@ -451,140 +510,6 @@ def register_content(dc):
     @dc.content
     def tomo_picking(**kwargs):
         return projects_list(**kwargs)
-
-    @dc.content
-    def tomo_export(**kwargs):
-        tomo_session = json.loads(kwargs['tomo_session'])
-        tomograms = json.loads(kwargs.get('tomograms'))
-        session_path = tomo_session['path']
-        s = FolderManager(session_path)
-        newTomoFolder = s.join(tomo_session['tomograms'] + '_selection')
-
-        if os.path.exists(newTomoFolder):
-            raise Exception(f"Selection folder '{newTomoFolder}' already exists.")
-
-        os.mkdir(newTomoFolder)
-        for t in tomograms:
-            shutil.copy(t, newTomoFolder)
-
-        return {
-            'message': f'Exported {len(tomograms)} tomograms to folder {newTomoFolder}'
-        }
-
-    def _load_table_from_star(session_path, star_file):
-        if os.path.isabs(star_file):
-            star_path = star_file
-        else:
-            star_path = os.path.join(session_path, star_file)
-
-        if not os.path.exists(star_path):
-            raise Exception(f"Star file '{star_path}' does not exist")
-
-        return StarFile.getTableFromFile('global', star_path)
-
-    def _load_table_from_folders(session_path, tomo_session):
-        s = FolderManager(session_path)
-
-        # Read first if there is a session.json in the session path
-        if s.exists('session.json'):
-            with open(s.join('session.json')) as f:
-                tomo_session = json.load(f)
-                # Restore session_path
-                tomo_session['path'] = session_path
-
-        from emwrap.warp.utils import load_tomograms_table
-        return load_tomograms_table(tomo_session)
-
-    @dc.content
-    def tomo_session_content(**kwargs):
-        tomo_session = json.loads(kwargs['tomo_session'])
-        session_path = tomo_session['path']
-        s = FolderManager(session_path)
-        table = None
-        data = {
-            'tomograms': [],
-            'session_path': session_path,
-            'columns_map': {},
-            'coordinates_star': tomo_session.get('coordinates_star', ''),
-            'errors': [],
-        }
-
-        tomograms_star = tomo_session.get('tomograms_star', 'tomograms.star')
-        coordinates_star = data['coordinates_star']
-        particles_star = ''
-
-        def _apply_coords_paths(coords_path):
-            nonlocal tomograms_star, particles_star, coordinates_star
-            from emhub.data.coords3d import resolve_coords_set
-            paths = resolve_coords_set(session_path, coords_path)
-            particles_star = paths['particles_star']
-            coordinates_star = coords_path
-            data['coordinates_star'] = coordinates_star
-            if paths.get('tomograms_star'):
-                tomograms_star = paths['tomograms_star']
-                return
-            coords_abs = coords_path if os.path.isabs(coords_path) else os.path.join(
-                session_path, coords_path)
-            candidate = os.path.join(os.path.dirname(coords_abs), 'tomograms.star')
-            if os.path.exists(candidate):
-                tomograms_star = candidate
-
-        if coordinates_star:
-            try:
-                _apply_coords_paths(coordinates_star)
-            except Exception as e:
-                particles_star = ''
-                data['errors'].append(str(e))
-        elif RelionStar.isTomoOptimisationSet(
-                tomograms_star if os.path.isabs(tomograms_star)
-                else os.path.join(session_path, tomograms_star)):
-            try:
-                _apply_coords_paths(tomograms_star)
-            except Exception as e:
-                particles_star = ''
-                data['errors'].append(str(e))
-
-        star_exists = (
-            os.path.exists(tomograms_star)
-            if os.path.isabs(tomograms_star)
-            else s.exists(tomograms_star)
-        )
-        if star_exists:
-            table = _load_table_from_star(session_path, tomograms_star)
-
-        if table:
-            tomograms = data['tomograms']
-            colsMap = data['columns_map']
-            cols = table.getColumnNames()
-
-            def _join(p):
-                return s.join(p) if p else p
-
-            def _addCol(key, label, join=False):
-                if label in cols:
-                    colsMap[key] = lambda row: _join(getattr(row, label)) if join else getattr(row, label)
-
-            _addCol('tomoName', 'rlnTomoName')
-            _addCol('tomo_fn', 'rlnTomoReconstructedTomogram', join=True)
-            _addCol('md', 'rlnTomoTiltSeriesStarFile', join=True)
-            _addCol('ts_md', 'rlnTomoTiltSeriesStarFile', join=True)
-            _addCol('aligned_ts', 'rlnTiltSeriesAligned', join=True)
-            _addCol('tomo_xml', 'wrpTomoMetadataXml', join=True)
-            _addCol('defocus', 'rlnDefocus')
-            _addCol('thickness', 'rlnThickness')
-            if coordinates_star and particles_star:
-                colsMap['coords_n'] = lambda _row: True
-
-            for row in table:
-                values = {k: func(row) for k, func in colsMap.items()}
-                values['aligned_ts_params'] = True
-                if coordinates_star and particles_star:
-                    from emhub.data.coords3d import count_particles_for_tomo
-                    values['coords_n'] = count_particles_for_tomo(
-                        session_path, coordinates_star, values.get('tomoName', ''))
-                tomograms.append(values)
-
-        return data
 
     @dc.content
     def entry_tomo_processing_validate(entry):
@@ -783,12 +708,6 @@ def register_content(dc):
             'fsc_series': fscSeries,
             'resolution': resolution
         }
-
-    @dc.content
-    def tomo_processing_content(**kwargs):
-        data = dc.get_data('processing_content', **kwargs)
-        data['menu'] = dc.app.dm.get_config('processing_menus')['menu_flowchart']['protocols']
-        return data
 
     # ---------------------- Benchmarks (DB-backed) ---------------------------
     def _benchmark_runs(project):

@@ -2473,6 +2473,24 @@ def _workflows_dir(category, pm=None):
     return os.path.join(pm.join('.emhub'), 'workflows')
 
 
+def workflow_editor_folder(**attrs):
+    """ Folder of a workflow opened in the workflow editor: None for the
+    built-in ones (emwrap), the site folder, or the folder of the project
+    of the tomo_processing entry (entry_id) for the project ones. """
+    category = workflow_store.check_category(attrs.get('category'))
+    if category == workflow_store.BUILTIN:
+        return None
+    if category == workflow_store.SITE:
+        return _workflows_dir(category)
+    if not attrs.get('entry_id'):
+        raise Exception("Missing 'entry_id' for a project workflow")
+    entry = app.dm.get_entry_by(id=int(attrs['entry_id']))
+    if not entry or entry.type != 'tomo_processing':
+        raise Exception(f"Invalid tomography project entry: {attrs['entry_id']}")
+    from emhub.data.workflow_widget import project_workflows_folder
+    return project_workflows_folder(entry.extra.get('data', {}).get('processing_path', ''))
+
+
 @api_bp.route('/list_workflows', methods=['POST'])
 @flask_login.login_required
 def list_workflows():
@@ -3048,13 +3066,12 @@ def update_emwrap_workflow():
         if not flask_login.current_user.is_manager:
             raise Exception("Invalid access")
 
-        from emwrap.base import ProcessingConfig
-
         from emhub.data.workflow_widget import WorkflowEditor
 
         workflow_id = attrs['workflow_id']
         jobs = attrs['jobs']
-        editor = WorkflowEditor(workflow_id, jobs=jobs)
+        editor = WorkflowEditor(workflow_id, jobs=jobs,
+                                folder=workflow_editor_folder(**attrs))
         editor.load()
         protocols = None
         duplicated = None
@@ -3073,7 +3090,7 @@ def update_emwrap_workflow():
             'description', workflow_def.get('description', '')
         )
         workflow_def['jobs'] = jobs
-        workflow_file = ProcessingConfig.save_workflow(workflow_id, workflow_def)
+        workflow_file = editor.save(workflow_def)
 
         result = {
             'workflow_id': workflow_id,

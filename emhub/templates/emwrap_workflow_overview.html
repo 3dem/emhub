@@ -1,5 +1,6 @@
-{# Workflow file dialog (Configuration > Workflows): name, description and
-   the jobs JSON of an emwrap workflow file. #}
+{# Workflow file dialog (Configuration and Workflows pages): name,
+   description and the jobs JSON of a built-in, site or project workflow
+   (workflow_args: workflow_id, category and entry_id). #}
 <div class="modal-dialog modal-xl dl-form" role="document" style="max-width: 1100px">
     <div class="modal-content">
         <div class="modal-header">
@@ -38,9 +39,10 @@
 </div>
 
 <script>
-    var workflow_id = {{ workflow_id|tojson }};
-    var workflow_file = {{ workflow_file|tojson }};
-    var workflow_jobs = {{ workflow_jobs|tojson }};
+    {# Own names: the workflow editor page has workflow_id/jobs of its own #}
+    var wfo_args = {{ workflow_args|tojson }};
+    var wfo_file = {{ workflow_file|tojson }};
+    var wfo_jobs = {{ workflow_jobs|tojson }};
     var workflow_editor = null;
 
     (function(window, document, $, undefined) {
@@ -50,7 +52,7 @@
         workflow_editor.setTheme("ace/theme/monokai");
         workflow_editor.session.setMode("ace/mode/json");
         workflow_editor.setReadOnly({{ 'false' if current_user.is_manager else 'true' }});
-        workflow_editor.setValue(JSON.stringify(workflow_jobs, null, 4), -1);
+        workflow_editor.setValue(JSON.stringify(wfo_jobs, null, 4), -1);
         workflow_editor.on('change', function () { $('#workflow-error').text(''); });
     });
     })(window, document, window.jQuery);
@@ -73,16 +75,18 @@
         }
 
         send_ajax_json("{{ url_for('api.update_emwrap_workflow') }}",
-            {
-                workflow_id: workflow_id,
+            $.extend({}, wfo_args, {
                 name: name,
                 description: description,
                 jobs: jobs
-            },
+            }),
             function(jsonResponse) {
                 if ('workflow' in jsonResponse) {
                     $('#workflow-modal').modal('hide');
-                    showMessage('Workflow saved', 'Saved the changes to <code>' + workflow_file + '</code>.');
+                    if (typeof window.onWorkflowJsonSaved === 'function')
+                        window.onWorkflowJsonSaved();
+                    else
+                        showMessage('Workflow saved', 'Saved the changes to <code>' + escapeHtml(wfo_file) + '</code>.');
                 }
                 else if ('error' in jsonResponse) {
                     showError(jsonResponse.error);

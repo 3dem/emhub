@@ -124,17 +124,7 @@ def register_content(dc):
                             f"status: {otf.get('status') or 'not created'}).")
         data = {'s': session}
 
-        if 'tomo' in otf:
-            data['tomo'] = True
-            data['tomo_session'] = {
-                'path': otf['path'],
-                'tomograms': "External/job001/warp_tomostar",
-                'reconstruction': "External/job001/warp_tiltseries/reconstruction",
-                'picking': "External/job002"
-            }
-            data.update(dc.get_data('tomo_session_content',
-                                    tomo_session=json.dumps(data['tomo_session'])))
-        elif is_tomo_otf_session(session):
+        if is_tomo_otf_session(session):
             # Tomo OTF from emwrap (session.json with otf_type = 'tomo'),
             # shown with the on-the-fly CryoET dashboard
             data['tomo_live'] = True
@@ -650,97 +640,6 @@ def register_content(dc):
             im255 = ((mrc.data - iMin) / (iMax - iMin) * 255).astype(np.uint8)
             data['array'] = base64.b64encode(im255).decode("utf-8")
             t.toc("Loaded array")
-
-        return data
-
-    @dc.content
-    def processing_population_content(**kwargs):
-        """Content for WarpPopulation view: list .mrc and .star files in a directory."""
-        population_path = kwargs.get('population_path') or kwargs.get('file_path', '')
-
-        from emtools.metadata import WarpPopulation
-        wp = WarpPopulation(population_path)
-        population_dir = os.path.dirname(population_path)
-        species_path = os.path.join(population_dir, os.path.dirname(wp.Species[0]['path']))
-        default_star = ''
-        default_mrc = ''
-        allowed_suffixes = ('.mrc', '.mrcs', '.star')
-        files = []
-        for name in sorted(os.listdir(species_path)):
-            if name.startswith('.'):
-                continue
-            path = os.path.join(species_path, name)
-            if not os.path.isfile(path):
-                continue
-            low = name.lower()
-            if low.endswith('.mrc') or low.endswith('.mrcs'):
-                t = 'mrc'   
-            elif low.endswith('.star'):
-                t = 'star'
-            else:
-                t = 'unknown'
-            
-            if name.endswith('fsc.star'):
-                default_star = path
-            elif name.endswith('filtsharp.mrc'):
-                default_mrc = path
-
-            files.append({'name': name, 'path': path, 'type': t})
-
-        return {
-            'population_path': species_path,
-            'files': files,
-            'default_star': default_star,
-            'default_mrc': default_mrc
-        }
-
-    @dc.content
-    def processing_tomogram_card(**kwargs):
-        if kwargs.get('aligned_stack'):
-            # Same stack viewer content as the OTF dashboard
-            from emhub.blueprints.api_viewers import build_aligned_stack_slider_pane_content
-            pane = build_aligned_stack_slider_pane_content(
-                kwargs['project_path'], kwargs['file_path'])
-            data = {
-                'file_path': kwargs['file_path'],
-                'slices': pane['slices'],
-                'slice_prefix': pane['sliderPrefix'],
-                'dimensions': pane['dimensions'],
-                'slice_dim': 512,
-                'coordinates': {'x': [], 'y': [], 'z': []}
-            }
-        else:
-            # Same slice builder as the OTF dashboard viewer, so both
-            # show identical images; this view keeps its slice step.
-            from emhub.blueprints.api_viewers import _volume_axis_slices
-            info_kwargs = dict(kwargs, volume_data='info')
-            data = processing_volume_card(**info_kwargs)
-
-            if 'slices' in kwargs.get('volume_data', 'info'):
-                axis = kwargs.get('axis', 'z')
-                step = int(kwargs.get('slice_step', 1))
-                with mrcfile.open(data['file_path'], permissive=True) as mrc:
-                    data['slices'] = {
-                        a: _volume_axis_slices(
-                            mrc, a, 0, int(data['slice_dim']),
-                            step=step, upright=True)[0]
-                        for a in 'xyz' if a in axis}
-                data['axis'] = axis
-
-            data['coordinates'] = {'x': [], 'y': [], 'z': []}
-
-            coords_set = kwargs.get('coords_set') or kwargs.get('output_path')
-            project_path = kwargs.get('project_path') or kwargs.get('root')
-            tomo_name = kwargs.get('tomo_name')
-
-            if coords_set and project_path and tomo_name:
-                from emhub.data.coords3d import load_tomogram_card_coordinates
-
-                data['coordinates'] = load_tomogram_card_coordinates(
-                    project_path,
-                    coords_set,
-                    tomo_name=tomo_name,
-                )
 
         return data
 
