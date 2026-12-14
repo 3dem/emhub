@@ -3,7 +3,7 @@
 // status, and the VolumeViewer pane with a loading overlay.
 import { useRef, useState, type ReactNode } from "react";
 import { Alert, Box, Button, CircularProgress, Typography } from "@mui/material";
-import VolumeViewer, { type VolumeViewerProps } from "@/components/viewers/VolumeViewer";
+import VolumeViewer, { MAP_VIEWER_CONFIG, type VolumeViewerProps } from "@/components/viewers/VolumeViewer";
 import type { WizardComponentProps } from "./WizardDialog";
 
 type Status = { computing: boolean; warnings: string[]; errors: string[] };
@@ -79,9 +79,7 @@ export function PreviewViewer({ computing, ...props }: { computing: boolean } & 
       )}
       {props.data?.density ? (
         <VolumeViewer
-          tabs={{ slices: true, view3d: false, volume3d: true }}
-          initialTab="volume3d"
-          tools={{ particles: false, select: false, crosshair: false }}
+          {...MAP_VIEWER_CONFIG}
           viewSize={420}
           debug={false}
           {...props}

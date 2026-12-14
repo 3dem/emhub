@@ -335,6 +335,19 @@ export type VolumeViewerConfig = {
   debug?: boolean;
 };
 
+/**
+ * The viewer of a map (not a tomogram): its iso-surface first and the
+ * slices drawn from the same density; no 3D planes, select, crosshair nor
+ * particles. The wizards that show a map use it; EMhub sends the same with
+ * the maps of a project (MAP_VIEWER_CONFIG of api_viewers.py), so a map
+ * looks the same wherever it is opened.
+ */
+export const MAP_VIEWER_CONFIG = {
+  tabs: { slices: true, view3d: false, volume3d: true },
+  initialTab: "volume3d",
+  tools: { particles: false, select: false, crosshair: false },
+} satisfies VolumeViewerConfig;
+
 export type VolumeViewerProps = VolumeViewerConfig & {
   /** The volume; or `source` to load it. */
   data?: VolumeData | null;

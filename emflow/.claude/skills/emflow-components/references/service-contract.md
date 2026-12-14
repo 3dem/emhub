@@ -198,9 +198,9 @@ one is a `margin`, drawn over the tomogram; `/api/fetch_coordinates_compare_sets
 `{root, job, tomoName, distance, edge}` answering `{coordinates: {set, sets}}`).
 The job registers no output node: this view is its only output. It returns `viewer: "volume"` for `Volume` and `VolumeMask` outputs
 (`.mrc`) with `source` = `/api/get_volume_viewer` `{root, path,
-pointerClass}` (`build_volume_output_pane_content`, `VOLUME_OUTPUT_VIEWER_CONFIG`:
-3D volume first, Slices without the select tool or crosshair, densities of
-at most 256 px; a `VolumeMask` is shown over the map it was created from: the
+pointerClass}` (`build_volume_output_pane_content`, `MAP_VIEWER_CONFIG` as
+every map: 3D volume first, Slices without the select tool or crosshair,
+densities of at most 256 px; a `VolumeMask` is shown over the map it was created from: the
 input volume in the job.star of `emw-relion-mask_create`, or `<name>.mrc`
 next to `<name>_mask.mrc` (PyTom); the mask alone if not found or not on the
 same box). It returns `viewer: "pdf"` for `PdfFile` outputs (and `File`
@@ -338,7 +338,7 @@ table: TableViewerData = {
   populated classes of a Class3D iteration (Analyze Results): no "Volume
   dimensions" line, the host puts the box in the title, and less padding,
   so the viewer takes the cell) is shown by `VolumeViewer`. The X, Y, Z slices may be missing
-  when `density` is inline (the slices are drawn from it). The volume
+  when it has a `density` (the slices are drawn from it; every map). The volume
   `density` is inline (`VolumeDensity`: `{shape: [z, y, x], binning, data:
   base64 uint8, valueRange, stats {min, max, mean, std}, histogram {range,
   counts, shown, below, above, shownBelow, shownAbove}}` from EMhub's
@@ -392,7 +392,13 @@ table: TableViewerData = {
   per file; non-finite values are null; Class3D has no FSC).
   EMhub builds these panes with `build_volume_viewer_pane_content(root, rel,
   slices=, density='lazy' | 'inline' | None, max_voxels=, max_size=,
-  viewer_config=)` (with slices: `levels` and `crop` too); tomograms of the
+  viewer_config=)` (with slices: `levels` and `crop` too); every map goes
+  through `build_map_pane_content(root, rel, title=, viewer_config=,
+  max_size=, iterations=)` (no slices, lazy density of at most `MAP_MAX_SIZE`
+  256 px, Fourier scaled if longer, `MAPS_MAX_SIZE` 192 for maps shown
+  together; `MAP_VIEWER_CONFIG`), so a map looks the same in the 3D classes,
+  a list of volumes, a Volume output, Analyze Results, the volume alignment,
+  a WarpPopulation and the wizards; tomograms of the
   table viewer (Tomograms, TomoCoordinates, TomoParticles) get slices, a
   lazy density (block means, for the 3D planes volume) and
   `TOMOGRAM_VIEWER_CONFIG` (`tabs {volume3d: false}`). A WarpPopulation output (EMhub `api_viewers_warp.py`,

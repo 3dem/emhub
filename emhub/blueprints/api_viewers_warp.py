@@ -5,8 +5,8 @@ The table has one row per volume (3D .mrc) of each species of the population
 (*_mask.mrc), shown over the volumes instead, and its local resolution map
 (*_localres.mrc), that colors them instead. Its panes:
 
-- volume (selecting a row): the volume in emflow's VolumeViewer (scaled to at
-  most WARP_MAX_SIZE voxels per side, loaded by the viewer) with the mask of
+- volume (selecting a row): the volume in emflow's VolumeViewer (as every
+  map, see api_viewers.build_map_pane_content) with the mask of
   its species (hidden at first, the viewer's mask button shows it) and its
   local resolution map (the viewer's resolution button colors the surface
   with it, with a color key) in the
@@ -30,14 +30,11 @@ from .api_viewers import (
     _resolve_data_path,
     _table_view_action_payload,
     _table_view_column_actions,
-    build_volume_viewer_pane_content,
+    build_map_pane_content,
     volume_density_source,
     MAP_VIEWER_CONFIG,
+    MAP_MAX_SIZE,
 )
-
-# Longest side of the volumes sent to the viewer: the maps of the later
-# refinements may be big
-WARP_MAX_SIZE = 256
 
 _ACTION_VOLUME = {'id': 'volume', 'label': 'volume', 'column': 'volume'}
 _ACTION_REFINEMENT = {'id': 'refinement', 'label': 'refinement'}
@@ -267,22 +264,20 @@ def build_warp_volume_pane_content(root, row_cells):
         # The mask of the species over the volume, hidden at first
         config['mask'] = {
             'type': 'map',
-            'density': volume_density_source(root, mask, WARP_MAX_SIZE),
+            'density': volume_density_source(root, mask, MAP_MAX_SIZE),
             'label': os.path.basename(mask),
             'show': False,
         }
     if res := row_cells.get('resolutionPath'):
         # The local resolution of the species colors the surface (button)
         config['resolution'] = {
-            'density': volume_density_source(root, res, WARP_MAX_SIZE),
+            'density': volume_density_source(root, res, MAP_MAX_SIZE),
             'label': os.path.basename(res),
             'title': 'Local resolution (Å)',
             'unit': 'Å',
         }
     try:
-        viewer = build_volume_viewer_pane_content(
-            root, volume, title=name, slices=False, density='lazy',
-            max_size=WARP_MAX_SIZE, viewer_config=config)
+        viewer = build_map_pane_content(root, volume, title=name, viewer_config=config)
     except Exception as e:
         viewer = {'kind': 'empty', 'title': name, 'message': str(e)}
 
