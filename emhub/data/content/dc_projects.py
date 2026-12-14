@@ -801,8 +801,10 @@ def register_content(dc):
             logbook.creation_user = logbook.user = user
             selected_entries = []
             rlogbooks = {r: p for r, p in _logbooks() if r}
+            # Instruments without a logbook, so the dialog can switch
+            # between an instrument and a general logbook
+            resources = [r for r in _resources() if r['id'] not in rlogbooks]
             if int(kwargs.get('resources', 0)):
-                resources = [r for r in _resources() if r['id'] not in rlogbooks]
                 # Entry types of instrument logbooks, when their forms exist
                 names = {f.name for f in entry_forms}
                 selected_entries = [e for e in ('issue_report',)
@@ -812,10 +814,20 @@ def register_content(dc):
             return [f.name.replace('entry_form:', ''),
                     f.definition['title']]
 
+        # Instrument of an existing instrument logbook, shown read-only
+        logbook_resource = None
+        if logbook_id and (rid := logbook.extra.get('resource_id', 0)):
+            logbook_resource = next((r for r in _resources() if r['id'] == rid), None)
+
         return {
             'logbook': logbook,
             'entries': [_formToEntry(f) for f in entry_forms],
             'selected_entries': selected_entries,
             'logbook_resources': resources,
+            'logbook_resource': logbook_resource,
+            # Type selected when the dialog opens: 'resource' or 'general'
+            'logbook_kind': ('resource' if logbook_resource or
+                             (not logbook_id and int(kwargs.get('resources', 0)))
+                             else 'general'),
         }
 

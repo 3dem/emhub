@@ -252,3 +252,80 @@ a:active {
     .dashboard-wrapper { min-height: 0 !important; }
     .dashboard-content { padding-bottom: 16px; }
 }
+
+/* ---------- Compact dialogs (dl-*) ----------
+   Shared look of the small dialogs restyled after the Booking dialog: error and
+   message dialogs (emhub.js showMessage / showError / confirm), login page,
+   session, logbook and create-slots forms. Labels above the inputs, bordered
+   panels and 32px controls. */
+.dl-form .modal-header { padding: 12px 20px; align-items: center; }
+.dl-form .modal-header .modal-title { font-size: 18px; display: flex; align-items: center; gap: 10px; }
+.dl-form .modal-body { padding: 16px 20px; }
+.dl-form .modal-footer { padding: 10px 20px; }
+.dl-sub { font-size: 12px; color: #71748d; font-weight: 400; margin-top: 2px; }
+.dl-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin-bottom: 4px; }
+.dl-label .dl-hint { float: right; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.dl-panel { border: 1px solid #e6e6f2; border-radius: 6px; padding: 14px 16px; }
+.dl-panel + .dl-panel { margin-top: 14px; }
+.dl-panel.dl-muted-bg { background: #fafafb; }
+.dl-panel-title { margin: 0 0 12px 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #3d405c; display: flex; align-items: center; justify-content: space-between; min-height: 20px; }
+.dl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.dl-span2 { grid-column: span 2; }
+.dl-ro { min-height: 32px; display: flex; align-items: center; font-size: 13px; color: #3d405c; }
+.dl-form .form-control, .dl-page .form-control { height: 32px; font-size: 13px; padding: 4px 10px; }
+.dl-form textarea.form-control, .dl-page textarea.form-control { height: 60px; resize: vertical; }
+.dl-form .bootstrap-select .dropdown-toggle { background: #fff; border: 1px solid #ced4da; height: 32px; padding-top: 4px; font-size: 13px; }
+.dl-invalid { font-size: 12px; color: #d6202f; margin-top: 4px; }
+.dl-invalid:empty { display: none; }
+.dl-icon { font-size: 18px; }
+.dl-icon-info { color: #5969ff; }
+.dl-icon-success { color: #21ae41; }
+.dl-icon-question { color: #71748d; }
+.dl-icon-danger { color: #d6202f; }
+.dl-errbox { border: 1px solid #f3c2c6; background: #fdf1f2; color: #a8182a; border-radius: 6px; padding: 10px 12px; font-size: 14px; line-height: 1.5; word-break: break-word; }
+.dl-msg { font-size: 14px; line-height: 1.6; color: #3d405c; word-break: break-word; }
+.dl-link { background: none; border: none; padding: 0; color: #5969ff; font-size: 12px; cursor: pointer; }
+.dl-link:hover { text-decoration: underline; }
+.dl-link:focus { outline: none; }
+.dl-tb-bar { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 6px; }
+.dl-tb-tools { display: none; gap: 12px; }
+.dl-tb.dl-open .dl-tb-tools { display: inline-flex; }
+.dl-tb .dl-tb-caret { display: inline-block; width: 12px; transition: transform .15s; }
+.dl-tb.dl-open .dl-tb-caret { transform: rotate(90deg); }
+.dl-pre { display: none; font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; line-height: 1.5; background: #f7f7fa; border: 1px solid #e6e6f2; border-radius: 6px; padding: 10px 12px; margin: 0; max-height: 45vh; overflow: auto; white-space: pre; color: #3d405c; }
+.dl-tb.dl-open .dl-pre { display: block; }
+.dl-pre.dl-wrap { white-space: pre-wrap; word-break: break-all; }
+.dl-note { margin-right: auto; font-size: 12px; color: #71748d; }
+.dl-seg { display: inline-flex; border: 1px solid #d2d4e1; border-radius: 6px; overflow: hidden; }
+.dl-seg button { border: none; background: #fff; font-size: 12px; padding: 4px 12px; height: 28px; color: #3d405c; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.dl-seg button + button { border-left: 1px solid #d2d4e1; }
+.dl-seg button.active { background: #eef0ff; color: #3f4fe0; }
+.dl-seg button:focus { outline: none; }
+.dl-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border: 1px solid #d2d4e1; border-radius: 999px; font-size: 12px; cursor: pointer; margin: 0 6px 6px 0; user-select: none; color: #3d405c; background: #fff; }
+.dl-chip.active { background: #eef0ff; border-color: #b9c0ff; color: #3f4fe0; }
+.dl-chip-sub { color: #9a9db0; font-size: 11px; }
+.dl-chip.active .dl-chip-sub { color: #7d87e8; }
+.dl-dot { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 6px; vertical-align: 1px; }
+.dl-badge { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 11px; font-weight: 600; }
+.dl-badge-ok { background: #e3f6e8; color: #1a7f35; }
+.dl-badge-danger { background: #fde8ea; color: #c01f2f; }
+.dl-badge-muted { background: #f0f1f6; color: #71748d; }
+.dl-banner { display: flex; gap: 8px; align-items: flex-start; background: #f5f6fa; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #5f6278; margin-bottom: 12px; }
+.dl-prefix { display: flex; align-items: center; padding: 0 8px; border: 1px solid #ced4da; border-right: none; border-radius: 4px 0 0 4px; background: #f5f6fa; color: #71748d; font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; white-space: nowrap; }
+.dl-prefix + .form-control { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.dl-mono { font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px !important; }
+/* Dynamic form (dynamic_form.html) inside a dl-dynform container: section
+   pills, params two per row with the labels on top (as in entry_form.html) */
+.dl-dynform #dynamic-form-wrap > div, .dl-dynform > div[class*="col-"] { padding: 0; }
+.dl-dynform #sections-tab-nav { border: 0; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.dl-dynform #sections-tab-nav .nav-link { border: 1px solid #d5d8e3 !important; border-radius: 14px; padding: 4px 12px; font-size: 12px; font-weight: 600; color: #71748d; background: #fff; }
+.dl-dynform #sections-tab-nav .nav-link.active { border-color: #9aa3f5 !important; background: #eef0ff; color: #3d405c; }
+.dl-dynform #sections-tab-content > .active, .dl-dynform .dynamic-params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; align-content: start; }
+.dl-dynform .dp-param { margin: 0; display: block; }
+.dl-dynform .dp-param > [class*="col-"] { max-width: 100%; padding: 0; text-align: left !important; }
+.dl-dynform .dp-param > label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin-bottom: 4px; }
+.dl-dynform .dp-wide, .dl-dynform .dp-full, .dl-dynform .dp-text, .dl-dynform .dp-table, .dl-dynform .dp-label { grid-column: span 2; }
+.dl-dynform .dp-nolabel > label { display: none; }
+.dl-dynform .bootstrap-select { width: 100% !important; }
+.dl-dynform .form-control { min-width: 0 !important; }
+.dl-dynform .dp-param .custom-control-inline { margin-right: 14px; font-size: 13px; }

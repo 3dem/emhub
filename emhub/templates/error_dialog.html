@@ -1,51 +1,43 @@
-<!-- ============================================================== -->
-<!-- Error Modal Content -->
-<!-- ============================================================== -->
-  <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
+{# Error dialog: returned by /get_content when loading some content fails.
+   It is shown as a modal (inside the containers of show_modal_from_ajax), so
+   it is only the modal-dialog part. Callers detect it by 'error-modal-title'.
+   error: {'message': str, 'body': traceback (optional), 'content_id': str}
+   The traceback helpers (dlToggleTraceback...) are in emhub.js. #}
+  <div class="modal-dialog modal-dialog-centered modal-lg dl-form" role="document">
     <div class="modal-content">
       <div class="modal-header">
-        <h3 class="modal-title" id="error-modal-title" style="color: red">ERROR:</h3>
+        <h3 class="modal-title" id="error-modal-title">
+            <i class="fas fa-exclamation-triangle dl-icon dl-icon-danger"></i>
+            <span>Something went wrong
+                {% if error['content_id'] %}<div class="dl-sub">while loading <code>{{ error['content_id'] }}</code></div>{% endif %}
+            </span>
+        </h3>
         <button type="button" class="close" data-dismiss="modal" aria-label="Close">
           <span aria-hidden="true">&times;</span>
         </button>
       </div>
       <div class="modal-body">
-          <h3> {{ error['message'] }} </h3>
-
+          <div class="dl-errbox">{{ error['message'] }}</div>
 
           {% if error['body'] %}
-
-            <div class="col-col-12">
-
-                <div class="accordion-regular">
-                    <div id="accordionError">
-
-                        <div class="card">
-                            <div class="card-header" id="headingError">
-                                <h5 class="mb-0">
-                                <button class="btn btn-link" data-toggle="collapse" data-target="#collapseError" aria-expanded="false" aria-controls="collapseError">
-                                <span class="fas fa-angle-down mr-3"></span>Display error traceback
-                                </button>
-                                </h5>
-                            </div>
-
-                            <div id="collapseError" class="collapse" aria-labelledby="headingError" data-parent="#accordionError">
-                                <div class="card-body">
-                                    <pre>{{ error['body'] }}</pre>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
+          {% set nlines = error['body'].strip().split('\n')|length %}
+          <div class="dl-tb">
+              <div class="dl-tb-bar">
+                  <button type="button" class="dl-link" onclick="dlToggleTraceback(this)">
+                      <span class="dl-tb-caret"><i class="fas fa-angle-right"></i></span>
+                      Error details (traceback, {{ nlines }} lines)</button>
+                  <span class="dl-tb-tools">
+                      <button type="button" class="dl-link" onclick="dlWrapTraceback(this)">Wrap lines</button>
+                      <button type="button" class="dl-link" onclick="dlCopyTraceback(this)"><i class="far fa-copy mr-1"></i>Copy</button>
+                  </span>
+              </div>
+              <pre class="dl-pre">{{ error['body'] }}</pre>
+          </div>
           {% endif %}
-
+      </div>
+      <div class="modal-footer">
+          <span class="dl-note dl-tb-note"></span>
+          <button type="button" class="btn btn-primary" data-dismiss="modal">Close</button>
       </div>
     </div>
   </div>
-<!-- ============================================================== -->
-<!-- End of Error Modal Content -->
-<!-- ============================================================== -->
-
-

@@ -243,70 +243,154 @@ function getSelectedValues(sel) {
     return values;
 }
 
+/* Escape text to be shown as it is inside some HTML */
+function dlEscape(text) {
+    return String(text == null ? '' : text)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/* Traceback block of the error and message dialogs (.dl-tb, emhub.css) */
+function dlToggleTraceback(btn) {
+    $(btn).closest('.dl-tb').toggleClass('dl-open');
+}
+
+function dlWrapTraceback(btn) {
+    var pre = $(btn).closest('.dl-tb').find('.dl-pre');
+    pre.toggleClass('dl-wrap');
+    $(btn).text(pre.hasClass('dl-wrap') ? 'No wrap' : 'Wrap lines');
+}
+
+function dlCopyTraceback(btn) {
+    var content = $(btn).closest('.modal-content');
+    var note = content.find('.dl-tb-note');
+    var pre = content.find('.dl-pre');
+    var msg = content.find('.dl-errbox, .dl-msg').first().text().trim();
+    var text = (msg ? msg + '\n\n' : '') + pre.text();
+
+    function selectPre() {
+        var range = document.createRange();
+        range.selectNodeContents(pre[0]);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        note.text('Traceback selected: press Ctrl+C (Cmd+C) to copy it');
+    }
+
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(function () {
+            note.text('Copied the message and the traceback');
+        }, selectPre);
+    }
+    else
+        selectPre();
+}
+
+/* Title of the message dialogs: 'ERROR' -> 'Error', 'NOT IMPLEMENTED' -> 'Not implemented' */
+function dlTitle(title) {
+    title = String(title || '').trim().replace(/:$/, '');
+    if (title.length > 1 && title === title.toUpperCase() && /[A-Z]/.test(title))
+        title = title.charAt(0) + title.slice(1).toLowerCase();
+    return title;
+}
+
+/* Kind of message from its title, to pick the icon */
+function dlKind(title) {
+    if (/^(error|failed|failure|invalid|not implemented)/i.test(title))
+        return 'danger';
+    if (/^(success|done|saved|created|updated|deleted|operation completed)/i.test(title))
+        return 'success';
+    return 'info';
+}
+
+var DL_ICONS = {
+    info: 'fa-info-circle dl-icon-info',
+    success: 'fa-check-circle dl-icon-success',
+    question: 'fa-question-circle dl-icon-question',
+    danger: 'fa-exclamation-triangle dl-icon-danger'
+};
+
+/* Modal of the message dialogs, removed from the page when closed */
+function dlModal(id, kind, title, bodyHtml, footerHtml) {
+    $('#' + id).remove();
+    var modal = $(
+        '<div class="modal" id="' + id + '" tabindex="-1" role="dialog" aria-labelledby="' + id + '-title" aria-hidden="true">' +
+        '  <div class="modal-dialog modal-dialog-centered dl-form" role="document" style="max-width: 560px">' +
+        '    <div class="modal-content">' +
+        '      <div class="modal-header">' +
+        '        <h4 class="modal-title" id="' + id + '-title"><i class="fas ' + DL_ICONS[kind] + ' dl-icon"></i><span>' + title + '</span></h4>' +
+        '        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>' +
+        '      </div>' +
+        '      <div class="modal-body">' + bodyHtml + '</div>' +
+        '      <div class="modal-footer"><span class="dl-note dl-tb-note"></span>' + footerHtml + '</div>' +
+        '    </div>' +
+        '  </div>' +
+        '</div>');
+    modal.on('hidden.bs.modal', function () { modal.remove(); });
+    return modal;
+}
+
 /**
  * Show a dialog with a message.
  *
- * @param title Title of the dialog.
- * @param msg Message to display.
+ * @param title Title of the dialog ('ERROR' shows an error dialog).
+ * @param msg Message to display (HTML).
+ * @param extra Optional error details (e.g. a traceback), shown folded.
  */
 function showMessage(title, msg, extra) {
-    var extraHtml = '';
-    if (nonEmpty(extra)) {
-        extraHtml =
-              '<div class="accordion-regular"  style="background-color: #f5f5f5">\n' +
-              '    <div id="accordionError"  style="background-color: #f5f5f5">\n' +
-              '        <div class="card">\n' +
-              '            <div class="card-header" id="headingError"  style="background-color: #f5f5f5">\n' +
-              '                <h5 class="mb-0">\n' +
-              '                <button class="btn btn-link" data-toggle="collapse" data-target="#collapseError" aria-expanded="false" aria-controls="collapseError">\n' +
-              '                <span class="fas fa-angle-down mr-3"></span>Display error traceback\n' +
-              '                </button>\n' +
-              '                </h5>\n' +
-              '            </div>\n' +
-              '            <div id="collapseError" class="collapse" aria-labelledby="headingError" data-parent="#accordionError">\n' +
-              '                <div class="card-body">\n' +
-              '                    <pre>' + extra + '</pre>\n' +
-              '                </div>\n' +
-              '            </div>\n' +
-              '        </div>\n' +
-              '    </div>\n' +
-              '</div>';
-    }
-    var confirmModal =
-    $('<div class="modal" id="msg-modal" tabindex="-1" role="dialog" aria-labelledby="msgModal" aria-hidden="true">\n' +
-      '  <div class="modal-dialog modal-dialog-centered modal-lg" role="document">\n' +
-      '    <div class="modal-content" style="background-color: #f5f5f5">\n' +
-      '      <div class="modal-header">\n' +
-      '           <h4 class="modal-title" id="message-title">' + title + '</h4>\n' +
-      '      </div>' +
-      '      <div class="modal-body" id="yesno-body">' + msg +
-      '      </div>\n' + extraHtml +
-      '      <div class="modal-footer">\n' +
-      '        <button type="button" class="btn btn-primary" id="okButton" data-dismiss="modal">Ok</button>\n' +
-      '      </div>\n' +
-      '    </div>\n' +
-      '  </div>\n' +
-      '</div>');
+    var kind = dlKind(dlTitle(title));
+    var body = '';
 
-    confirmModal.modal('show');
+    if (nonEmpty(msg))
+        body += '<div class="' + (kind === 'danger' ? 'dl-errbox' : 'dl-msg') + '">' + msg + '</div>';
+
+    if (nonEmpty(extra)) {
+        var nlines = String(extra).trim().split('\n').length;
+        body +=
+            '<div class="dl-tb">' +
+            '  <div class="dl-tb-bar"' + (nonEmpty(msg) ? '' : ' style="margin-top: 0"') + '>' +
+            '    <button type="button" class="dl-link" onclick="dlToggleTraceback(this)">' +
+            '      <span class="dl-tb-caret"><i class="fas fa-angle-right"></i></span> Error details (' + nlines + ' lines)</button>' +
+            '    <span class="dl-tb-tools">' +
+            '      <button type="button" class="dl-link" onclick="dlWrapTraceback(this)">Wrap lines</button>' +
+            '      <button type="button" class="dl-link" onclick="dlCopyTraceback(this)"><i class="far fa-copy mr-1"></i>Copy</button>' +
+            '    </span>' +
+            '  </div>' +
+            '  <pre class="dl-pre">' + dlEscape(extra) + '</pre>' +
+            '</div>';
+    }
+
+    var modal = dlModal('msg-modal', kind, dlTitle(title) || 'Message', body,
+        '<button type="button" class="btn btn-primary" id="okButton" data-dismiss="modal">OK</button>');
+    modal.modal('show');
 }
 
 /**
  * Show a dialog with an ERROR message.
  *
- * @param msg Message to display, prepended by 'ERROR'.
+ * @param msg Message to display. An 'ERROR...' message with a Python
+ *    traceback is split in the message and the folded traceback.
  */
 function showError(msg) {
-    if (msg.startsWith('ERROR')){
+    msg = String(msg == null ? '' : msg);
+    var title = 'Error';
+    var body = msg;
+    var extra = null;
+
+    if (msg.startsWith('ERROR')) {
         var index = msg.indexOf('Traceback');
-        if (index >= 0){
-            var title = msg.substring(0, index);
-            var extra = msg.substring(index);
-            showMessage(title, '', extra);
-            return;
+        if (index >= 0) {
+            body = msg.substring(0, index);
+            extra = msg.substring(index);
+        }
+        body = body.replace(/^ERROR\s*:?\s*/, '').trim();
+        // Errors with only the traceback: use its last line as the message
+        if (!body && extra) {
+            var lines = extra.trim().split('\n');
+            body = dlEscape(lines[lines.length - 1]);
         }
     }
-    showMessage('ERROR', msg);
+    showMessage(title, body, extra);
 }
 
 /* Generic Confirm func */
@@ -315,26 +399,16 @@ function showError(msg) {
  * @param heading Title to be display for the confirmation.
  * @param question Question asked for confirmation. (e.g. Do want to delete this entry?)
  * @param cancelButtonTxt Label for the Cancel-Button (e.g. Cancel)
- * @param okButtonTxt Label for the OK-Button (e.g. OK, Update, Delete)
+ * @param okButtonTxt Label for the OK-Button (e.g. OK, Update, Delete).
+ *    Delete, Remove or Discard actions get a red button.
  * @param callback Callback function to be called if the OK-Button is called
  */
 function confirm(heading, question, cancelButtonTxt, okButtonTxt, callback) {
-    var confirmModal =
-        $('<div class="modal" id="yesno-modal" tabindex="-1" role="dialog" aria-labelledby="yesnoModal" aria-hidden="true">\n' +
-          '  <div class="modal-dialog modal-dialog-centered modal-lg" role="document">\n' +
-          '    <div class="modal-content" style="background-color: #f5f5f5">\n' +
-          '      <div class="modal-header">\n' +
-          '           <h4 class="modal-title" id="message-title">' + heading + '</h4>\n' +
-          '      </div>' +
-          '      <div class="modal-body" id="yesno-body">' + question +
-          '      </div>\n' +
-          '      <div class="modal-footer">\n' +
-          '        <button type="button" class="btn btn-outline-secondary"  data-dismiss="modal">' + cancelButtonTxt + '</button>\n' +
-          '        <button type="button" class="btn btn-outline-dark" id="okButton" data-dismiss="modal">' + okButtonTxt + '</button>\n' +
-          '      </div>\n' +
-          '    </div>\n' +
-          '  </div>\n' +
-          '</div>');
+    var danger = /^(delete|remove|discard)/i.test(String(okButtonTxt || '').trim());
+    var confirmModal = dlModal('yesno-modal', 'question', dlTitle(heading),
+        '<div class="dl-msg" id="yesno-body">' + question + '</div>',
+        '<button type="button" class="btn btn-light border" data-dismiss="modal">' + cancelButtonTxt + '</button>' +
+        '<button type="button" class="btn ' + (danger ? 'btn-danger' : 'btn-primary') + '" id="okButton">' + okButtonTxt + '</button>');
 
     confirmModal.find('#okButton').click(function(event) {
       callback();

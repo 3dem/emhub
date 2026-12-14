@@ -407,7 +407,8 @@ def create_app(test_config=None):
                 tb = traceback.format_exc()
                 error = {
                     'message': str(e),
-                    'body': tb
+                    'body': tb,
+                    'content_id': content_id
                 }
                 return flask.render_template('error_dialog.html', error=error)
         else:
@@ -426,7 +427,8 @@ def create_app(test_config=None):
             return flask.render_template(content_template, **kwargs)
 
         error = {
-            "message": "Template '%s' not found." % content_template
+            "message": "Template '%s' not found." % content_template,
+            "content_id": content_id
         }
         return flask.render_template('error_dialog.html', error=error)
 

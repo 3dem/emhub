@@ -1,154 +1,203 @@
-<!-- ============================================================== -->
-<!-- Logbook Form Modal Content -->
-<!-- ============================================================== -->
+{# Logbook dialog (content 'logbook_form'), opened from the Logbooks page.
+   A logbook is a project with status 'special:logbook': an instrument
+   logbook (extra['resource_id'], titled as the instrument) or a general one
+   with its own title. extra['entries_menu'] has the entry types of its
+   'Add entry' menu, in the order of the entry forms. #}
 {% set is_manager = current_user.is_manager %}
 {% set can_edit = is_manager or current_user.can_edit_project(logbook) %}
 {% set readonly = '' if can_edit else 'readonly' %}
-{% set status_readonly = '' if is_manager else 'readonly' %}
-{% set disabled = '' if is_manager else 'disabled' %}
+{% set is_new = not logbook.id %}
 
-  <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
+  <div class="modal-dialog modal-dialog-centered dl-form lf-form" role="document" style="max-width: 600px">
     <div class="modal-content">
+
       <div class="modal-header">
-        <h3 class="modal-title" id="project-modal-title"> Logbook (id = {{ logbook.id }}) {{ readonly }} </h3>
+        <h3 class="modal-title" id="project-modal-title">
+            <span>{{ 'New logbook' if is_new else 'Logbook (Id = %s)'|format(logbook.id) }}{{ ' READ-ONLY' if not can_edit else '' }}</span>
+        </h3>
         <button type="button" class="close" data-dismiss="modal" aria-label="Close">
           <span aria-hidden="true">&times;</span>
         </button>
       </div>
+
       <div class="modal-body">
-        <div class="row">
-            <!-- Application Form -->
-            <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <form id="project-form" data-parsley-validate="" novalidate="">
-                    <input type="hidden" id="project-id" name="project-id" value="{{ logbook.id or '' }}" data-key="id">
+        <form id="project-form" data-parsley-validate="" novalidate="">
+            <input type="hidden" id="project-id" name="project-id" value="{{ logbook.id or '' }}" data-key="id">
 
-                    {% if logbook_resources %}
-
-                        <!-- Resource Row -->
-                        <div class="form-group row">
-                            <label class="col-12 col-sm-3 col-form-label text-sm-right">Resource</label>
-
-                            <div class="col-7">
-                                <select id="project-select-resource" class="selectpicker show-tick" data-width="auto" data-key="resource_id" title="Select Resource to book..." {{ select_readonly }}>
-                                {% for r in logbook_resources %}
-                                    <option value="{{r['id']}}" data-content="<span class='badge' style='background: {{ r['color'] }}; color: #fff;'>{{r['name']}}</span>">{{r['name']}}</option>
-                                {% endfor %}
-                                </select>
-                            </div>
-                        </div>
-
-                    {% else %}
-
-                        <!-- Title Row -->
-                        <div class="form-group row">
-                            <label class="col-12 col-sm-3 col-form-label text-sm-right">Title</label>
-                            <div class="col-12 col-sm-8 col-lg-6">
-                                <input type="text" {{ readonly }} required="" placeholder="Enter Title" id="project-title" class="form-control" value="{{ logbook.title }}" data-key="title">
-                            </div>
-                        </div>
-
-                    {% endif %}
-
-
-                    <!-- Entries Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Entries</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <select id="project-select-entries" class="selectpicker show-tick" data-width="100%" multiple>
-                                {% for entry in entries %}
-                                    {% set selected = 'selected' if entry[0] in selected_entries else '' %}
-                                    <option value="{{ loop.index0 }}" {{selected}} data-subtext="{{ entry[0] }}">{{ entry[1] }}</option>
-                                {% endfor %}
-                            </select>
-                        </div>
-                    </div>
-
-                    <!-- Description Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Description </label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <textarea {{ readonly }} required="" class="form-control" id="project-description" data-key="description">{{ logbook.description }}</textarea>
-                        </div>
-                    </div>
-
-
-                </form>
+            {# Type: chosen when creating, fixed afterwards #}
+            <div class="mb-3">
+                <span class="dl-label">Type</span>
+                {% if is_new %}
+                <span class="dl-seg" id="lf-kind">
+                    <button type="button" data-kind="resource" class="{{ 'active' if logbook_kind == 'resource' else '' }}"><i class="fas fa-microscope mr-1"></i>Instrument</button>
+                    <button type="button" data-kind="general" class="{{ 'active' if logbook_kind == 'general' else '' }}"><i class="fas fa-book mr-1"></i>General</button>
+                </span>
+                {% elif logbook_resource %}
+                <div class="dl-ro"><span class="dl-dot" style="background: {{ logbook_resource['color'] }}"></span>Instrument logbook: {{ logbook_resource['name'] }}</div>
+                {% else %}
+                <div class="dl-ro"><i class="fas fa-book mr-2" style="color: #71748d"></i>General logbook</div>
+                {% endif %}
             </div>
-            <!-- end Application Form -->
-        </div>
+
+            {% if is_new %}
+            <div class="mb-3" id="lf-resource-row" {% if logbook_kind != 'resource' %}style="display: none"{% endif %}>
+                <label class="dl-label" for="project-select-resource">Instrument <span class="dl-hint">only instruments without a logbook</span></label>
+                {% if logbook_resources %}
+                <select id="project-select-resource" class="selectpicker show-tick" data-width="100%" title="Select an instrument…" data-live-search="true">
+                {% for r in logbook_resources %}
+                    <option value="{{ r['id'] }}" data-content="<span class='dl-dot' style='background: {{ r['color'] }};'></span>{{ r['name'] }}">{{ r['name'] }}</option>
+                {% endfor %}
+                </select>
+                {% else %}
+                <div class="dl-ro" style="color: #71748d">Every instrument already has a logbook.</div>
+                {% endif %}
+                <div class="dl-invalid" id="lf-resource-invalid"></div>
+            </div>
+            {% endif %}
+
+            {% if is_new or not logbook_resource %}
+            <div class="mb-3" id="lf-title-row" {% if is_new and logbook_kind != 'general' %}style="display: none"{% endif %}>
+                <label class="dl-label" for="project-title">Title</label>
+                <input type="text" {{ readonly }} id="project-title" class="form-control" placeholder="Grid preparation room" value="{{ logbook.title or '' }}">
+                <div class="dl-invalid" id="lf-title-invalid"></div>
+            </div>
+            {% endif %}
+
+            <div class="mb-3">
+                <span class="dl-label">Entry types <span class="dl-hint" id="lf-entries-count"></span></span>
+                <div id="lf-entries">
+                    {% for entry in entries %}
+                    <span class="dl-chip{{ ' active' if entry[0] in selected_entries else '' }}" data-index="{{ loop.index0 }}"
+                          role="checkbox" aria-checked="{{ 'true' if entry[0] in selected_entries else 'false' }}" tabindex="0" title="{{ entry[0] }}">
+                        <i class="fas fa-check" style="font-size: 10px"></i>{{ entry[1] }}</span>
+                    {% endfor %}
+                    {% if not entries %}<div class="dl-ro" style="color: #71748d">No entry forms (entry_form:*) defined.</div>{% endif %}
+                </div>
+                <div class="dl-invalid" id="lf-entries-invalid"></div>
+            </div>
+
+            <div>
+                <label class="dl-label" for="project-description">Description</label>
+                <textarea {{ readonly }} class="form-control" id="project-description" data-key="description"
+                          placeholder="What this logbook tracks and who adds entries">{{ logbook.description or '' }}</textarea>
+            </div>
+        </form>
       </div>
 
       <div class="modal-footer">
-
-          <button type="button" id="project-btn-cancel"  class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
-
+          <span class="dl-note">The Add entry menu lists the types in this order.</span>
+          <button type="button" id="project-btn-cancel" class="btn btn-light border" data-dismiss="modal">{{ 'Cancel' if can_edit else 'Close' }}</button>
           {% if can_edit %}
-              {% set btnOkText = "Update" if logbook.id else "Create" %}
-               <button class="btn btn-outline-dark" onclick="onLogbookOkButtonClick()">{{ btnOkText }}</button>
-          {% else %}
-
+               <button type="button" class="btn btn-primary" onclick="onLogbookOkButtonClick()">{{ 'Create' if is_new else 'Update' }}</button>
           {% endif %}
-
       </div>
     </div>
   </div>
-<!-- ============================================================== -->
-<!-- End of Application Modal Content -->
-<!-- ============================================================== -->
+
+<style>
+.lf-form .dl-chip .fa-check { display: none; }
+.lf-form .dl-chip.active .fa-check { display: inline-block; }
+.lf-form .dl-chip:focus { outline: 2px solid #b9c0ff; outline-offset: 1px; }
+</style>
 
 <script>
+    var all_entries = {{ entries|tojson }};
+    var lf_can_edit = {{ can_edit|tojson }};
+    var lf_is_new = {{ is_new|tojson }};
+    var lf_resource_id = {{ (logbook_resource['id'] if logbook_resource else 0)|tojson }};
 
-    var all_entries = {{entries|tojson}};
+function lfKind() {
+    if (!lf_is_new)
+        return lf_resource_id ? 'resource' : 'general';
+    return $('#lf-kind button.active').data('kind');
+}
+
+function lfUpdateCount() {
+    let n = $('#lf-entries .dl-chip.active').length;
+    $('#lf-entries-count').text(n + ' selected');
+    return n;
+}
 
 function onLogbookOkButtonClick() {
-    // If this variable exists, it means that the creation user is not manager
-
-    var project = getFormAsJson('project-form');
+    var project = {
+        description: $('#project-description').val(),
+        status: "special:logbook"
+    };
+    // New logbooks are created without id (an empty id fails in the DB)
+    if (nonEmpty($('#project-id').val()))
+        project.id = parseInt($('#project-id').val());
     var entries = [];
-    let has_resource = 'resource_id' in project;
+    var ok = true;
 
-    for (var v of $('#project-select-entries').selectpicker('val')) {
-        entries.push(all_entries[parseInt(v)]);
-    }
+    // Entry types in the order of the entry forms
+    $('#lf-entries .dl-chip.active').each(function () {
+        entries.push(all_entries[parseInt($(this).data('index'))]);
+    });
+    project.extra = {entries_menu: entries};
 
-    project.status = "special:logbook";
-    project.extra = {entries_menu: entries}
-
-    if (entries.length < 1) {
-        showError("Please select at least one type of entry.")
-        return
-    }
-
-    /* When it is not an Instrument Logbook, let's validate that it has
-    a title and also entries are selected
-     */
-    if (!has_resource) {
-
-        if (!nonEmpty(project.title)) {
-            showError("Title can not be empty.")
-            return
+    if (lfKind() === 'resource') {
+        if (lf_is_new) {
+            let rid = $('#project-select-resource').length ? $('#project-select-resource').selectpicker('val') : null;
+            if (!nonEmpty(rid)) {
+                $('#lf-resource-invalid').text('Select an instrument');
+                ok = false;
+            }
+            else {
+                project.title = $('#project-select-resource option:selected').text();
+                project.extra.resource_id = parseInt(rid);
+            }
         }
-
     }
     else {
-        project.title = $( "#project-select-resource option:selected" ).text(); // $('#project-select-resource').selectpicker('text');
-        project.extra.resource_id = parseInt(project.resource_id);
-        delete project.resource_id;
+        project.title = $('#project-title').val().trim();
+        if (!nonEmpty(project.title)) {
+            $('#lf-title-invalid').text('Enter a title');
+            ok = false;
+        }
     }
 
-    {#alert(JSON.stringify(project, null, 4));#}
-    {#return#}
+    if (entries.length < 1) {
+        $('#lf-entries-invalid').text('Select at least one entry type');
+        ok = false;
+    }
+
+    if (!ok)
+        return;
 
     send_ajax_json(Api.get('project', project.id), project, projectAjaxDone);
-}  // function onTemplateOkButtonClick
+}  // function onLogbookOkButtonClick
 
 
-    (function(window, document, $, undefined) {
+(function(window, document, $, undefined) {
     "use strict";
 
-    $('select').selectpicker();
+    $('#project-select-resource').selectpicker();
+    lfUpdateCount();
+
+    $('#lf-kind button').on('click', function () {
+        $('#lf-kind button').removeClass('active');
+        $(this).addClass('active');
+        let resource = $(this).data('kind') === 'resource';
+        $('#lf-resource-row').toggle(resource);
+        $('#lf-title-row').toggle(!resource);
+        $('#lf-resource-invalid, #lf-title-invalid').text('');
+    });
+
+    function toggleChip(chip) {
+        if (!lf_can_edit)
+            return;
+        chip.toggleClass('active');
+        chip.attr('aria-checked', chip.hasClass('active') ? 'true' : 'false');
+        $('#lf-entries-invalid').text('');
+        lfUpdateCount();
+    }
+    $('#lf-entries .dl-chip').on('click', function () { toggleChip($(this)); });
+    $('#lf-entries .dl-chip').on('keydown', function (e) {
+        if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggleChip($(this)); }
+    });
+
+    $('#project-select-resource').on('changed.bs.select', function () { $('#lf-resource-invalid').text(''); });
+    $('#project-title').on('input', function () { $('#lf-title-invalid').text(''); });
 
 })(window, document, window.jQuery);
-
-
 </script>

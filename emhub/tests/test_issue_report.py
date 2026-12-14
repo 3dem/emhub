@@ -328,7 +328,8 @@ class TestIssueReport(unittest.TestCase):
         """ New instrument logbooks get the issue reports in their menu. """
         html = self.content(self.manager, content_id='logbook_form',
                             logbook_id='0', resources='1')
-        self.assertRegex(html, r'selected\s+data-subtext="issue_report"')
+        # Selected entry types are the active chips (title = entry type)
+        self.assertRegex(html, r'dl-chip active"[^>]*title="issue_report"')
         self.assertNotIn('Krios01</option>', html)  # it already has a logbook
 
     def test_logbook_without_entry_types(self):

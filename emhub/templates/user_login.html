@@ -1,64 +1,101 @@
+{# Login page (content 'user_login'): posts to do_login, which flashes the
+   error when the login fails. 'next_content' is the page to open after it.
+   Same compact look as the Forgot password and Register pages. #}
+{% set use_ldap = config.EMHUB_AUTH == 'LDAP' %}
+{% set ldap_label = config.LDAP_ACCOUNT_LABEL or 'institutional account' %}
+<div class="container-fluid dashboard-content dl-page lg-page">
+<style>
+.lg-page { display: flex; justify-content: center; padding-top: 6vh; }
+.lg-page .lg-card { width: 100%; max-width: 420px; border: 1px solid #e6e6f2; border-radius: 8px; background: #fff; }
+.lg-page .lg-head { padding: 18px 22px 12px; border-bottom: 1px solid #e6e6f2; }
+.lg-page .lg-head h3 { margin: 0; font-size: 20px; }
+.lg-page .lg-body { padding: 16px 22px 20px; }
+.lg-page .lg-field + .lg-field { margin-top: 14px; }
+.lg-page .lg-help { font-size: 12px; color: #71748d; margin-top: 4px; line-height: 1.4; }
+.lg-page .lg-pass { position: relative; }
+.lg-page .lg-pass .form-control { padding-right: 56px; }
+.lg-page .lg-show { position: absolute; right: 10px; top: 0; height: 32px; }
+.lg-page .lg-submit { width: 100%; height: 36px; margin-top: 18px; }
+.lg-page .lg-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; font-size: 12px; color: #71748d; }
+</style>
 
-<div class="container-fluid  dashboard-content">
-    <!-- ============================================================== -->
-    <!-- login form -->
-    <!-- ============================================================== -->
-    <div class="col-12 col-lg-8 col-xl-6">
-        <div class="card">
-            <h3 class="card-header">User login</h3>
-            <div class="card-body">
-
-                <form id="login-form" data-parsley-validate="" novalidate="" action="{{ url_for('do_login') }}" method="post">
-
-                    {% with messages = get_flashed_messages() %}
-                      {% if messages %}
-                            {% for message in messages %}
-                            <div class="alert alert-danger" role="alert">
-                                {{ message }}
-                            </div>
-                            {% endfor %}
-                      {% endif %}
-                    {% endwith %}
-
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Username</label>
-                        <div class="col-8 col-sm-6">
-                            <input type="text"  name="username" required="" placeholder="{{ 'Username or email' if config.EMHUB_AUTH == 'LDAP' else 'Enter your username' }}" class="form-control">
-                            {% if config.EMHUB_AUTH == 'LDAP' %}
-                            <small class="form-text text-muted">Use your {{ config.LDAP_ACCOUNT_LABEL or 'institutional account' }}: username or email, and its usual password.</small>
-                            {% endif %}
-                        </div>
-                    </div>
-
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Password</label>
-                        <div class="col-8 col-sm-6">
-                            <input name="password" type="password" required="" placeholder="Password" class="form-control">
-                        </div>
-                    </div>
-
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right"></label>
-                        <div class="col-8 col-sm-6">
-                            <div class="row">
-                                <div class="col col-sm-6 col-lg-6 offset-sm-1 offset-lg-0 text-left">
-                                    <a href="{{ url_for('reset_password') }}">Forgot password?</a>
-                                </div>
-                                <div class="col col-sm-6 col-lg-6 offset-sm-1 offset-lg-0 text-right">
-                                    <button type="submit" class="btn btn-space btn-primary">Login</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <input type="hidden" id="next_content" name="next_content" value="{{ next_content }}">
-                </form>
-            </div>
-        </div>
+<div class="lg-card">
+    <div class="lg-head">
+        <h3>Sign in to EMhub</h3>
+        <div class="dl-sub">{{ 'Use your %s.'|format(ldap_label) if use_ldap else 'Use your EMhub account.' }}</div>
     </div>
-    <!-- ============================================================== -->
-    <!-- end of login form -->
-    <!-- ============================================================== -->
 
+    <form id="login-form" class="lg-body" novalidate="" action="{{ url_for('do_login') }}" method="post">
+
+        {% with messages = get_flashed_messages() %}
+            {% for message in messages %}
+                <div class="alert alert-danger py-2 px-3" role="alert" style="font-size: 13px">{{ message[6:].strip() if message.startswith('ERROR') else message }}</div>
+            {% endfor %}
+        {% endwith %}
+
+        <div class="lg-field">
+            <label class="dl-label" for="login-username">Username</label>
+            <input type="text" id="login-username" name="username" required="" autocomplete="username" autofocus
+                   placeholder="{{ 'Username or email' if use_ldap else 'Your username' }}" class="form-control">
+            {% if use_ldap %}
+            <div class="lg-help">Your {{ ldap_label }}: username or email, and its usual password.</div>
+            {% endif %}
+            <div class="dl-invalid" id="login-username-invalid"></div>
+        </div>
+
+        <div class="lg-field">
+            <label class="dl-label" for="login-password">Password</label>
+            <div class="lg-pass">
+                <input type="password" id="login-password" name="password" required="" autocomplete="current-password" class="form-control">
+                <button type="button" class="dl-link lg-show" id="login-show" aria-label="Show password">Show</button>
+            </div>
+            <div class="dl-invalid" id="login-password-invalid"></div>
+        </div>
+
+        <button type="submit" class="btn btn-primary lg-submit">Sign in</button>
+
+        <div class="lg-foot">
+            <a href="{{ url_for('reset_password') }}">Forgot password?</a>
+            <span>No account? Ask the facility staff.</span>
+        </div>
+
+        <input type="hidden" id="next_content" name="next_content" value="{{ next_content }}">
+    </form>
+</div>
 </div>
 
+<script>
+(function () {
+    "use strict";
+    var form = document.getElementById('login-form');
+    var fields = [['login-username', 'Enter your username'],
+                  ['login-password', 'Enter your password']];
+
+    fields.forEach(function (f) {
+        document.getElementById(f[0]).addEventListener('input', function () {
+            document.getElementById(f[0] + '-invalid').textContent = '';
+        });
+    });
+
+    document.getElementById('login-show').addEventListener('click', function () {
+        var p = document.getElementById('login-password');
+        var show = p.type === 'password';
+        p.type = show ? 'text' : 'password';
+        this.textContent = show ? 'Hide' : 'Show';
+        this.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+
+    form.addEventListener('submit', function (e) {
+        var ok = true;
+        fields.forEach(function (f) {
+            var input = document.getElementById(f[0]);
+            if (!input.value.trim()) {
+                document.getElementById(f[0] + '-invalid').textContent = f[1];
+                if (ok) input.focus();
+                ok = false;
+            }
+        });
+        if (!ok) e.preventDefault();
+    });
+})();
+</script>
