@@ -5,7 +5,9 @@ viewer (blueprints/api_viewers_warp.py):
 - particles_stats: particles of a species, by half set and tilt series.
 - refinement_history: the refinement rounds that led to a species, from the
   chain of emwrap jobs (job.star input population, info.json run time) or,
-  without emwrap, from the versions of the species kept by Warp.
+  without emwrap, from the versions of the species kept by Warp. A species
+  that a job took from another population (Warp M Add Species) is followed
+  into that population.
 - local_resolution: the histogram of local resolution of a species.
 - series_refinement: per tilt series scores and time of the M refinement,
   from its logs (refinement_temp/logs/refine_<series>.log).
@@ -22,10 +24,20 @@ from emtools.metadata import StarFile, WarpPopulation
 # Short names of the emwrap jobs that write a population
 JOB_PROGRAMS = {
     'emw-warp-mtools_create': 'Create population',
+    'emw-warp-mtools_add_species': 'Add species',
+    'emw-warp-mtools_subset': 'Subset species',
     'emw-warp-mcore': 'M refinement',
     'emw-warp-estimate_weights': 'Estimate weights',
     'emw-warp-mtools_resample': 'Resample',
 }
+
+# Options of emw-warp-mtools_add_species for a species taken from another
+# population: the population, the species (empty: its first one) and the
+# choice that says the species comes from M and not from RELION
+SPECIES_POPULATION = 'input_species_population'
+SPECIES_NAME = 'input_species'
+SPECIES_ORIGIN = 'species_origin'
+SPECIES_ORIGIN_M = '1'
 
 _SCORE_LINE = re.compile(r'iteration (\d+)/(\d+), ([A-Za-z &]+?)(-?\d+(?:\.\d+)?(?:[eE]-?\d+)?)\s*$')
 _FINAL_SCORE = re.compile(r'Final score: (-?[\d.]+(?:[eE]-?\d+)?)')
@@ -125,24 +137,68 @@ def _job_elapsed(job_folder):
         return ''
 
 
-def _species_in(population_file, guid, name):
-    """ The species file of a population with that GUID (or name). """
+def _species_in(population_file, guid, name, first=False):
+    """ The species file of a population with that GUID (or name); with
+    'first' and neither of them, its first species. """
     try:
         wp = WarpPopulation(population_file)
     except Exception:
         return None
     folder = os.path.dirname(population_file)
     for s in wp.Species:
-        if s['id'] == guid or s['name'] == name:
+        if s['id'] == guid or s['name'] == name or (first and not (guid or name)):
             path = os.path.join(folder, s['path'])
             if os.path.exists(path):
                 return path
     return None
 
 
-def _step(params, **kwargs):
-    # A new species (no previous version) has placeholder values, no map yet
-    created = not params.get('PreviousVersion')
+def _input_populations(job_folder, options):
+    """ The populations in the options of a job: [(option, file)]. """
+    project = os.path.dirname(os.path.dirname(job_folder))  # …/Type/jobNNN
+    return [(k, os.path.join(project, v)) for k, v in options.items()
+            if v.endswith('.population')]
+
+
+def _worked_population(job_folder, options):
+    """ The population a job worked on (the file, None if it has none or it
+    is gone): not the one a species was only taken from. """
+    for key, population in _input_populations(job_folder, options):
+        if key != SPECIES_POPULATION:
+            return population if os.path.exists(population) else None
+    return None
+
+
+def _species_before(job_folder, options, guid, name):
+    """ Where a species of a job was before it: (population file, GUID,
+    name, taken: the job took it from another population), or None when the
+    job made the species (from RELION particles).
+
+    It is the population the job worked on, if that one has the species.
+    Otherwise the job added the species: one taken from another population
+    (emw-warp-mtools_add_species) is the species named in the options, with
+    the GUID, and maybe the name, it had there. """
+    populations = dict(_input_populations(job_folder, options))
+    taken_from = populations.pop(SPECIES_POPULATION, None)
+    for population in populations.values():
+        if _species_in(population, guid, name):
+            return population, guid, name, False
+    # (a job saved before the choice existed only has the population when
+    # the species was taken from it)
+    if not taken_from or options.get(SPECIES_ORIGIN, SPECIES_ORIGIN_M) != SPECIES_ORIGIN_M:
+        return None
+    wanted = options.get(SPECIES_NAME) or None
+    species = _species_in(taken_from, wanted, wanted, first=True)
+    if not species:
+        return None
+    p = species_params(species)
+    return taken_from, p.get('GUID'), p.get('Name'), True
+
+
+def _step(params, taken=False, **kwargs):
+    # A new species (no previous version) has placeholder values, no map yet,
+    # unless it was taken, with its maps, from another population
+    created = not params.get('PreviousVersion') and not taken
     return dict({
         'version': params.get('Version', ''),
         'previous': params.get('PreviousVersion', ''),
@@ -162,8 +218,8 @@ def refinement_history(population_file, species_file, root=None, max_steps=100):
     steps = []
     job = _job_folder(population_file)
     seen = set()
-    while job and job not in seen and len(steps) < max_steps:
-        seen.add(job)
+    while job and (job, guid) not in seen and len(steps) < max_steps:
+        seen.add((job, guid))
         label, options = _job_options(job)
         pop_files = glob.glob(os.path.join(job, 'm', '*.population'))
         sp = _species_in(pop_files[0], guid, name) if pop_files else None
@@ -172,19 +228,19 @@ def refinement_history(population_file, species_file, root=None, max_steps=100):
         # Options of the program (e.g. mcore.refine_particles = Yes)
         refined = [k.split('.', 1)[1] for k, v in options.items()
                    if '.' in k and v == 'Yes' and not k.startswith(('queue.', 'do_'))]
+        before = _species_before(job, options, guid, name)
         steps.append(_step(
             p,
+            taken=bool(before) and before[3],
             job=os.path.relpath(job, root) if root else os.path.basename(job),
             program=JOB_PROGRAMS.get(program, program),
             refined=refined,
             elapsed=_job_elapsed(job),
         ))
-        inputs = [v for k, v in options.items() if v.endswith('.population')]
-        if not inputs:
+        if not before:
             break
-        project = os.path.dirname(os.path.dirname(job))  # …/Type/jobNNN
-        prev = os.path.join(project, inputs[0])
-        job = _job_folder(prev) if os.path.exists(prev) else None
+        prev, guid, name, _ = before
+        job = _job_folder(prev)
 
     if not steps:
         # Warp alone: the versions of the species
@@ -226,11 +282,8 @@ def find_refinement_logs(population_file, max_jobs=50):
         if not job:
             break
         _, options = _job_options(job)
-        inputs = [v for v in options.values() if v.endswith('.population')]
-        if not inputs:
-            break
-        pop = os.path.join(os.path.dirname(os.path.dirname(job)), inputs[0])
-        if not os.path.exists(pop):
+        pop = _worked_population(job, options)
+        if not pop:
             break
     return None, None
 
