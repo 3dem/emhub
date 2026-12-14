@@ -51,6 +51,20 @@ def _sample_user(nm):
     return {'user': user, 'token': 'sample-token'} if user else None
 
 
+# ------------------------------ Registration -------------------------------
+def _registration_context(nm, entry=None, **kwargs):
+    """ Variables of 'registration.requested', from a 'registration' entry. """
+    data = (entry.extra or {}).get('data', {}) if entry is not None else {}
+    return {'name': data.get('name', ''),
+            'email': data.get('email', ''),
+            'requests_url': _content_url('registration_requests')}
+
+
+def _registration_sample(nm):
+    requests = nm.app.dm.get_registration_requests()
+    return {'entry': requests[0]} if requests else None
+
+
 # -------------------------------- Issues -----------------------------------
 def issue_context(nm, entry=None, old_data=None, rows=None, **kwargs):
     """ Variables of the issue events, from an 'issue_report' entry. """
@@ -153,6 +167,15 @@ def register_core_events(nm):
         allowed=['user', 'pi', 'staff'],
         subject='New account registered', template='email/account_registered.txt',
         sample=_sample_user))
+
+    nm.register(Event(
+        'registration.requested', group='Accounts', label='Account requested',
+        description='Someone requested an account on the public registration '
+                    'page (only when config:registration exists).',
+        context=_registration_context, recipients={'staff': 'to'},
+        allowed=['staff'], subject='New registration request',
+        template='email/registration_request.txt',
+        sample=_registration_sample))
 
     nm.register(Event(
         'issue.created', group='Instrument issues', label='New issue report',

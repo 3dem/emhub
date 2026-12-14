@@ -125,6 +125,9 @@ def create_app(test_config=None):
         """
         if content_id in ['pages', 'page_body']:
             return app.dm.check_page_access(params.get('page_id', ''))
+        # Only when registration is enabled (form 'config:registration')
+        if content_id == 'user_registration':
+            return app.dm.registration_enabled()
         return content_id in NO_LOGIN_CONTENT
 
     # Allow to define customized templates in the instance folder
@@ -154,7 +157,10 @@ def create_app(test_config=None):
             'view_inventories': dm.check_user_access('inventories'),
             # Instrument Help, only when 'config:issues' exists
             'view_issue_report': (dm.check_user_access('issue_report') and
-                                  dm.get_form_by(name='config:issues') is not None)
+                                  dm.get_form_by(name='config:issues') is not None),
+            # Registration requests, only when 'config:registration' exists
+            'view_registration_requests': (app.user.is_manager and
+                                           dm.registration_enabled())
         }
 
     app.sidebar_access = sidebar_access
@@ -412,7 +418,8 @@ def create_app(test_config=None):
                 }
                 return flask.render_template('error_dialog.html', error=error)
         else:
-            kwargs = {'next_content': content_id}
+            kwargs = {'next_content': content_id,
+                      'registration_enabled': app.dm.registration_enabled()}
             content_id = 'user_login'
 
         content_template = content_id + '.html'

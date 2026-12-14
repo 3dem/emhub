@@ -1,0 +1,186 @@
+
+{# Registration requests from the public page (user_registration.html). #}
+{# Managers approve (the user is created and gets the 'account          #}
+{# registered' mail), deny or delete them. Same look as the Sessions    #}
+{# and Notifications pages (logbooks_macros.html styles).               #}
+{% import "logbooks_macros.html" as lbm %}
+
+<div class="container-fluid dashboard-content lb-page">
+
+    {{ lbm.style() }}
+
+<style>
+.rg-stats { display: flex; gap: 18px; font-size: 13px; }
+.rg-stats div { display: flex; flex-direction: column; line-height: 1.3; }
+.rg-stats .lb-muted { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+.rg-table { font-size: 13px; margin: 0; width: 100%; }
+.rg-table th { font-size: 12px; color: #71748d; font-weight: 600; }
+.rg-table td, .rg-table th { padding: 8px 12px; border-bottom: 1px solid #f0f1f6; vertical-align: top; }
+.rg-table tr:last-child td { border-bottom: 0; }
+.rg-tag { font-size: 11px; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.rg-pending { background: #fff3e2; color: #b8660b; }
+.rg-approved { background: #e6f4ec; color: #1d8a52; }
+.rg-denied { background: #f0f1f6; color: #71748d; }
+.rg-empty { color: #71748d; padding: 18px 12px; }
+</style>
+
+    <div class="lb-panel d-flex flex-wrap align-items-center mb-3" style="gap: 16px; padding: 14px 18px">
+        <span class="lb-icon"><i class="fas fa-user-plus"></i></span>
+        <div style="flex: 1 1 220px; min-width: 0">
+            <div style="font-size: 18px; font-weight: 700">Registration Requests</div>
+            <div class="lb-muted" style="font-size: 13px">From the public 'Request an account' page · approve to create the user</div>
+        </div>
+        <div class="rg-stats">
+            <div><span class="lb-muted">Pending</span><b>{{ pending_count }}</b></div>
+            <div><span class="lb-muted">All</span><b>{{ requests|length }}</b></div>
+        </div>
+    </div>
+
+    {% if project is none %}
+        <div class="alert alert-warning" role="alert">
+            There is no Registration project (status 'special:registration'), so the
+            registration page can not store requests. See
+            <code>emhub/client/scripts/20261210_setup_registration.py</code>.
+        </div>
+    {% endif %}
+
+    <div class="lb-panel table-responsive">
+        {% if requests %}
+        <table class="rg-table">
+            <thead>
+                <tr><th>Date</th><th>Name</th><th>Email</th><th>Details</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody>
+            {% for r in requests %}
+                <tr>
+                    <td class="text-nowrap">{{ r.date.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td><span class="lb-name">{{ r.data.name }}</span></td>
+                    <td>{{ r.data.email }}</td>
+                    <td>
+                        {% for id, label in fields if r.data.get(id) %}
+                            {% set v = r.data[id] %}
+                            <div>
+                                <span class="lb-muted">{{ label }}:</span>
+                                {% if v is sameas true %}Yes{% elif v is string %}{{ v }}{% else %}{{ v|join(', ') }}{% endif %}
+                            </div>
+                        {% endfor %}
+                    </td>
+                    <td>
+                        <span class="rg-tag rg-{{ r.status }}">{{ r.status }}</span>
+                        {% if r.status != 'pending' %}
+                            <div class="lb-muted" style="font-size: 11.5px">
+                                {{ r.decided_by.name if r.decided_by else '' }}, {{ r.decided_date.strftime('%Y-%m-%d') }}
+                            </div>
+                        {% endif %}
+                        {% if r.user %}
+                            <div style="font-size: 12px"><a href="javascript:showUser({{ r.user.id }})">{{ r.user.username }}</a></div>
+                        {% endif %}
+                    </td>
+                    <td class="text-nowrap text-right">
+                        {% if r.status == 'pending' %}
+                            <button class="btn btn-light border btn-sm" onclick="showApproveRegistration({{ r.id }}, this)"
+                                    data-name="{{ r.data.name }}" data-email="{{ r.data.email }}"><i class="fas fa-check mr-1"></i>Approve</button>
+                            <button class="btn btn-light border btn-sm" onclick="denyRegistration({{ r.id }})"><i class="fas fa-times mr-1"></i>Deny</button>
+                        {% endif %}
+                        <span class="lb-actions d-inline-flex"><a href="javascript:deleteRegistration({{ r.id }})" title="Delete request"><i class="far fa-trash-alt"></i></a></span>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+            <div class="rg-empty">No registration requests.</div>
+        {% endif %}
+    </div>
+
+    <!-- Approve dialog: roles and PI of the new user -->
+    <div class="modal fade" id="registration-approve-modal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4 class="modal-title">Approve request</h4>
+                </div>
+                <div class="modal-body">
+                    <p>
+                        Create the account of <b id="registration-approve-name"></b>
+                        (<span id="registration-approve-email"></span>).
+                        The user gets an email with a link to set a password.
+                    </p>
+                    <input type="hidden" id="registration-approve-id">
+                    <div class="form-group">
+                        <label>Roles</label>
+                        <div>
+                            {% for role in roles %}
+                                <label class="custom-control custom-checkbox custom-control-inline">
+                                    <input type="checkbox" name="{{ role }}" class="custom-control-input registration-role" {{ 'checked' if role == 'user' else '' }}>
+                                    <span class="custom-control-label">{{ role }}</span>
+                                </label>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>PI (not needed when the new user is a PI)</label>
+                        <select id="registration-approve-pi" class="selectpicker show-tick" data-width="100%" data-live-search="true">
+                            <option value=""></option>
+                            {% for pi in possible_pis|sort(attribute='name') %}
+                                <option value="{{ pi.id }}">{{ pi.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-success" onclick="approveRegistration()">Approve</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    $('#registration-approve-pi').selectpicker();
+
+    function registrationDone(jsonResponse) {
+        // The dialogs are part of this content, remove what they leave
+        $('.modal-backdrop').remove();
+        $('body').removeClass('modal-open');
+        if ('error' in jsonResponse)
+            showError(jsonResponse.error);
+        load_main_content('registration_requests');
+    }
+
+    function showApproveRegistration(entryId, button) {
+        $('#registration-approve-id').val(entryId);
+        $('#registration-approve-name').text($(button).attr('data-name'));
+        $('#registration-approve-email').text($(button).attr('data-email'));
+        $('#registration-approve-modal').modal('show');
+    }
+
+    function approveRegistration() {
+        var roles = [];
+        $('.registration-role:checked').each(function () {
+            roles.push(this.name);
+        });
+        var attrs = {
+            id: $('#registration-approve-id').val(),
+            roles: roles,
+            pi_id: $('#registration-approve-pi').val()
+        };
+        $('#registration-approve-modal').modal('hide');
+        send_ajax_json("{{ url_for('api.approve_registration_request') }}", attrs, registrationDone);
+    }
+
+    function denyRegistration(entryId) {
+        confirm('Deny request', 'Deny this registration request? No email is sent.',
+                'Cancel', 'Deny', function () {
+            send_ajax_json("{{ url_for('api.deny_registration_request') }}", {id: entryId}, registrationDone);
+        });
+    }
+
+    function deleteRegistration(entryId) {
+        confirm('Delete request', 'Delete this request and its data? An account created from it stays.',
+                'Cancel', 'Delete', function () {
+            send_ajax_json(Api.urls.entry.delete, {id: entryId}, registrationDone);
+        });
+    }
+</script>

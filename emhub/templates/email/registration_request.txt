@@ -1,0 +1,9 @@
+
+A new account was requested in EMhub:
+
+Name:  {{ name }}
+Email: {{ email }}
+
+Approve or deny the request on the Registration Requests page:
+
+{{ requests_url }}

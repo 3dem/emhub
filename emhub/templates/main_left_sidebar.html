@@ -118,6 +118,14 @@
                                     <i class="fas fa-users"></i>Users</a>
                             </li>
 
+                            {% if view_registration_requests %}
+                            <!-- Registration requests, see user_registration.html -->
+                            <li class="nav-item">
+                                <a class="nav-link" href="{{ url_for_content('registration_requests') }}">
+                                    <i class="fas fa-user-plus"></i>Registrations</a>
+                            </li>
+                            {% endif %}
+
                             <!-- Resources -->
                             <li class="nav-item">
                                 <a class="nav-link" href="{{ url_for_content('resources_list') }}">

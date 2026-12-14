@@ -196,3 +196,58 @@ def register_content(dc):
             # Where to get help with the LDAP password (text, may be empty)
             'ldap_password_help': config.get('LDAP_PASSWORD_HELP', '')
         }
+
+    @dc.content
+    def user_registration(**kwargs):
+        """ Public page to request an account (no login). The texts and
+        the extra fields come from 'config:registration'. """
+        dm = dc.app.dm
+        config = dm.get_config('registration')
+        params = []
+        for p in config.get('params', []):
+            if not p.get('id') or p['id'] in dm.REGISTRATION_KEYS:
+                continue
+            p = dict(p, value=p.get('default', ''))
+            if p.get('required') or p.get('required_if') or p.get('required_unless'):
+                p['label'] = p.get('label', p['id']) + ' *'
+            params.append(p)
+        return {
+            'title': config.get('title', 'Request an account'),
+            'description': config.get('description', ''),
+            'params': params
+        }
+
+    @dc.content
+    def registration_requests(**kwargs):
+        """ Registration requests for managers: approve (creates the user)
+        or deny them. """
+        dm = dc.app.dm
+        requests = []
+        for e in dm.get_registration_requests():  # managers only
+            data = e.extra.get('data', {})
+            user_id = data.get('user_id')
+            requests.append({
+                'id': e.id,
+                'date': dm.dt_as_local(e.date),
+                'data': data,
+                'status': data.get('status', 'pending'),
+                'user': dm.get_user_by(id=user_id) if user_id else None,
+                'decided_by': e.last_update_user,
+                'decided_date': dm.dt_as_local(e.last_update_date)
+            })
+
+        # Fields to show: (id, label)
+        fields = [(p['id'], p.get('label', p['id']))
+                  for p in dm.get_config('registration').get('params', [])
+                  if p.get('id') and p['id'] not in dm.REGISTRATION_KEYS
+                  and p.get('type') != 'label']
+
+        return {
+            'requests': requests,
+            'pending_count': sum(r['status'] == 'pending' for r in requests),
+            'fields': fields,
+            'project': dm.get_registration_project(),
+            'possible_pis': [{'id': u.id, 'name': u.name}
+                             for u in dm.get_users() if u.is_pi],
+            'roles': dm.USER_ROLES
+        }

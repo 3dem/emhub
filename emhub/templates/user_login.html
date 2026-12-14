@@ -56,7 +56,11 @@
 
         <div class="lg-foot">
             <a href="{{ url_for('reset_password') }}">Forgot password?</a>
+            {% if registration_enabled %}
+            <a href="{{ url_for('main', content_id='user_registration') }}">Request an account</a>
+            {% else %}
             <span>No account? Ask the facility staff.</span>
+            {% endif %}
         </div>
 
         <input type="hidden" id="next_content" name="next_content" value="{{ next_content }}">

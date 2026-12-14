@@ -1,0 +1,80 @@
+
+{# Public page to request an account (no login). Only shown when the form #}
+{# 'config:registration' exists: title, description (HTML) and params     #}
+{# (extra fields) come from there. Managers review the requests in        #}
+{# registration_requests.html.                                           #}
+<style>
+/* Small screens: long dropdowns and text areas stay inside the card */
+#registration-form .bootstrap-select, #registration-form textarea { max-width: 100%; }
+#registration-form textarea { min-width: 0 !important; }
+</style>
+<div class="container-fluid  dashboard-content">
+    <div class="col-12 col-lg-8 col-xl-6">
+        <div class="card">
+            <h3 class="card-header">{{ title }}</h3>
+            <div class="card-body">
+
+                {% if description %}
+                    <div class="mb-3">{{ description|safe }}</div>
+                {% endif %}
+
+                <div id="registration-sent" class="alert alert-success" role="alert" style="display: none;">
+                    Thank you. The facility staff reviews requests and contacts you by email.
+                </div>
+                <div id="registration-error" class="alert alert-danger" role="alert" style="display: none;"></div>
+
+                <form id="registration-form" novalidate="" onsubmit="return false;">
+                    <div class="form-group row">
+                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Name *</label>
+                        <div class="col-12 col-sm-9 col-lg-6">
+                            <input type="text" data-key="name" placeholder="First and last name" maxlength="200" class="form-control">
+                        </div>
+                    </div>
+
+                    <div class="form-group row">
+                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Email *</label>
+                        <div class="col-12 col-sm-9 col-lg-6">
+                            <input type="email" data-key="email" placeholder="Your email" maxlength="254" class="form-control">
+                        </div>
+                    </div>
+
+                    {% include 'dynamic_form_params.html' %}
+
+                    <div class="form-group row">
+                        <div class="col-12 text-right">
+                            <a href="{{ url_for('login') }}" class="btn btn-space btn-light">Back to login</a>
+                            <button type="button" id="registration-send" class="btn btn-space btn-primary" onclick="sendRegistrationRequest()">Send request</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    $('#registration-form .selectpicker').selectpicker();
+
+    function registrationFailed(msg) {
+        $('#registration-error').text(msg).show();
+        $('#registration-send').prop('disabled', false);
+    }
+
+    function sendRegistrationRequest() {
+        $('#registration-send').prop('disabled', true);
+        send_ajax_json("{{ url_for('api.create_registration_request') }}",
+            getFormAsJson('registration-form', true),
+            function (jsonResponse) {
+                if ('error' in jsonResponse) {
+                    registrationFailed(jsonResponse.error);
+                } else {
+                    $('#registration-error').hide();
+                    $('#registration-form').hide();
+                    $('#registration-sent').show();
+                }
+            },
+            function () {
+                registrationFailed("The request could not be sent. Please try again later.");
+            });
+    }
+</script>
