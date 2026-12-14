@@ -9,7 +9,7 @@
     {% set data = tp['extra'].get('data', {}) %}
     {% set j = tp['jobs'] %}
     {% set url = url_for_content('tomo_session', tomo_session_id=tp['id']) %}
-    <div class="tp-card {{ 'tp-running' if j['running'] }}" data-entry-id="{{ tp['id'] }}"
+    <div class="tp-card tp-item {{ 'tp-running' if j['running'] }}" data-entry-id="{{ tp['id'] }}"
          data-week="{{ tp['week'] }}" data-shared="{{ 1 if tp['shared'] else 0 }}"
          data-search="{{ (tp['title'] ~ ' ' ~ data.get('processing_path', ''))|lower }}">
         <div class="d-flex align-items-center tp-gap8">
@@ -43,6 +43,45 @@
     </div>
 {%- endmacro %}
 
+{# Same project as a row of the list view (filtered with its card) #}
+{% macro project_row(tp) -%}
+    {% set data = tp['extra'].get('data', {}) %}
+    {% set j = tp['jobs'] %}
+    {% set url = url_for_content('tomo_session', tomo_session_id=tp['id']) %}
+    <tr class="tp-row tp-item {{ 'tp-row-running' if j['running'] }}" data-entry-id="{{ tp['id'] }}" data-week="{{ tp['week'] }}">
+        <td>
+            <div class="d-flex align-items-center tp-gap6">
+                {% if j['running'] %}<span class="tp-run-dot" title="Running jobs"></span>{% endif %}
+                <a class="tp-title" href="{{ url }}" title="{{ tp['title'] }}">{{ tp['title'] }}</a>
+                {% if tp['shared'] %}<span class="tp-shared" title="Shared with me"><i class="fas fa-share-alt"></i></span>{% endif %}
+            </div>
+            <div class="d-flex align-items-center tp-gap6">
+                <span class="tp-path" title="{{ data['processing_path'] }}"><bdi>{{ data['processing_path'] }}</bdi></span>
+                <a href="#" class="tp-copy" title="Copy path" data-path="{{ data['processing_path'] }}"><i class="far fa-copy"></i></a>
+            </div>
+        </td>
+        <td><div class="tp-tags"></div></td>
+        {% for key, cls in [('total', ''), ('running', 'tp-v-run'), ('failed', 'tp-v-fail'), ('saved', '')] %}
+            {% set v = j[key] + (j['aborted'] if key == 'failed' else 0) %}
+            <td class="tp-num {{ 'tp-opt' if key in ('running', 'saved') }}"><span class="tp-v {{ cls if v else 'tp-v-zero' }}">{{ v }}</span></td>
+        {% endfor %}
+        <td class="tp-muted tp-opt">{{ tp['last_modified_str'] or '—' }}</td>
+        <td>
+            <div class="d-flex align-items-center justify-content-end tp-gap6">
+                <a href="{{ url_for_content('tomo_otf_dashboard', entry_id=tp['id']) }}" class="tp-btn">Dashboard</a>
+                <div class="dropdown">
+                    <a href="#" class="tp-more" data-toggle="dropdown" aria-label="More actions"><i class="fas fa-ellipsis-v"></i></a>
+                    <div class="dropdown-menu dropdown-menu-right">
+                        <a class="dropdown-item" href="{{ url }}"><i class="fas fa-folder-open mr-2"></i>Open</a>
+                        <a class="dropdown-item" href="javascript:showEntryForm({{ tp['id'] }}, {{ tp['project_id'] }})"><i class="fas fa-edit mr-2"></i>Edit</a>
+                        <a class="dropdown-item text-danger" href="javascript:deleteTomoProject({{ tp['id'] }})"><i class="fas fa-trash mr-2"></i>Delete</a>
+                    </div>
+                </div>
+            </div>
+        </td>
+    </tr>
+{%- endmacro %}
+
 {% set n_running = tomo_entries|selectattr('jobs.running')|list|length %}
 {% set n_failed = tomo_entries|selectattr('jobs.failed')|list|length %}
 {% set n_shared = tomo_entries|selectattr('shared')|list|length %}
@@ -57,6 +96,10 @@
             <div style="font-size: 18px; font-weight: 700">Tomography projects</div>
             <div class="tp-muted" style="font-size: 13px">{{ tomo_entries|length }} projects
                 · {{ n_running }} running · {{ n_failed }} with failed jobs · last activity first</div>
+        </div>
+        <div class="tp-switch" role="tablist" aria-label="Projects view" id="tp-view">
+            <button type="button" data-view="cards" role="tab"><i class="fas fa-th-large"></i>Cards</button>
+            <button type="button" data-view="list" role="tab"><i class="fas fa-list"></i>List</button>
         </div>
         <div class="tp-seg" role="group" aria-label="Projects shown" id="tp-scope">
             <button type="button" data-scope="all">All <small>{{ tomo_entries|length }}</small></button>
@@ -88,9 +131,10 @@
 
     <div class="tp-summary" id="tp-summary"></div>
 
+    <div id="tp-view-cards" class="tp-view" style="display: none">
     {% for label in week_labels %}
         <div class="tp-week" data-week="{{ label }}">
-            <div class="tp-section">{{ label }} · <span class="tp-week-n"></span></div>
+            <div class="tp-section"><span class="tp-sep-label">{{ label }}</span><span class="tp-week-n"></span></div>
             <div class="tp-grid">
                 {% for tp in tomo_entries if tp['week'] == label %}
                     {{ project_card(tp) }}
@@ -98,6 +142,34 @@
             </div>
         </div>
     {% endfor %}
+    </div>
+
+    {# List view: one table, a group row per time section #}
+    <div id="tp-view-list" class="tp-view tp-panel tp-list" style="display: none">
+        <table class="tp-table">
+            <thead>
+            <tr>
+                <th>Project</th><th style="width: 18%">Tags</th>
+                <th class="tp-num" style="width: 64px">Jobs</th>
+                <th class="tp-num tp-opt" style="width: 76px">Running</th>
+                <th class="tp-num" style="width: 64px">Failed</th>
+                <th class="tp-num tp-opt" style="width: 64px">Saved</th>
+                <th class="tp-opt" style="width: 116px">Last activity</th>
+                <th style="width: 124px"><span class="sr-only">Actions</span></th>
+            </tr>
+            </thead>
+            {% for label in week_labels %}
+                <tbody class="tp-group" data-week="{{ label }}">
+                {# Same cells as the rows (no colspan over the hidden columns) #}
+                <tr class="tp-group-row"><td colspan="2"><span class="tp-sep-label">{{ label }}</span><span class="tp-week-n"></span></td>
+                    <td></td><td class="tp-opt"></td><td></td><td class="tp-opt"></td><td class="tp-opt"></td><td></td></tr>
+                {% for tp in tomo_entries if tp['week'] == label %}
+                    {{ project_row(tp) }}
+                {% endfor %}
+                </tbody>
+            {% endfor %}
+        </table>
+    </div>
     <p class="tp-muted" id="tp-empty" style="display: none">No project matches the filter.</p>
 </div>
 
@@ -177,8 +249,13 @@
 .tp-chip .tp-dot { width: 7px; height: 7px; }
 .tp-chip-add { border: 1px dashed #c9ccd8; background: none; color: #71748d; }
 .tp-chip-add:hover { color: #5969ff; border-color: #5969ff; }
-.tp-section { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin: 6px 0 8px; }
-.tp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; margin-bottom: 16px; }
+/* Time section separators (cards and list): label, count pill and a rule */
+.tp-sep-label { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #3d405c; }
+.tp-week-n { font-size: 12px; font-weight: 600; color: #3f4fe0; background: #e4e7ff; border-radius: 999px; padding: 1px 9px; margin-left: 8px; }
+.tp-section { display: flex; align-items: center; margin: 18px 0 10px; padding-left: 10px; border-left: 4px solid #5969ff; }
+.tp-section::after { content: ""; flex: 1; height: 2px; background: #dfe2ee; margin-left: 12px; border-radius: 1px; }
+.tp-week:first-child .tp-section { margin-top: 4px; }
+.tp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 14px; margin-bottom: 16px; }
 .tp-card { position: relative; isolation: isolate; background: #fff; border: 1px solid #e4e6ef; border-radius: 12px;
     padding: 12px 14px; display: flex; flex-direction: column; gap: 9px; min-width: 0; }
 .tp-title { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 15px; color: #3d405c; white-space: nowrap;
@@ -204,6 +281,35 @@
 .tp-btn:hover { background: #f0f1f6; color: #3d405c; text-decoration: none; }
 .tp-btn-primary { border-color: #c9cdfb; background: #f1f2ff; color: #3f4fe0; font-weight: 500; }
 .tp-btn-primary:hover { background: #e4e7ff; color: #2d3cc4; }
+/* View switch (as in the Users page) */
+.tp-switch { display: inline-flex; background: #f0f1f6; border-radius: 9px; padding: 3px; gap: 2px; }
+.tp-switch button { border: 0; background: transparent; border-radius: 7px; padding: 5px 12px; font-size: 13px;
+    color: #5f6282; cursor: pointer; white-space: nowrap; }
+.tp-switch button:hover { color: #3d405c; }
+.tp-switch button.active { background: #fff; color: #3d405c; font-weight: 600; box-shadow: 0 1px 2px rgba(61, 64, 92, .15); }
+.tp-switch button i { margin-right: 5px; }
+/* List view */
+.tp-list { margin-bottom: 16px; container-type: inline-size; }
+/* Narrow list: keep the project, tags, jobs and failed columns */
+@container (max-width: 900px) { .tp-table .tp-opt { display: none; } }
+.tp-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.tp-table th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    background: #fafbfd; padding: 8px 12px; border-bottom: 1px solid #e4e6ef; white-space: nowrap; }
+.tp-table th:first-child { border-top-left-radius: 10px; }
+.tp-table th:last-child { border-top-right-radius: 10px; }
+.tp-table td { padding: 6px 12px; border-bottom: 1px solid #f0f1f6; vertical-align: middle; }
+.tp-table .tp-num { text-align: right; }
+.tp-table .tp-v { font-size: 14px; }
+.tp-table .tp-title { font-size: 14px; flex: 0 1 auto; }
+.tp-table .tp-tags { min-height: 0; }
+.tp-row:hover td { background: #f8f9fc; }
+.tp-row-running td:first-child { box-shadow: inset 3px 0 0 #FCCE62; }
+.tp-group-row td { background: #eef0fb; padding: 8px 12px; border-top: 1px solid #d5d9f0; border-bottom: 1px solid #d5d9f0; }
+.tp-group-row td:first-child { box-shadow: inset 4px 0 0 #5969ff; }
+.tp-group-row .tp-week-n { background: #fff; }
+.tp-group:last-child .tp-row:last-child td { border-bottom: 0; }
+.tp-run-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #FCCE62;
+    box-shadow: 0 0 0 3px rgba(252, 206, 98, .35); animation: tpRunningHalo 1400ms ease-in-out infinite; }
 .tp-picker { position: absolute; z-index: 1050; width: 260px; background: #fff; }
 .tp-color { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #d5d8e3; cursor: pointer; padding: 0; }
 .tp-color.active { box-shadow: 0 0 0 2px #3d405c; }
@@ -220,7 +326,7 @@
     45% { transform: scale(1.02); opacity: 0.95; }
     100% { transform: scale(0.98); opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) {
-    .tp-running::before { animation: none !important; } }
+    .tp-running::before, .tp-run-dot { animation: none !important; } }
 </style>
 
 <script>
@@ -230,7 +336,7 @@
     var TAG_COLORS = ['#ef4444', '#f97316', '#f59e0b', '#84cc16', '#22c55e', '#06b6d4',
                       '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#64748b', '#111827'];
     var TP_STORAGE_KEY = 'emhub.tomo_list';
-    var tpState = {tags: [], untagged: false, mode: 'any', scope: 'all', search: ''};
+    var tpState = {tags: [], untagged: false, mode: 'any', scope: 'all', search: '', view: 'cards'};
 
     function escapeHtml(s) { return $('<span>').text(s).html(); }
     function tagColor(w) { return w.color || TAG_COLORS[(w.id - 1) % TAG_COLORS.length]; }
@@ -241,7 +347,8 @@
 
     function saveState() {
         localStorage.setItem(TP_STORAGE_KEY, JSON.stringify(
-            {tags: tpState.tags, untagged: tpState.untagged, mode: tpState.mode, scope: tpState.scope}));
+            {tags: tpState.tags, untagged: tpState.untagged, mode: tpState.mode, scope: tpState.scope,
+             view: tpState.view}));
     }
 
     function loadState() {
@@ -251,6 +358,7 @@
             tpState.untagged = !!s.untagged;
             tpState.mode = s.mode === 'all' ? 'all' : 'any';
             tpState.scope = ['mine', 'shared'].includes(s.scope) ? s.scope : 'all';
+            tpState.view = s.view === 'list' ? 'list' : 'cards';
         } catch (e) {}
     }
 
@@ -269,15 +377,18 @@
                                       : tpState.tags.every(t => ids.includes(t));
     }
 
+    // Cards and list rows of a project are shown/hidden together, the
+    // time sections (cards) and groups (list) with the shown projects only
     function applyFilter() {
-        var shown = 0;
+        var shown = 0, perWeek = {};
         allCards().each(function() {
-            var ok = cardMatches(this);
+            var ok = cardMatches(this), week = $(this).data('week');
             $(this).toggle(ok);
-            if (ok) shown++;
+            $(`.tp-row[data-entry-id="${cardId(this)}"]`).toggle(ok);
+            if (ok) { shown++; perWeek[week] = (perWeek[week] || 0) + 1; }
         });
-        $('.tp-week').each(function() {
-            var n = $(this).find('.tp-card').filter(function() { return $(this).css('display') !== 'none'; }).length;
+        $('.tp-week, .tp-group').each(function() {
+            var n = perWeek[$(this).data('week')] || 0;
             $(this).find('.tp-week-n').text(n);
             $(this).toggle(n > 0);
         });
@@ -329,6 +440,15 @@
         tpState.untagged = false;
         saveState();
         applyFilter();
+    }
+
+    function showView(view) {
+        tpState.view = view === 'list' ? 'list' : 'cards';
+        $('#tp-view button').removeClass('active').attr('aria-selected', 'false')
+            .filter(`[data-view="${tpState.view}"]`).addClass('active').attr('aria-selected', 'true');
+        $('.tp-view').hide();
+        $('#tp-view-' + tpState.view).show();
+        $('#tp-picker').hide();
     }
 
     function clearTagFilter() {
@@ -385,7 +505,7 @@
 
     // ---------------------- Card tags ------------------------------------
     function renderCardTags(entryId) {
-        $(`.tp-card[data-entry-id="${entryId}"] .tp-tags`).each(function() {
+        $(`.tp-item[data-entry-id="${entryId}"] .tp-tags`).each(function() {
             var box = $(this).empty();
             var tags = entryTags(entryId);
             tags.forEach(function(w) {
@@ -598,7 +718,9 @@
     (function(window, document, $, undefined) {
     "use strict";
         loadState();
+        showView(tpState.view);
         refreshTags();
+        $('#tp-view button').on('click', function() { showView($(this).data('view')); saveState(); });
         $('#tp-scope button').on('click', function() { tpState.scope = $(this).data('scope'); saveState(); applyFilter(); });
         $('#tp-mode button').on('click', function(e) { e.stopPropagation(); tpState.mode = $(this).data('mode'); saveState(); applyFilter(); });
         $('#tp-search').on('input', function() { tpState.search = this.value.trim().toLowerCase(); applyFilter(); });

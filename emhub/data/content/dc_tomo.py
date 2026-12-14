@@ -176,13 +176,16 @@ def _get_tomo_project_job_counts(processing_path):
 
 
 def _group_tomo_projects_by_week(entries):
+    """ Time sections of the tomo projects list (by last modification):
+    This Week, This Month (earlier in the calendar month) and Older.
+    """
     now = datetime.now()
     this_week_start = (now - timedelta(days=now.weekday())).replace(
         hour=0, minute=0, second=0, microsecond=0)
-    last_week_start = this_week_start - timedelta(days=7)
+    this_month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
     this_week = []
-    last_week = []
+    this_month = []
     others = []
 
     for entry in entries:
@@ -193,14 +196,14 @@ def _group_tomo_projects_by_week(entries):
         mtime = datetime.fromtimestamp(ts)
         if mtime >= this_week_start:
             this_week.append(entry)
-        elif mtime >= last_week_start:
-            last_week.append(entry)
+        elif mtime >= this_month_start:
+            this_month.append(entry)
         else:
             others.append(entry)
 
     return [
         ('This Week', this_week),
-        ('Last Week', last_week),
+        ('This Month', this_month),
         ('Older', others),
     ]
 
