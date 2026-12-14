@@ -240,14 +240,14 @@ def load_volume_density(path, max_voxels=None, max_size=None, bins=HISTOGRAM_BIN
     longest side (Fourier scaling for maps). Recent results are kept in
     memory (keyed by path, modification time and size, revalidated with
     the file server: a re-run job may rewrite the volume). """
-    from emwrap.base.project_lock import file_signature
+    from emtools.utils import Path
     max_voxels = int(max_voxels or DEFAULT_MAX_VOXELS)
     max_voxels = max(64 ** 3, min(MAX_VOXELS, max_voxels))
     if max_size:
         max_size = max(32, min(int(round(MAX_SIZE_VOXELS ** (1 / 3))), int(max_size)))
         # A whole side of max_size (e.g. 256^3) may pass the voxel budget
         max_voxels = max(max_voxels, min(MAX_SIZE_VOXELS, max_size ** 3))
-    sig = file_signature(path)
+    sig = Path.signature(path)
     if sig is None:
         raise FileNotFoundError(path)
     key = (os.path.abspath(path), sig, max_voxels, max_size, bins)

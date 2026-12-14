@@ -689,7 +689,7 @@ class RelionSessionData(SessionData):
             "PROJECT": root
         }
 
-        # Jobs shared with other projects (see emwrap project_links)
+        # Jobs shared with other projects (see emwrap project_records)
         try:
             jobLinks = self.project.getJobLinks()
         except Exception as e:
