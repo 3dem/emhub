@@ -26,8 +26,20 @@ h.instance.setPosition({ x: 10 });   // imperative API (forwardRef components)
 h.unmount();                         // also automatic when the container leaves the DOM
 
 EMFlow.mountProjectPage({ container: "#project-page-host", service: svc,
-                          projectName: String(project_id) });
+                          projectName: String(project_id),
+                          header: window.project_header });  // optional
 ```
+
+`header` (`ProjectHeaderInfo`) turns on the two-row page header inside the
+widget: `{title, path?, back?: {href, label?}, tags?: [{name, color?}],
+info?, actions?: [{label, icon?, href?, target?, onClick?, danger?, title?}],
+icon?: "project" | "workflow", jobCounts?: "status" |
+"total" | "none", toolbar?: {tags?, protocols?, workflows?}}`. EMhub's
+`project_widget_bootstrap.html` passes `window.project_header`, defined by
+`tomo_session.html` (project page) and the editor of
+`processing_tomo_workflows.html` (workflow icon, total jobs, no Tags and no Workflows panel). The
+host page should then drop its own title bar and the card frame around the
+host element; the root is transparent and the canvas has its own panel.
 
 Each mount creates: the shell `div.emflow-root` inside the container, an
 overlay root `div.emflow-root.emflow-overlays` on `<body>`, an emotion cache

@@ -34,27 +34,39 @@
 
 <div class="container-fluid dashboard-content mp-page">
 {% if workflow_id is defined %}
-    {# ---------------- Editor of one workflow ---------------- #}
+    {# ---------------- Editor of one workflow ----------------
+       The emflow page draws the header card (window.project_header, see
+       project_widget_bootstrap.html): name, file, where it is stored, the
+       job count and Edit JSON, then the toolbar without the job tags and the Workflows panel #}
     {% set src = workflow_source %}
-    <div class="mp-bar wf-editor-bar">
-        <a class="mp-ib" href="{{ url_for_content('processing_tomo_workflows') }}" title="Back to the workflows" aria-label="Back to the workflows"><i class="fas fa-chevron-left"></i></a>
-        <span class="mp-strong wf-title" style="font-size: 18px" title="{{ workflow_name }}">{{ workflow_name }}</span>
-        <span class="mp-chip" title="{{ project_details.path }}/{{ workflow_file }}">{{ workflow_file }}</span>
-        {% if src.entry_id %}
-            <a class="mp-badge mp-info" href="{{ url_for_content('tomo_session', tomo_session_id=src.entry_id) }}" title="Open the project">Project: {{ src.title }}</a>
-        {% else %}
-            <span class="mp-badge mp-info">{{ src.label }}</span>
-        {% endif %}
-        <span class="mp-small wf-desc" title="{{ workflow_description }}">{{ workflow_description }}</span>
-        {% if is_manager %}
-        <button type="button" class="btn btn-light" data-args="{{ workflow_args|tojson|forceescape }}"
-                onclick="showWorkflowFile(JSON.parse(this.dataset.args), true)"><i class="fas fa-code mr-1"></i>Edit JSON</button>
-        {% endif %}
-    </div>
+    <script>
+        window.project_header = {
+            icon: "workflow",
+            title: {{ workflow_name|tojson }},
+            path: {{ (project_details.path ~ '/' ~ workflow_file)|tojson }},
+            info: {{ workflow_description|tojson }},
+            jobCounts: "total",
+            toolbar: {tags: false, workflows: false},
+            tags: [{name: {{ ('Project: ' ~ src.title if src.entry_id else src.label)|tojson }}, color: "#5969ff"}],
+            back: {href: {{ url_for_content('processing_tomo_workflows')|tojson }}, label: "Workflows"},
+            actions: [
+                {% if src.entry_id %}
+                {label: "Project", icon: "link", title: "Open the project",
+                 href: {{ url_for_content('tomo_session', tomo_session_id=src.entry_id)|tojson }}},
+                {% endif %}
+                {% if is_manager %}
+                {label: "Edit JSON", icon: "edit", title: "Edit the workflow JSON",
+                 onClick: function () { showWorkflowFile({{ workflow_args|tojson }}, true); }}
+                {% endif %}
+            ]
+        };
+    </script>
 
     {{ macros.hidden_hour_id() }}
     {% set workflow_bar = True %}
-    {% include 'project_widget_workflow.html' %}
+    <div class="wf-editor-page">
+        {% include 'project_widget_workflow.html' %}
+    </div>
 
 {% else %}
     {# ---------------- Workflows by where they are stored ---------------- #}
@@ -130,10 +142,10 @@
 <style>
     .wf-scroll { max-height: calc(100vh - 290px); }
     .wf-group td { background: #f7f8fb; padding-top: 7px; padding-bottom: 7px; }
-    .wf-editor-bar { flex-wrap: nowrap; }
-    .wf-editor-bar > * { flex-shrink: 0; white-space: nowrap; }
-    .wf-editor-bar .wf-title { flex-shrink: 1; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
-    .wf-editor-bar .wf-desc { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    /* The emflow page draws its own header card and canvas panel */
+    .wf-editor-page { padding-top: 6px; }
+    .wf-editor-page .card:has(#project-page-host) { border: 0; background: transparent; box-shadow: none; }
+    .wf-editor-page .card:has(#project-page-host) > .card-body { padding: 0; }
 </style>
 
 <script>

@@ -5,7 +5,7 @@
 // scoped under `.emflow-root` (see postcss.config.js).
 //
 //   EMFlow.mount(name, {container, props, ...})   any registered component
-//   EMFlow.mountProjectPage({container, service, projectName})
+//   EMFlow.mountProjectPage({container, service, projectName, header?})
 //   EMFlow.components                              names that can be mounted
 //   EMFlow.DataLoader                              data access (DataLoader.emhub())
 //   EMFlow.Plotly                                  the bundled plotly.js
@@ -29,6 +29,7 @@ import { DataLoader } from "./data/DataLoader";
 import { Plotly } from "./lib/plot";
 import { APP_VERSION, WIDGET_BUILD_TIMESTAMP } from "./buildInfo";
 import type { ThemeMode } from "./context/ThemeContext";
+import type { ProjectHeaderInfo } from "./components/projects/ProjectHeader";
 
 export type { ProjectService } from "./services/ProjectService";
 export type { ThemeMode } from "./context/ThemeContext";
@@ -37,6 +38,7 @@ export type { DataLoaderOptions } from "./data/DataLoader";
 export type { VolumeViewerProps, VolumeViewerHandle } from "./components/viewers/VolumeViewer";
 export type { PlotProps } from "./components/viewers/Plot";
 export type { ClusterJobInspection, JobProfileRun } from "./services/ProjectService";
+export type { ProjectHeaderInfo, ProjectHeaderAction } from "./components/projects/ProjectHeader";
 export type {
   CreateTomoProjectDialogProps,
   TomoProjectValues,
@@ -106,6 +108,9 @@ export type MountProjectPageOptions = Omit<MountOptions<never>, "props" | "fill"
   /** Alias of projectName. */
   projectId?: string | number;
   theme?: ThemeMode;
+  /** Project header: a two-row card (title, job counts, path, tags and
+   *  actions, then the toolbar) instead of the toolbar alone. */
+  header?: ProjectHeaderInfo;
 };
 
 /** The project page (graph, forms, viewers) of one project. */
@@ -114,7 +119,11 @@ export function mountProjectPage(options: MountProjectPageOptions) {
   if (!projectName) {
     throw new Error("emflow: missing projectName/projectId");
   }
-  return mount<{ projectName: string }>("ProjectPage", { ...options, props: { projectName } });
+  const { header, ...rest } = options;
+  return mount<{ projectName: string; header?: ProjectHeaderInfo }>("ProjectPage", {
+    ...rest,
+    props: header ? { projectName, header } : { projectName },
+  });
 }
 
 export { DataLoader, Plotly };

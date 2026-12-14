@@ -9,7 +9,7 @@ changes.
 
 | File | Expected behavior |
 | --- | --- |
-| `index.tsx` | Library entry. `COMPONENTS` registry (`ProjectPage`, `VolumeViewer`, `Plot`, `ImageSlider`, `TiltSeriesViewer`, `TableViewerContent`, `TableViewerGrid`, `JobInspector` = `ClusterJobDialog`, `CreateTomoProjectDialog`), `mount(name, options)`, `mountProjectPage({container, service, projectName \| projectId, theme, cssHref?})` (= `mount("ProjectPage")` with `props: {projectName}`), `components` (the names), `DataLoader`, `Plotly`, `version`, `buildTimestamp`, `rootClass`. Sets `window.Plotly` to the bundled plotly.js if the page has none. Logs `[emflow] ready ...` once. |
+| `index.tsx` | Library entry. `COMPONENTS` registry (`ProjectPage`, `VolumeViewer`, `Plot`, `ImageSlider`, `TiltSeriesViewer`, `TableViewerContent`, `TableViewerGrid`, `JobInspector` = `ClusterJobDialog`, `CreateTomoProjectDialog`), `mount(name, options)`, `mountProjectPage({container, service, projectName \| projectId, theme, cssHref?, header?})` (= `mount("ProjectPage")` with `props: {projectName, header?}`; exports the `ProjectHeaderInfo` / `ProjectHeaderAction` types), `components` (the names), `DataLoader`, `Plotly`, `version`, `buildTimestamp`, `rootClass`. Sets `window.Plotly` to the bundled plotly.js if the page has none. Logs `[emflow] ready ...` once. |
 | `widget/mount.tsx` | `mountComponent(entry, {container, props, theme="auto", cssHref?, fill?, loader?, service?})`: shell + overlay root + emotion cache + ThemeProvider + OverlayRootProvider + DataLoaderProvider (+ ProjectServiceProvider when `service` is given) + error boundary (red `<pre>`, never thrown to the host). Returns `{update(patch), props, instance, unmount, root}`: props live in a store (`update` re-renders without a new root); `instance` is the ref of a `forwardRef` component (its imperative API). Unmounts by itself when the shell leaves the document (e.g. jQuery `.html()`) or on page unload. |
 | `widget/shell.ts` | `createWidgetShell(target, {fill})` (`.emflow-root` + mount point; `fill`: 100% of the target height, else the content height), `ensureStylesheet` (one `<link id="emflow-css">`, skipped if already linked), `observeRemoval`. |
 | `widget/overlay.tsx` | One overlay root per mount: `<div class="emflow-root emflow-overlays" style="display:contents">` on `<body>`. `useOverlayRoot()` returns it (fallback `document.body`). Sets MUI default `container` for Modal/Dialog/Popover/Popper. `useEmflowMuiTheme(options)` for nested MUI themes. |
@@ -135,6 +135,34 @@ Expected behavior:
 - **Search** box (finds protocols by name/label, arrows + Enter), **tags**
   filter (`TagPicker`), **Protocols** drawer, **Workflows** panel,
   **Build info** dialog (`emflow vX.Y.Z`, version, build time).
+- **Page header** (`header` prop, `ProjectHeaderInfo`, set by the host with
+  `mountProjectPage({header})`): replaces the legacy header with the
+  two-row `ProjectHeader` card. Row 1: back link, icon tile (`icon`:
+  `project` / `workflow`), title, sub line (job counts from the protocols:
+  `jobCounts` `status` = total/finished/running/failed, `total`, or `none`;
+  `info`; `path` with a copy button), tag chips, `actions` buttons
+  (`href` or `onClick`, `icon` dashboard/edit/delete/link) and the refresh
+  button (`onRefresh`, spins while refreshing; no refresh in the table view).
+  Row 2 (toolbar): search ("Search job id or type"), **Tags** menu
+  (`HeaderTagsFilter`: rows like the Tags menu of EMhub's Tomography projects
+  page, one click checks/unchecks a tag, color dot, jobs per tag with a
+  meter, a find box from 7 tags, Manage tags and Clear), **Jobs** (the
+  ProtocolsDrawer with `triggerLabel="Jobs"`) and **Workflows**, both
+  highlighted only while their panel is open (`headerToolbarClasses.active`;
+  a click toggles the panel, opening one closes the other), and the Tree /
+  Table view switch (`HeaderViewSwitch`); `toolbar: {tags, protocols,
+  workflows}` set to `false` hides an item (the workflow editor hides Tags
+  and Workflows). With a header the Tree LR and Grid views are hidden (a
+  stored grid/LR view falls back to Tree TB), the emflow root is
+  transparent and the canvas is its own rounded panel (`.pp-canvasPanel`);
+  the table fills that panel (`.pp-tableFull`: no inner card, columns Job,
+  Job type, State, Tags, Process, Elapsed, Dependent). Without `header` the
+  legacy header and table are unchanged (the dev page and other hosts).
+- **Search** matches the job id, the job type (protocol label) and the run
+  name in both the graph and the table.
+- **Table Process column** (`JobProcessPill`): the cluster job id, local
+  process id or schedule watcher of the job, as the pill of the job card; a
+  click opens `ClusterJobDialog`.
 - Actions: `stopProtocol`, `deleteProtocol`, `duplicateProtocol`,
   `renameProtocol`, `restartAll`, `continueAll`, `resetFrom`,
   `exportWorkflowProtocols` / `importWorkflowProtocols`; results with
@@ -170,7 +198,7 @@ Expected behavior:
 | `ProtocolOutputsPanel.tsx` | Outputs tab: list of outputs, preview (`fetchOutputPreview`), "Analyze results" -> same decision logic as the node card (ctx has `outputRaw`), a toast when not handled. | `fetchOutputPreview`, `resolveAnalyzeViewer` |
 | `ProtocolLogsPanel.tsx` + `hooks/useProtocolLogs.ts` | Logs tab: one tab per channel from `fetchProtocolLogChannels`; polls `fetchProtocolLogsChunk(projectId, protocolId, offsets)` incrementally (offset per channel), appends text, honours `resetOffset`/`truncated`. | `fetchProtocolLogChannels`, `fetchProtocolLogsChunk` |
 | `ProtocolMetadataPanel.tsx`, `JsonTree.tsx` | Metadata tab: JSON tree of the protocol info with copy. | - |
-| `ProtocolsDrawer.tsx` (+ `ProtocolsDrawer.module.css`, `ProtocolTree.tsx` + `ProtocolTree.module.css`) | Right drawer (portaled to the overlay root, bounded to the widget) with the protocol catalog tree (`loadProtocols`), package selector, search, NEW/BETA/UPDATED badges, help. Double click creates a new protocol. | `loadProtocols` |
+| `ProtocolsDrawer.tsx` (+ `ProtocolsDrawer.module.css`, `ProtocolTree.tsx` + `ProtocolTree.module.css`) | Right drawer (portaled to the overlay root, bounded to the widget) with the protocol catalog tree (`loadProtocols`), package selector, search, NEW/BETA/UPDATED badges, help. Double click creates a new protocol. The trigger toggles the drawer; `triggerLabel` (default "Protocols", also the drawer title) and `triggerClassName` (default `pp-chipBtn`) let the page header show it as **Jobs**. | `loadProtocols` |
 | `ProtocolHelpDialog.tsx` | Protocol help text. | - |
 
 ## Wizards (`components/wizards/`)
@@ -245,6 +273,7 @@ were removed with their ProjectService methods.
 | `components/projects/ProjectWorkflowsPanel.tsx` (+ `.module.css`) | Lists the workflows of a category picked in the header tabs (**Built-in** / **Site** / **Project**, `workflowCategories.ts`) with a reload button; the header (`WorkflowsHeader`) shows the folder of the category when `fetchWorkflows` returns `{workflows, folder}`; search, double-click to load one into the project (`loadWorkflow` with its `category`; `{status: 1, errors}` shows in the load dialog). ProjectPage fetches `fetchWorkflows(category)` every time the panel opens or the category changes, showing the per-category cached list meanwhile; a stale response is dropped. Items tagged with another `category` are filtered out. | `fetchWorkflows`, `loadWorkflow` |
 | `components/projects/WorkflowExportDialog.tsx` (+ `.module.css`) | MUI dialog of the protocol Export action, with the same dark header as the panel (`WorkflowsHeader`: Site / Project tabs, reload, "Save to" path = category folder + `<file name>.json`, only the folder while the name is invalid, hidden when the host gives no folder); left, the workflows of that category (`fetchWorkflows(category)`); right, file name (validated like the backend, `.json` added), label and description (labels always shrunk above the inputs, focus only colors them; file name and label 56px; the columns are 400px high, less in short windows (`clamp(240px, 100vh - 300px, 400px)`) so the dialog never scrolls, and the list and the description both stretch to their bottom, long descriptions scroll). Selecting a workflow fills the form; **Clear** (left of the actions) and changing the category empty it; saving with an existing file name asks "Replace workflow?" and then calls `saveWorkflow` with `overwrite: true`. Save errors (e.g. created meanwhile, no permission for site) show inline and reload the list. | `fetchWorkflows`, `saveWorkflow` |
 | `components/projects/GraphMiniMap.tsx` | Minimap of the project graph (replaces reactflow's `<MiniMap>`). Dragging the view box only pans the graph: the minimap frame is frozen during the drag so the box keeps its size; clicking outside the box centers the view there; the wheel zooms around the center of the visible area (within minZoom/maxZoom). Its moves are programmatic (React Flow fires no `onMoveEnd`), so it calls its `onMoveEnd(viewport)` prop when a drag ends and 250 ms after the last wheel step; ProjectPage saves the viewport there. | reactflow store |
+| `components/projects/ProjectHeader.tsx` (+ `.module.css`) | Two-row page header card of ProjectPage when the host passes `header` (see Page header): `ProjectHeader` (row 1 from `ProjectHeaderInfo`, children = toolbar row), `HeaderTagsFilter`, `HeaderViewSwitch`, `headerToolbarClasses`, `countProjectJobs`. Own `--ph-*` colors, dark under `:global(.dark)`; restyles the search box inside its toolbar; `headerToolbarClasses.active` marks the Jobs / Workflows button of the open panel. | - |
 | `components/tags/TagManager.tsx`, `TagPicker.tsx`, `TagsDialog.tsx`, `stores/tag_store.ts` | Project tags (title, color, description): create/edit/delete, assign to protocols, filter the graph by tags. | `listProjectTags`, `createProjectTag`, `updateProjectTag`, `deleteProjectTag`, `listProtocolTagIds`, `setProtocolTagIds` |
 | `components/files/RemoteFileDialog.tsx` | File browser rooted at `resolveBrowserPaths` (`rootAbs`, `startPath`), directory listing, preview (text/json/table/image/none kinds), save mode ("save as": no auto-selection, clicking an entry fills the name, `onPick(currentFolderAbs, entry, name)`; used by CreateTomoProjectDialog for the processing folder). Width `min(1300px, 100vw - 32px)`. Portals into `#emflow-portal-root` (created fixed on `document.body` when missing; the ProjectPage one, already inside the widget scope, must not get `ROOT_CLASS`: its flex/min-height layout would take 400px of the page). | `resolveBrowserPaths`, `listRemoteDirectory`, `previewRemoteEntry` |
 | `components/ui/*` | shadcn-style primitives: `Button` (cva variants), `Dialog` (Radix, portal to `#emflow-portal-root`), `DropdownMenu`, `ContextMenu`, `OverflowTooltipText`. | - |

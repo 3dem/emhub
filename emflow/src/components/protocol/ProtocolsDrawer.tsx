@@ -20,6 +20,11 @@ interface ProtocolsDrawerProps {
 
   autoLoadOnOpen?: boolean;
 
+  // Trigger button: its text ("Protocols" by default) and class (pp-chipBtn
+  // by default; the page header gives its own, active while open)
+  triggerLabel?: string;
+  triggerClassName?: string;
+
   // Optional: used only as an anchor/bounds reference (not as a portal target)
   // to keep the drawer visually inside the widget/grafo.
   portalContainer?: HTMLElement | null;
@@ -47,6 +52,8 @@ export const ProtocolsDrawer: FC<ProtocolsDrawerProps> = ({
   onOpenChange,
   autoLoadOnOpen = true,
   portalContainer,
+  triggerLabel = "Protocols",
+  triggerClassName = "pp-chipBtn",
 }) => {
   const svc = useProjectService();
   const overlayRoot = useOverlayRoot();
@@ -88,11 +95,16 @@ export const ProtocolsDrawer: FC<ProtocolsDrawerProps> = ({
     }
   }, []);
 
+  // The trigger toggles the drawer
   const handleButtonOpen = useCallback(async () => {
+    if (isOpen) {
+      setOpen(false);
+      return;
+    }
     if (projectId == null) return;
     await fetchProtocolsForProject(projectId);
     setOpen(true);
-  }, [projectId, fetchProtocolsForProject]);
+  }, [isOpen, projectId, fetchProtocolsForProject]);
 
   useEffect(() => {
     if (!autoLoadOnOpen) return;
@@ -195,11 +207,11 @@ export const ProtocolsDrawer: FC<ProtocolsDrawerProps> = ({
         .filter(Boolean)
         .join(" ")}
       role="dialog"
-      aria-label="Protocols drawer"
+      aria-label={`${triggerLabel} drawer`}
       aria-hidden={!isOpen}
     >
       <div className={styles.header}>
-        <h2 className={styles.headerTitle}>Protocols</h2>
+        <h2 className={styles.headerTitle}>{triggerLabel}</h2>
 
         <button
           onClick={() => setOpen(false)}
@@ -299,11 +311,12 @@ export const ProtocolsDrawer: FC<ProtocolsDrawerProps> = ({
       <button
         onClick={handleButtonOpen}
         disabled={loading || projectId == null}
-        className="pp-chipBtn"
+        className={triggerClassName}
         type="button"
+        aria-expanded={isOpen}
       >
         <BoxCubeIcon className={styles.triggerIcon} />
-        {loading ? "Loading…" : "Protocols"}
+        {loading ? "Loading…" : triggerLabel}
       </button>
 
       {typeof document !== "undefined" ? createPortal(portalLayer, overlayRoot) : null}

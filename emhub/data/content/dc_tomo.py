@@ -493,12 +493,31 @@ def register_content(dc):
             if tp := dc.app.dm.get_entry_by(id=tsId):
                 data = tp.extra['data']
                 path = resolve_processing_path(data['processing_path'])
+                title = tp.title or data.get('title') or os.path.basename(path.rstrip('/'))
+                # Header of the emflow project page (mountProjectPage header):
+                # the user's workspaces with this project are its tags
+                tags = [{'name': w['name'], 'color': w.get('color', '')}
+                        for w in get_tomo_workspaces(dc.app.user)
+                        if int(tsId) in w.get('entries', [])]
+                info = ''
+                if mtime := _get_tomo_project_last_modified(data['processing_path']):
+                    dt = datetime.fromtimestamp(mtime)
+                    fmt = '%b %d' if dt.year == datetime.now().year else '%b %d, %Y'
+                    info = f"last activity {dt.strftime(fmt)}"
                 data = {
                     'tomo_session': {
                         'path': path,
-                        'title': data.get('title', os.path.basename(path)),
+                        'title': title,
                     },
-                    'tomo_session_id': tsId
+                    'tomo_session_id': tsId,
+                    'tomo_header': {
+                        'entry_id': tp.id,
+                        'project_id': tp.project_id,
+                        'title': title,
+                        'path': data['processing_path'],
+                        'tags': tags,
+                        'info': info,
+                    },
                 }
                 data.update(dc.get_data('project_widget', entry_id=tsId, **kwargs))
                 return data

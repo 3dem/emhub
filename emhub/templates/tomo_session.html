@@ -4,26 +4,37 @@
 {% set is_admin = current_user.is_admin %}
 
 
-<div class="mt-2 p-0">
+{# Page of a tomography processing project: the emflow project page, with
+   its header card (project, job counts, path, tags, actions and refresh,
+   then the toolbar) given by window.project_header (project_widget_bootstrap.html) #}
+{% set h = tomo_header %}
+<script>
+    window.project_header = {
+        title: {{ h.title|tojson }},
+        path: {{ h.path|tojson }},
+        info: {{ h.info|tojson }},
+        tags: {{ h.tags|tojson }},
+        back: {href: {{ url_for_content('processing_tomo_list')|tojson }}, label: "Tomography projects"},
+        actions: [
+            {label: "Dashboard", icon: "dashboard", title: "Tomo OTF dashboard",
+             href: {{ url_for_content('tomo_otf_dashboard', entry_id=h.entry_id)|tojson }}},
+            {label: "Edit", icon: "edit", title: "Edit the project",
+             onClick: function () { showEntryForm({{ h.entry_id }}, {{ h.project_id|tojson }}); }}
+        ]
+    };
+</script>
 
-    {# Header and breadcrumb, as in the Tomo OTF dashboard #}
-    <div class="px-3 pt-4">
-    {% with title = 'Tomography Project: ' ~ tomo_session['title'] %}
-    {% with navigation = [('Tomo Processing', url_for_content('processing_tomo_list')), (tomo_session['path'], '')] %}
-    {% include 'include_header.html' %}
-    {% endwith %}
-    {% endwith %}
-    </div>
-
+<div class="tomo-project-page pt-3">
     <div class="row col-12 m-0 p-0" id="session-content">
         {% include 'project_widget.html' %}
     </div>
+</div>
 
-    <div class="row col-12">
-        <h5 id="reload_label"></h5>
-    </div>
- </div>
-
+<style>
+    /* The emflow page draws its own header card and canvas panel */
+    .tomo-project-page .card:has(#project-page-host) { border: 0; background: transparent; box-shadow: none; }
+    .tomo-project-page .card:has(#project-page-host) > .card-body { padding: 0; }
+</style>
 
 <script>
     $('select').selectpicker();

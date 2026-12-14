@@ -1976,3 +1976,115 @@
 .MuiInputBase-input {
   box-sizing: content-box;
 }
+
+/* ─────────────────────────────────────────────
+   hostProjectHeader
+   ───────────────────────────────────────────── */
+
+/* With the host header (ProjectHeader.tsx) the header card and the canvas
+   panel sit on the host page: the roots have no background of their own */
+.emflow-root:has(.pp-hasProjectHeader) {
+  background-color: transparent;
+}
+
+.emflow-root .pp-canvasPanel {
+  background-color: var(--background);
+  border: 1px solid #e4e6ef;
+  border-radius: 10px;
+}
+
+.emflow-root.dark .pp-canvasPanel {
+  border-color: #1f2937;
+}
+
+/* Table view under the page header: the table is the whole canvas panel
+   (no inner card), with the colors of the header card */
+.emflow-root .pp-tableFull {
+  padding: 0;
+  background: #ffffff;
+}
+
+.emflow-root.dark .pp-tableFull {
+  background: #1f2937;
+}
+
+.emflow-root .pp-tableFull .pp-tableCard {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
+}
+
+.emflow-root .pp-tableFull .pp-thead {
+  background: #f7f8fb;
+}
+
+.emflow-root.dark .pp-tableFull .pp-thead {
+  background: #111827;
+}
+
+.emflow-root .pp-tableFull .pp-th {
+  padding: 0.6rem 1rem;
+  font-size: 12px;
+  font-weight: 600;
+  color: #71748d;
+  border-bottom: 1px solid #e4e6ef;
+}
+
+.emflow-root.dark .pp-tableFull .pp-th {
+  color: #9ca3af;
+  border-bottom-color: #374151;
+}
+
+.emflow-root .pp-tableFull .pp-td {
+  padding: 0.55rem 1rem;
+}
+
+.emflow-root .pp-tableFull .pp-tr+.pp-tr .pp-td {
+  border-top-color: #eef0f5;
+}
+
+.emflow-root.dark .pp-tableFull .pp-tr+.pp-tr .pp-td {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Process column: cluster job id, local process or schedule watcher (as
+   in the job card) */
+.emflow-root .pp-procPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 9999px;
+  background: #1f2937;
+  color: #f8fafc;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.emflow-root .pp-procPill svg {
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+.emflow-root button.pp-procPill {
+  cursor: pointer;
+}
+
+.emflow-root button.pp-procPill:hover {
+  background: #374151;
+}
+
+.emflow-root.dark .pp-procPill {
+  background: #020617;
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.35);
+}
+
+.emflow-root .pp-procNone {
+  color: #a3a6bb;
+}
