@@ -44,6 +44,7 @@ from datetime import datetime
 from pprint import pprint
 
 from .data_client import open_client, config, DataClient
+from .slots import add_slot_parser, process_slots
 
 from emtools.utils import Pretty, Color, Path, FolderManager
 from emtools.metadata import MovieFiles, StarFile
@@ -1182,6 +1183,9 @@ def main():
              'are given (dangerous).',
     )
 
+    # ------------------------- Slot subparser -------------------------------
+    slot_p = add_slot_parser(subparsers)
+
     # ------------------------- Puck subparser -------------------------------
     puck_p = subparsers.add_parser("puck")
 
@@ -1270,6 +1274,9 @@ def main():
 
     elif args.entity == 'booking':
         process_booking(args)
+
+    elif args.entity == 'slot':
+        sys.exit(process_slots(args, slot_p))
 
     elif args.entity == 'puck':
         process_pucks(args)
