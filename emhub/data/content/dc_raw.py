@@ -58,10 +58,19 @@ def register_content(dc):
             d = f.definition
             return not any(k in d for k in ['title', 'params', 'sections'])
 
+        def _summary(f):
+            """ Title of a form, or the keys of a config. """
+            d = f.definition
+            if not isinstance(d, dict):
+                return ''
+            return d.get('title') or ', '.join(d.keys())
+
         return {'forms': [
             {'id': f.id,
              'name': f.name,
-             'definition': json.dumps(f.definition),
+             'definition': f.definition,
+             'size': len(json.dumps(f.definition)),
+             'summary': _summary(f),
              'is_config': _is_config(f)
              } for f in dc.app.dm.get_forms()]}
 
@@ -73,8 +82,37 @@ def register_content(dc):
         if params:
             condStr = ' and '.join('%s=:%s' % (k, k) for k in params)
             condition = sqlalchemy.text(condStr).bindparams(**params)
+        filters = dc.app.jinja_env.filters
+        pretty_date = filters['pretty_date']
+        pretty_datetime = filters['pretty_datetime']
+
+        def _name(u):
+            return u.name if u else ''
+
+        # Rows as plain dicts that the template passes as JSON to DataTables,
+        # which only renders the visible page (the extra JSON is large)
+        rows = [{
+            'id': e.id,
+            'project_id': e.project_id,
+            'type': e.type,
+            'title': e.title or '',
+            'description': e.description or '',
+            'date': pretty_date(e.date) if e.date else '',
+            'date_iso': e.date.isoformat() if e.date else '',
+            'created': pretty_datetime(e.creation_date) if e.creation_date else '',
+            'created_by': _name(e.creation_user),
+            'updated': pretty_datetime(e.last_update_date) if e.last_update_date else '',
+            'updated_iso': e.last_update_date.isoformat() if e.last_update_date else '',
+            'updated_by': _name(e.last_update_user),
+            'extra': e.extra,
+        } for e in dc.app.dm.get_entries(condition=condition)]
+
+        url_for_content = dc.app.jinja_env.globals['url_for_content']
         return {
-            'entries': dc.app.dm.get_entries(condition=condition)
+            'rows': rows,
+            'types': sorted({r['type'] for r in rows}),
+            'urls': {'project': url_for_content('project_details', project_id='__ID__')},
+            'filter': params
         }
 
     @dc.content
@@ -165,7 +203,6 @@ def register_content(dc):
         if filterKey == 'noactive':
             args['status'] = 'all'
         users = dc.get_users_list(**args)['users']
-        filterName = '_filter_%s' % filterKey
 
         def _filter_noapp(u):
             """ Users with No Active Application """
@@ -179,12 +216,29 @@ def register_content(dc):
             """ Users No Active. """
             return u.status != 'active'
 
-        _filter = locals()[filterName]
+        filters = {'noroles': _filter_noroles,
+                   'noapp': _filter_noapp,
+                   'noactive': _filter_noactive}
+        _filter = filters.get(filterKey, _filter_noroles)
+
+        # Counts of the other filters: the active users for 'noroles' and
+        # 'noapp', all the users for 'noactive'
+        if filterKey == 'noactive':
+            active = [u for u in users if u.status == 'active']
+            all_users = users
+        else:
+            active = users
+            all_users = dc.get_users_list(status='all')['users']
+        counts = {'noroles': sum(1 for u in active if _filter_noroles(u)),
+                  'noapp': sum(1 for u in active if _filter_noapp(u)),
+                  'noactive': sum(1 for u in all_users if _filter_noactive(u))}
 
         new_users = [u for u in users if _filter(u)]
 
         return {'users': new_users,
-                'filterDesc': _filter.__doc__
+                'filterDesc': _filter.__doc__,
+                'filterKey': filterKey if filterKey in filters else 'noroles',
+                'counts': counts
                 }
 
     @dc.content

@@ -468,3 +468,41 @@ a:active {
 .bedit-tabs .nav-pills .nav-link.active { border-color: #9aa3f5; background: #eef0ff; color: #3d405c; }
 .bedit-tabs .mp-table td { vertical-align: middle; }
 .bedit-tabs .form-control-sm { height: 28px; font-size: 12.5px; }
+/* ---------- Admin pages: Configuration, Session log, raw data tables (rw-*).
+   DataTables inside mp-* pages scroll in an mp-scroll panel (mpDataTable) ---------- */
+.mp-page .dataTables_wrapper .dataTables_info { font-size: 12px; color: #71748d; padding: 8px 6px 4px; }
+.mp-page .dataTables_wrapper .dataTables_paginate { padding-top: 6px; font-size: 12px; }
+.mp-page .dataTables_wrapper .page-link { padding: 3px 9px; font-size: 12px; }
+.mp-page table.dataTable { margin: 0 !important; border-collapse: separate !important; }
+.mp-page table.dataTable thead .sorting:before, .mp-page table.dataTable thead .sorting:after,
+.mp-page table.dataTable thead .sorting_asc:before, .mp-page table.dataTable thead .sorting_asc:after,
+.mp-page table.dataTable thead .sorting_desc:before, .mp-page table.dataTable thead .sorting_desc:after { bottom: .4em; font-size: 10px; }
+.rw-scroll { max-height: calc(100vh - 300px); }
+.rw-json { font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; color: #71748d; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; max-width: 340px; cursor: pointer; }
+.rw-json:hover { color: #3f4fe0; }
+.rw-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; border: 1px solid rgba(0,0,0,.12); }
+.rw-user { display: flex; align-items: center; gap: 8px; }
+.rw-user img { width: 28px; height: 28px; border-radius: 14px; object-fit: cover; }
+.rw-kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 3px 12px; font-size: 12px; }
+.rw-kv > div:nth-child(odd) { color: #71748d; }
+.rw-kv > div:nth-child(even) { font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; word-break: break-all; }
+.mp-table tr.rw-open > td { background: #f7f8ff; }
+.mp-table td.rw-child-cell { background: #fafbfd; padding: 10px 14px; }
+.rw-actions { white-space: nowrap; text-align: right; }
+.rw-nowrap { white-space: nowrap; }
+#rw-json-editor { height: calc(100vh - 330px); min-height: 260px; border-radius: 6px; }
+/* Tabs of a page as pills: label and a count; mp-tab-bad when there are problems */
+.mp-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.mp-tabs button { border: 1px solid #d5d8e3; border-radius: 16px; background: #fff; padding: 4px 8px 4px 14px; font-size: 12.5px;
+    font-weight: 500; color: #71748d; cursor: pointer; display: inline-flex; align-items: center; line-height: 20px; }
+.mp-tabs button:hover { border-color: #b9c0ff; color: #3d405c; }
+.mp-tabs button.active { border-color: #9aa3f5; background: #eef0ff; color: #3f4fe0; }
+.mp-tabs button:focus { outline: none; }
+.mp-tabs button:focus-visible { box-shadow: 0 0 0 2px #b9c0ff; }
+.mp-tab-n { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 6px; border-radius: 10px; font-size: 11px;
+    line-height: 18px; text-align: center; background: #f0f1f6; color: #71748d; }
+.mp-tabs button.active .mp-tab-n { background: #fff; color: #3f4fe0; }
+.mp-tab-n.mp-tab-bad, .mp-tabs button.active .mp-tab-n.mp-tab-bad { background: #fde8ea; color: #c01f2f; }
+.sl-ev { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.sl-msg { color: #3d405c; }

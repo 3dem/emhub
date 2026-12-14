@@ -1,46 +1,38 @@
-<div class="modal-dialog modal-dialog-centered modal-xl" role="document" style="max-width: 80%">
+{# Workflow file dialog (Configuration > Workflows): name, description and
+   the jobs JSON of an emwrap workflow file. #}
+<div class="modal-dialog modal-xl dl-form" role="document" style="max-width: 1100px">
     <div class="modal-content">
         <div class="modal-header">
-            <h3 class="modal-title">{{ workflow_file }}</h3>
-            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-                <span aria-hidden="true">&times;</span>
-            </button>
+            <div>
+                <h5 class="modal-title">Workflow</h5>
+                <div class="dl-sub"><span class="mp-mono">{{ workflow_file }}</span> · {{ workflow_jobs|length }} jobs</div>
+            </div>
+            <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
         </div>
 
         <div class="modal-body">
-            <div class="row m-0">               
-
-                <div class="col-12 p-0">
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Name</label>
-                        <div class="col-12 col-sm-9">
-                            <input type="text" id="workflow-name" class="form-control" value="{{ workflow_name }}">
-                        </div>
-                    </div>
+            <div class="dl-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); margin-bottom: 12px">
+                <div>
+                    <label class="dl-label" for="workflow-name">Name</label>
+                    <input type="text" id="workflow-name" class="form-control" value="{{ workflow_name }}" {{ 'readonly' if not current_user.is_manager }}>
                 </div>
-
-                <div class="col-12 p-0">
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Description</label>
-                        <div class="col-12 col-sm-9">
-                            <textarea id="workflow-description" class="form-control" rows="4">{{ workflow_description }}</textarea>
-                        </div>
-                    </div>
+                <div>
+                    <label class="dl-label" for="workflow-description">Description</label>
+                    <textarea id="workflow-description" class="form-control" rows="2" style="height: 32px" {{ 'readonly' if not current_user.is_manager }}>{{ workflow_description }}</textarea>
                 </div>
-
-                <div class="col-12 p-0 mb-2">
-                    <label class="mb-0">Jobs JSON</label>
-                </div>
-
-                <div id="workflow-editor" class="editor-json-black col-12 p-0" style="height: 500px"></div>
             </div>
+            <label class="dl-label">Jobs</label>
+            <div id="workflow-editor" class="editor-json-black" style="height: calc(100vh - 360px); min-height: 280px; border-radius: 6px"></div>
+            <div class="dl-invalid" id="workflow-error"></div>
         </div>
 
         <div class="modal-footer">
             {% if current_user.is_manager %}
-            <button type="button" class="btn btn-outline-dark" onclick="onWorkflowUpdate()">Update</button>
+                <button type="button" class="btn btn-light" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="onWorkflowUpdate()">Save</button>
+            {% else %}
+                <button type="button" class="btn btn-light" data-dismiss="modal">Close</button>
             {% endif %}
-            <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Close</button>
         </div>
     </div>
 </div>
@@ -57,7 +49,9 @@
         workflow_editor = ace.edit("workflow-editor");
         workflow_editor.setTheme("ace/theme/monokai");
         workflow_editor.session.setMode("ace/mode/json");
+        workflow_editor.setReadOnly({{ 'false' if current_user.is_manager else 'true' }});
         workflow_editor.setValue(JSON.stringify(workflow_jobs, null, 4), -1);
+        workflow_editor.on('change', function () { $('#workflow-error').text(''); });
     });
     })(window, document, window.jQuery);
 
@@ -67,14 +61,14 @@
         var description = document.getElementById('workflow-description').value.trim();
 
         if (!name) {
-            showError("Workflow name can not be empty.");
+            $('#workflow-error').text('Enter a workflow name.');
             return;
         }
 
         try {
             jobs = JSON.parse(workflow_editor.getValue());
         } catch (err) {
-            showError("Invalid jobs JSON: " + err.toString());
+            $('#workflow-error').text('The jobs JSON is not valid: ' + err.message);
             return;
         }
 
@@ -87,15 +81,14 @@
             },
             function(jsonResponse) {
                 if ('workflow' in jsonResponse) {
-                    workflow_editor.setValue(JSON.stringify(jobs, null, 4), -1);
                     $('#workflow-modal').modal('hide');
-                    showMessage('Workflow updated', 'Saved changes to <code>' + workflow_file + '</code>.');
+                    showMessage('Workflow saved', 'Saved the changes to <code>' + workflow_file + '</code>.');
                 }
                 else if ('error' in jsonResponse) {
                     showError(jsonResponse.error);
                 }
                 else {
-                    showError('Unexpected response from server.');
+                    showError('Unexpected response from the server.');
                 }
             });
     }

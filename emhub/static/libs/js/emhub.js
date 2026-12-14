@@ -1254,3 +1254,54 @@ function getBasename(pathStr) {
       (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4)).toString(16)
     );
   }
+/* DataTable for the manager and admin pages (mp-*): the rows scroll inside an
+ * mp-scroll panel, with an outside search box and a count label.
+ * options: search (selector of the search input), count (selector of the
+ * count label), noun ('entries'), scrollClass ('rw-scroll'), dt (DataTables
+ * options, e.g. data, columns, order, deferRender). */
+function mpDataTable(selector, options) {
+    options = options || {};
+    var noun = options.noun || 'rows';
+    var fmt = function (n) { return n.toLocaleString('en-US'); };
+    var dt = $(selector).DataTable($.extend({
+        dom: '<"mp-scroll ' + (options.scrollClass || 'rw-scroll') + '"rt>ip',
+        pageLength: 100,
+        lengthChange: false,
+        autoWidth: false,
+        language: {
+            info: '_START_–_END_ of _TOTAL_', infoEmpty: '', infoFiltered: '',
+            emptyTable: 'Nothing here yet.', zeroRecords: 'Nothing matches the filters.',
+            paginate: {previous: '‹', next: '›'}
+        }
+    }, options.dt || {}));
+
+    if (options.search)
+        $(options.search).on('input', function () { dt.search(this.value).draw(); });
+
+    if (options.count) {
+        var updateCount = function () {
+            var info = dt.page.info();
+            $(options.count).text(info.recordsDisplay === info.recordsTotal
+                ? fmt(info.recordsTotal) + ' ' + noun
+                : fmt(info.recordsDisplay) + ' of ' + fmt(info.recordsTotal) + ' ' + noun);
+        };
+        dt.on('draw', updateCount);
+        updateCount();
+    }
+    return dt;
+}
+
+/* One-line preview of a JSON value (for the rw-json cells) */
+function jsonPreview(value, maxLength) {
+    var text = (value === null || value === undefined) ? '' :
+        (typeof value === 'string' ? value : JSON.stringify(value));
+    maxLength = maxLength || 200;
+    return text.length > maxLength ? text.slice(0, maxLength) + '…' : text;
+}
+
+/* Escape a value to put it in HTML */
+function escapeHtml(value) {
+    return String(value === null || value === undefined ? '' : value)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&#34;').replace(/'/g, '&#39;');
+}

@@ -1,0 +1,107 @@
+{# Shared pieces of the raw data tables (Data tables menu) and admin pages.
+
+   json_cell(value, title): one-line JSON preview, a click shows it all.
+   json_dialog(): the JSON dialog, opened with rwShowJson(options):
+       title, sub: dialog title and the line under it
+       value: the JSON value to show
+       name: if given (even ''), a Name field is shown above the JSON
+       readOnly: no Save button
+       onSave(value, name): called with the parsed JSON (and name) on Save
+#}
+
+{% macro json_cell(value, title='') -%}
+    {%- set text = value|tojson -%}
+    <div class="rw-json" data-json="{{ text|forceescape }}" data-title="{{ title }}" title="Show the JSON">{{ text|string|truncate(200, True, '…') }}</div>
+{%- endmacro %}
+
+{% macro json_dialog() %}
+<div class="modal fade" id="rw-json-modal" tabindex="-1" role="dialog" aria-labelledby="rw-json-title" aria-hidden="true" data-backdrop="static">
+    <div class="modal-dialog modal-xl dl-form" role="document" style="max-width: 1100px">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title" id="rw-json-title">JSON</h5>
+                    <div class="dl-sub" id="rw-json-sub"></div>
+                </div>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <div id="rw-json-name-row" style="display: none; margin-bottom: 12px">
+                    <label class="dl-label" for="rw-json-name">Name</label>
+                    <input type="text" id="rw-json-name" class="form-control" autocomplete="off">
+                </div>
+                <div id="rw-json-editor" class="editor-json-black"></div>
+                <div class="dl-invalid" id="rw-json-error"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="dl-link" id="rw-json-copy">Copy</button>
+                <span class="dl-note"></span>
+                <button type="button" class="btn btn-light" data-dismiss="modal" id="rw-json-close">Close</button>
+                <button type="button" class="btn btn-primary" id="rw-json-save">Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    var rwJsonEditor = null;
+    var rwJsonOptions = null;
+
+    function rwShowJson(options) {
+        rwJsonOptions = options;
+        if (!rwJsonEditor) {
+            rwJsonEditor = ace.edit('rw-json-editor');
+            rwJsonEditor.setTheme('ace/theme/monokai');
+            rwJsonEditor.session.setMode('ace/mode/json');
+            rwJsonEditor.on('change', function () { $('#rw-json-error').text(''); });
+        }
+        $('#rw-json-title').text(options.title || 'JSON');
+        $('#rw-json-sub').text(options.sub || '');
+        var hasName = options.name !== undefined && options.name !== null;
+        $('#rw-json-name-row').toggle(hasName);
+        $('#rw-json-name').val(hasName ? options.name : '');
+        $('#rw-json-save').toggle(!options.readOnly);
+        $('#rw-json-close').text(options.readOnly ? 'Close' : 'Cancel');
+        $('#rw-json-error').text('');
+        rwJsonEditor.setReadOnly(!!options.readOnly);
+        rwJsonEditor.setValue(JSON.stringify(options.value === undefined ? null : options.value, null, 4), -1);
+        $('#rw-json-modal').modal('show');
+        setTimeout(function () { rwJsonEditor.resize(); }, 200);
+    }
+
+    $('#rw-json-save').on('click', function () {
+        var value = null;
+        try {
+            value = JSON.parse(rwJsonEditor.getValue());
+        } catch (err) {
+            $('#rw-json-error').text('The JSON is not valid: ' + err.message);
+            return;
+        }
+        var name = $('#rw-json-name').val().trim();
+        if ($('#rw-json-name-row').is(':visible') && !name) {
+            $('#rw-json-error').text('Enter a name.');
+            return;
+        }
+        if (rwJsonOptions && rwJsonOptions.onSave)
+            rwJsonOptions.onSave(value, name);
+    });
+
+    $('#rw-json-copy').on('click', function () {
+        var button = $(this);
+        navigator.clipboard.writeText(rwJsonEditor.getValue()).then(function () {
+            button.text('Copied');
+            setTimeout(function () { button.text('Copy'); }, 1500);
+        }, function () {
+            rwJsonEditor.selectAll();
+            rwJsonEditor.focus();
+        });
+    });
+
+    // Any JSON preview cell opens its full value
+    $(document).off('click.rwjson').on('click.rwjson', '.rw-json', function () {
+        var value = this.dataset.json;
+        try { value = JSON.parse(value); } catch (err) {}
+        rwShowJson({title: this.dataset.title || 'JSON', value: value, readOnly: true});
+    });
+</script>
+{% endmacro %}
