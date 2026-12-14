@@ -215,9 +215,19 @@ def register_content(dc):
         users = {u.id: u for u in dm.get_users()}
         pretty_datetime = dc.app.jinja_env.filters['pretty_datetime']
 
+        def _target(kwargs):
+            """ Id of the object of the operation (attrs['id'] or 'id'). """
+            if not isinstance(kwargs, dict):
+                return ''
+            attrs = kwargs.get('attrs')
+            value = attrs.get('id') if isinstance(attrs, dict) else kwargs.get('id')
+            return value if isinstance(value, (int, str)) else ''
+
         rows = []
         for log in logs:
             u = users.get(log.user_id)
+            # e.g. 'create_Booking' -> verb 'create', object 'Booking'
+            verb, _, obj = (log.name or '').partition('_')
             rows.append({
                 'id': log.id,
                 'timestamp': log.timestamp.isoformat() if log.timestamp else '',
@@ -225,12 +235,16 @@ def register_content(dc):
                 'user_name': u.name if u else '',
                 'username': u.username if u else '',
                 'name': log.name,
-                'args': str(log.args),
-                'kwargs': str(log.kwargs),
+                'args': json.dumps(log.args, default=str) if log.args else '',
+                'kwargs': json.dumps(log.kwargs, default=str) if log.kwargs else '',
                 'type': log.type,
+                'verb': verb if obj else '',
+                'object': obj or log.name,
+                'target': _target(log.kwargs),
             })
 
-        return {'rows': rows, 'n': n, 'n_options': [1000, 5000, 20000]}
+        return {'rows': rows, 'n': n, 'n_options': [1000, 5000, 20000],
+                'objects': sorted({r['object'] for r in rows if r['object']})}
 
     @dc.content
     def pages(**kwargs):
@@ -278,7 +292,7 @@ def register_content(dc):
                 if value := w.get(key, ''):
                     t = Pretty.parse_datetime(value)
                     times.append(t)
-                    w[f'{key}_elapsed'] = f"({Pretty.elapsed(t, now=now)})"
+                    w[f'{key}_elapsed'] = Pretty.elapsed(t, now=now)
             # Status from the last connection or request to the server
             age = now - max(times) if times else None
             if age is not None and age < WORKER_ACTIVE_TIME:

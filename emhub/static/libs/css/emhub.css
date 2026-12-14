@@ -393,3 +393,78 @@ a:active {
 .gs-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 8px 2px 4px; font-size: 12px; }
 .gs-name { font-weight: 600; color: #3d405c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .gs-count { color: #71748d; white-space: nowrap; }
+
+/* ---------- Manager pages (mp-*): Workers (hosts, frames, session tasks),
+   Activity Log, CryoSPARC instances, Benchmarks, Computing summary.
+   Panels as the Logbooks pages (lb-panel), toggles with dl-seg ---------- */
+.mp-page { color: #3d405c; }
+.mp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; font-size: 12.5px; }
+.mp-bar input[type=search], .mp-bar .form-control { height: 28px; font-size: 12.5px; padding: 2px 8px; }
+.mp-bar input[type=search] { width: 230px; }
+.mp-bar .btn { height: 28px; padding: 2px 12px; font-size: 12.5px; }
+.mp-spacer { margin-left: auto; }
+.mp-panel { background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; }
+.mp-panel.mp-flush { padding: 4px 8px; }
+.mp-ptitle { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin: 0 0 8px;
+    display: flex; align-items: center; gap: 8px; }
+.mp-ptitle .mp-plain { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.mp-table { width: 100%; font-size: 12.5px; color: #3d405c; border-collapse: separate; border-spacing: 0; }
+.mp-table th { font-size: 11px; font-weight: 600; color: #71748d; text-transform: uppercase; letter-spacing: .04em; padding: 6px 8px;
+    border-bottom: 1px solid #e4e6ef; white-space: nowrap; text-align: left; background: #fff; }
+.mp-table td { padding: 6px 8px; border-bottom: 1px solid #f0f1f6; vertical-align: top; }
+.mp-table tr:last-child td { border-bottom: 0; }
+.mp-table tbody tr:hover td { background: #fafbfd; }
+.mp-table tr.mp-warn td { background: #fffaeb; }
+.mp-table tr.mp-err td { background: #fdf1f2; }
+.mp-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mp-table tfoot td { border-top: 1px solid #e4e6ef; border-bottom: 0; font-weight: 600; }
+.mp-scroll { max-height: calc(100vh - 260px); overflow-y: auto; }
+.mp-scroll .mp-table th { position: sticky; top: 0; z-index: 1; }
+.mp-muted { color: #71748d; }
+.mp-small { font-size: 11.5px; color: #71748d; }
+.mp-mono { font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+.mp-strong { font-weight: 600; }
+.mp-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.mp-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: #f0f1f6;
+    color: #3d405c; white-space: nowrap; }
+.mp-chip b { font-weight: 500; color: #71748d; }
+.mp-badge { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.mp-ok { background: #e3f6e8; color: #1a7f35; }
+.mp-warning { background: #fff3d6; color: #8a5a00; }
+.mp-danger { background: #fde8ea; color: #c01f2f; }
+.mp-info { background: #e6f4fb; color: #0f6d99; }
+.mp-accent { background: #eef0ff; color: #3f4fe0; }
+.mp-neutral { background: #f0f1f6; color: #71748d; }
+.mp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 6px; vertical-align: 0; background: #c2c4d2; }
+.mp-dot.mp-ok { background: #21ae41; } .mp-dot.mp-warning { background: #f0a500; } .mp-dot.mp-danger { background: #d6202f; }
+.mp-dot.mp-accent { background: #5969ff; } .mp-dot.mp-info { background: #25a5d9; }
+.mp-ib { border: 0; background: none; color: #71748d; padding: 2px 6px; border-radius: 4px; cursor: pointer; font-size: 13px; line-height: 1.4; }
+.mp-ib:hover { background: #eef0ff; color: #3f4fe0; }
+.mp-ib.mp-ib-danger:hover { background: #fde8ea; color: #c01f2f; }
+.mp-ib:focus { outline: none; }
+.mp-usage { height: 6px; border-radius: 3px; background: #f0f1f6; overflow: hidden; flex: 1 1 auto; min-width: 40px; }
+.mp-usage > div { height: 6px; background: #5969ff; }
+.mp-urow { display: flex; align-items: center; gap: 6px; margin: 2px 0; font-size: 11.5px; color: #71748d; }
+.mp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.mp-tile { background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; padding: 10px 14px; }
+.mp-tile .mp-k { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #71748d; display: flex; align-items: center; gap: 6px; }
+.mp-tile .mp-v { font-size: 22px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+.mp-tile .mp-v small { font-size: 12px; color: #71748d; font-weight: 400; }
+.mp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; align-items: start; }
+.mp-grid > .mp-panel { margin-bottom: 0; }
+.mp-note { font-size: 11.5px; color: #71748d; margin-top: 6px; }
+.mp-empty { padding: 18px 12px; text-align: center; color: #71748d; font-size: 12.5px; }
+.mp-banner { display: flex; gap: 8px; align-items: flex-start; border-radius: 8px; padding: 8px 12px; font-size: 12.5px; margin-bottom: 12px; }
+.mp-banner.mp-danger { border: 1px solid #f3c2c6; }
+.mp-card { cursor: pointer; transition: border-color .1s; }
+.mp-card:hover { border-color: #b9c0ff; }
+.dl-seg a { display: inline-flex; align-items: center; font-size: 12px; padding: 0 12px; height: 28px; color: #3d405c; background: #fff; font-weight: 500; }
+.dl-seg a + a { border-left: 1px solid #d2d4e1; }
+.dl-seg a:hover { background: #f5f6fa; color: #3d405c; text-decoration: none; }
+.dl-seg a.active { background: #eef0ff; color: #3f4fe0; }
+/* Benchmark edit dialog: tabs as pills, compact tables */
+.bedit-tabs .nav-pills { gap: 6px; }
+.bedit-tabs .nav-pills .nav-link { border: 1px solid #d5d8e3; border-radius: 14px; padding: 4px 14px; font-size: 12px; font-weight: 600; color: #71748d; background: #fff; }
+.bedit-tabs .nav-pills .nav-link.active { border-color: #9aa3f5; background: #eef0ff; color: #3d405c; }
+.bedit-tabs .mp-table td { vertical-align: middle; }
+.bedit-tabs .form-control-sm { height: 28px; font-size: 12.5px; }

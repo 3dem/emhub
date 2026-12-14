@@ -1,63 +1,62 @@
+{# Activity Log (System): the last operations done in EMhub, newest first.
+   Rows are passed as data and DataTables renders the visible page; the
+   search box and the action / object filters run on all the loaded rows. #}
+<style>
+#logs-table { table-layout: fixed; }
+.lg-scroll { max-height: calc(100vh - 320px); }
+#logs-table td.lg-args { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+#logs-table td.lg-args.lg-open { white-space: pre-wrap; word-break: break-all; }
+.mp-page .dataTables_wrapper .dataTables_info { font-size: 12px; color: #71748d; padding: 8px 6px 4px; }
+.mp-page .dataTables_wrapper .dataTables_paginate { padding-top: 6px; font-size: 12px; }
+.mp-page .dataTables_wrapper .page-link { padding: 3px 9px; font-size: 12px; }
+.mp-page table.dataTable { margin: 0 !important; border-collapse: separate !important; }
+.mp-page table.dataTable thead .sorting:before, .mp-page table.dataTable thead .sorting:after,
+.mp-page table.dataTable thead .sorting_asc:before, .mp-page table.dataTable thead .sorting_asc:after,
+.mp-page table.dataTable thead .sorting_desc:before, .mp-page table.dataTable thead .sorting_desc:after { bottom: .4em; font-size: 10px; }
+</style>
 
-
-<div class="container-fluid  dashboard-content">
-    <!-- Header -->
-    {% set title = "Logs" %}
+<div class="container-fluid dashboard-content mp-page">
+    {% set title = "Activity log" %}
     {% include 'include_header.html' %}
 
-    <!-- ============================================================== -->
-    <!-- pagehader  -->
-    <!-- ============================================================== -->
-
-    <div class="row">
-        <!-- ============================================================== -->
-        <!--  resources table  -->
-        <!-- ============================================================== -->
-        <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-            <div class="card">
-                <h5 class="card-header">
-                    Logs List ({{ 'all' if not n else 'last %d' % n }})
-                    <span class="float-right">
-                        <small>Show last:</small>
-                        {% for opt in n_options %}
-                            <a href="{{ url_for_content('logs', n=opt) }}"
-                               class="badge {{ 'badge-primary' if opt == n else 'badge-light' }}">{{ opt if opt else 'all' }}</a>
-                        {% endfor %}
-                    </span>
-                </h5>
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table" id="logs-table">
-                            <thead class="bg-light">
-                                <tr class="border-0">
-                                    <th class="border-0">id</th>
-                                    <th class="border-0">timestamp</th>
-                                    <th class="border-0">username</th>
-                                    <th class="border-0">user_name</th>
-                                    <th class="border-0">name</th>
-                                    <th class="border-0">args</th>
-                                    <th class="border-0">kwargs</th>
-                                    <th class="border-0">type</th>
-                                </tr>
-                            </thead>
-                            <!-- Rows are rendered by DataTables from logsRows (see below) -->
-                            <tbody></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+    <div class="mp-bar">
+        <input type="search" id="logs-search" class="form-control" placeholder="Search user, action, id or arguments" aria-label="Search the logs">
+        <div class="dl-seg" id="logs-verb" role="group" aria-label="Action">
+            {% for v, label in [('', 'All'), ('create', 'Create'), ('update', 'Update'), ('delete', 'Delete')] %}
+                <button type="button" data-verb="{{ v }}" class="{{ 'active' if not v }}">{{ label }}</button>
+            {% endfor %}
         </div>
-        <!-- ============================================================== -->
-        <!-- end resources table  -->
-        <!-- ============================================================== -->
+        <select id="logs-object" class="form-control" aria-label="Object" style="width: auto">
+            <option value="">All objects</option>
+            {% for o in objects %}<option value="{{ o }}">{{ o }}</option>{% endfor %}
+        </select>
+        <span class="mp-small" id="logs-count"></span>
+        <span class="mp-spacer mp-small">Loaded</span>
+        <div class="dl-seg" role="group" aria-label="Number of logs loaded">
+            {% for opt in n_options %}
+                <a href="{{ url_for_content('logs', n=opt) }}" class="{{ 'active' if opt == n }}">Last {{ '{:,}'.format(opt) }}</a>
+            {% endfor %}
+        </div>
     </div>
-</div>
 
+    <div class="mp-panel mp-flush">
+        <table class="mp-table" id="logs-table" style="width: 100%">
+            <colgroup><col style="width: 80px"><col style="width: 150px"><col style="width: 170px"><col style="width: 170px"><col style="width: 80px"><col></colgroup>
+            <thead>
+                <tr><th>Id</th><th>Time</th><th>User</th><th>Action</th><th>Target</th><th>Arguments</th></tr>
+            </thead>
+            <!-- Rows are rendered by DataTables from logsRows (see below) -->
+            <tbody></tbody>
+        </table>
+    </div>
+    <div class="mp-note">Click the arguments of a row to see them all.</div>
+</div>
 
 <script>
 (function () {
-    // Logs are passed as data and DataTables only renders the visible page
     var logsRows = {{ rows|tojson }};
+    var filter = {verb: '', object: ''};
+    var verbBadges = {create: 'mp-ok', update: 'mp-accent', delete: 'mp-danger'};
 
     function esc(value) {
         return String(value === null || value === undefined ? '' : value)
@@ -65,26 +64,60 @@
             .replace(/"/g, '&#34;').replace(/'/g, '&#39;');
     }
 
-    function text(key, sortKey) {
+    function col(render, sortKey, cls) {
         return {
-            data: null,
+            data: null, className: cls || '',
             render: function (data, type, row) {
-                if (type === 'display') return esc(row[key]);
-                if (type === 'filter') return row[key];
-                return row[sortKey || key];
+                if (type === 'display') return render(row);
+                if (type === 'sort' || type === 'type') return row[sortKey];
+                return row.name + ' ' + row.user_name + ' ' + row.username + ' ' + row.target + ' ' + row.args + ' ' + row.kwargs;
             }
         };
     }
 
-    $('#logs-table').DataTable({
+    function args(row) {
+        return [row.args, row.kwargs].filter(function (a) { return a; }).join(' ');
+    }
+
+    // Action and object filters (the search box uses the DataTables search)
+    $.fn.dataTable.ext.search.push(function (settings, data, index, row) {
+        if (settings.nTable.id !== 'logs-table') return true;
+        return (!filter.verb || row.verb === filter.verb) && (!filter.object || row.object === filter.object);
+    });
+
+    var table = $('#logs-table').DataTable({
         data: logsRows,
         deferRender: true,
         order: [[0, "desc"]],
         pageLength: 50,
-        // The header labels are kept as before: 'username' shows the user name
-        // and 'user_name' the username
-        columns: [text('id'), text('timestamp_str', 'timestamp'), text('user_name'),
-                  text('username'), text('name'), text('args'), text('kwargs'), text('type')]
+        dom: '<"mp-scroll lg-scroll"rt>ip',  // the rows scroll, the header stays
+        autoWidth: false,
+        columns: [
+            col(function (r) { return '<span class="mp-muted">' + r.id + '</span>'; }, 'id'),
+            col(function (r) { return esc(r.timestamp_str); }, 'timestamp'),
+            col(function (r) { return esc(r.user_name) + '<div class="mp-small">' + esc(r.username) + '</div>'; }, 'user_name'),
+            col(function (r) {
+                var verb = r.verb ? '<span class="mp-badge ' + (verbBadges[r.verb] || 'mp-neutral') + '">' + esc(r.verb) + '</span> ' : '';
+                var type = r.type && r.type !== 'operation' ? ' <span class="mp-badge mp-warning">' + esc(r.type) + '</span>' : '';
+                return verb + esc(r.object) + type;
+            }, 'name'),
+            col(function (r) { return r.target === '' ? '<span class="mp-muted">—</span>' : esc(r.target); }, 'target'),
+            col(function (r) { return '<span class="mp-mono">' + esc(args(r)) + '</span>'; }, 'kwargs', 'lg-args')
+        ],
+        drawCallback: function () {
+            var info = this.api().page.info();
+            $('#logs-count').text(info.recordsDisplay.toLocaleString() + ' of ' + info.recordsTotal.toLocaleString());
+        }
     });
+
+    $('#logs-search').on('input', function () { table.search(this.value).draw(); });
+    $('#logs-verb button').on('click', function () {
+        $('#logs-verb button').removeClass('active');
+        $(this).addClass('active');
+        filter.verb = $(this).data('verb');
+        table.draw();
+    });
+    $('#logs-object').on('change', function () { filter.object = this.value; table.draw(); });
+    $('#logs-table tbody').on('click', 'td.lg-args', function () { $(this).toggleClass('lg-open'); });
 })();
 </script>

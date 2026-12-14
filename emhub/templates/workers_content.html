@@ -1,77 +1,91 @@
+{# Worker hosts (reloaded every 30 seconds by workers.html): status from the
+   last connection or request of each worker, its specs and Python
+   environment. #}
+{% macro gb(memory) -%}
+    {# '11178 MiB' -> '11 GB' #}
+    {%- set parts = ((memory or '')|string).split(' ') -%}
+    {%- if parts and parts[0]|int -%}{{ (parts[0]|int / 1024)|round|int }} GB{%- else -%}{{ memory }}{%- endif -%}
+{%- endmacro %}
 
-<div class="col-12">
+{% if not has_redis %}
+    <div class="mp-banner mp-danger"><i class="fas fa-exclamation-triangle mt-1"></i>
+        <div><b>Redis is not configured:</b> workers can not connect.</div></div>
+{% endif %}
 
-    {% if not has_redis %}
-        <div class="card">
-            <div class="card-header">
-                <h3 style="color: darkred">WARNING: Redis has not been configured, workers can not be connected. </h3>
-            </div>
-        </div>
-    {% endif %}
+{% set all = workers.values()|list %}
+{% set n_active = all|selectattr('status', 'equalto', 'active')|list|length %}
+{% set n_inactive = all|selectattr('status', 'equalto', 'inactive')|list|length %}
+{% set n_off = all|length - n_active - n_inactive %}
+{% set badges = {'success': 'mp-ok', 'warning': 'mp-warning'} %}
 
-    <div class="card">
-        <div class="card-header">
-            <div class="row">
-                <div class="col-4">Last updated: <h4>{{ now }}</h4></div>
-                <div class="col-4">Next update in: <h4 id="reload_label"></h4></div>
-                <div class="col-4"><a href="javascript:reloadWorkers()" class="btn btn-primary"><i class="fas fa-redo"></i> Refresh</a></div>
-            </div>
-
-        </div>
-    </div>
-
-    <div class="card">
-        <div class="card-header"><h3>Hosts</h3></div>
-        <div class="card-body p-0">
-
-            <div class="table-responsive">
-                <table class="table">
-                    <thead class="bg-light">
-                    <tr class="border-0">
-                    <th class="border-0">Alias</th>
-                    <th class="border-0">Hostname</th>
-                    <th class="border-0">Status</th>
-                    <th class="border-0">Connected (uptime)</th>
-                    <th class="border-0">Last request</th>
-                    <th class="border-0" style="width: 30%">Specs</th>
-                    <th class="border-0">Config</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                        {% for hostname, worker in workers.items() %}
-                                <tr>
-                                <td>{{ worker['alias'] }} </td>
-                                <td><span class="badge-dot badge-{{ worker['badge'] }} mr-1"></span>{{ hostname }} </td>
-                                <td><span class="badge badge-{{ worker['badge'] }}">{{ worker['status'] }}</span></td>
-                                <td>{{ worker.get('connected', '')}} {{worker.get('connected_elapsed', '')}}</td>
-                                <td>{{ worker.get('updated', '') }} {{worker.get('updated_elapsed', '')}}</td>
-                                <td>{{ worker.get('specs', '') }}</td>
-                                <td>
-                                {% if worker.get('python') %}
-                                    {% set issues = worker['python']|selectattr('status', 'ne', 'ok')|list %}
-                                    <button type="button" class="btn btn-sm btn-outline-{{ 'warning' if issues else 'primary' }}"
-                                            data-hostname="{{ hostname }}" data-python="{{ worker['python']|tojson|forceescape }}"
-                                            onclick="showWorkerConfig(this)" title="Python environment of the worker">
-                                        <i class="fas fa-sliders-h"></i> Config</button>
-                                {% else %}
-                                    <small class="text-muted">not reported</small>
-                                {% endif %}
-                                </td>
-                                </tr>
-                        {% endfor %}
-
-                    </tbody>
-                </table>
-            </div>
-
-        </div>
-    </div>
-
-    <small class="text-muted">
-        Status from the last connection or request of each worker: active (in the last hour),
-        inactive (in the last week) or not connected. The Python environment (Config) is
-        reported when the worker connects.
-    </small>
-
+{% set workers_view = 'workers' %}
+<div class="mp-bar">
+    {% include 'workers_nav.html' %}
+    <span class="mp-badge mp-ok">{{ n_active }} active</span>
+    <span class="mp-badge mp-warning">{{ n_inactive }} inactive</span>
+    <span class="mp-badge mp-neutral">{{ n_off }} not connected</span>
+    <span class="mp-spacer mp-small">Updated {{ now }} · next refresh in <span id="reload_label"></span></span>
+    <button type="button" class="btn btn-light border" onclick="reloadWorkers()"><i class="fas fa-redo mr-1"></i>Refresh</button>
 </div>
 
+<div class="mp-panel mp-flush">
+    {% if workers %}
+    <table class="mp-table">
+        <thead>
+        <tr><th>Host</th><th>Status</th><th>Connected</th><th>Last request</th><th>Specs</th><th></th></tr>
+        </thead>
+        <tbody>
+        {% for hostname, worker in workers.items() %}
+            {% set badge = badges.get(worker['badge'], 'mp-neutral') %}
+            {% set specs = worker.get('specs') %}
+            <tr>
+                <td><span class="mp-dot {{ badge }}"></span><span class="mp-strong">{{ worker.get('alias') or hostname }}</span>
+                    <div class="mp-small mp-mono">{{ hostname }}</div></td>
+                <td><span class="mp-badge {{ badge }}">{{ worker['status'] }}</span></td>
+                <td>{{ worker.get('connected') or '—' }}
+                    {% if worker.get('connected_elapsed') %}<div class="mp-small">{{ worker['connected_elapsed'] }}</div>{% endif %}</td>
+                <td>{{ worker.get('updated') or '—' }}
+                    {% if worker.get('updated_elapsed') %}<div class="mp-small">{{ worker['updated_elapsed'] }}</div>{% endif %}</td>
+                <td>
+                    {% if specs is mapping %}
+                        <div class="mp-chips">
+                            {% if specs.get('CPUs') %}<span class="mp-chip">{{ specs['CPUs'] }} CPUs</span>{% endif %}
+                            {% if specs.get('MEM') %}<span class="mp-chip">{{ specs['MEM'] }} GB</span>{% endif %}
+                            {% for name, g in (specs.get('GPUs') or {}).items() %}
+                                <span class="mp-chip" title="{{ name }}">{{ g['count'] }}× {{ name|replace('NVIDIA ', '') }}{% if g.get('memory') %} <b>{{ gb(g['memory']) }}</b>{% endif %}</span>
+                            {% endfor %}
+                        </div>
+                    {% elif specs %}
+                        <span class="mp-small">{{ specs }}</span>
+                    {% else %}
+                        <span class="mp-muted">—</span>
+                    {% endif %}
+                </td>
+                <td class="text-right" style="white-space: nowrap">
+                {% if worker.get('python') %}
+                    {% set issues = worker['python']|selectattr('status', 'ne', 'ok')|list %}
+                    <button type="button" class="btn btn-sm btn-light border" style="font-size: 12px"
+                            data-hostname="{{ hostname }}" data-python="{{ worker['python']|tojson|forceescape }}"
+                            onclick="showWorkerConfig(this)" title="Python environment of the worker">
+                        {% if issues %}
+                            <i class="fas fa-exclamation-triangle mr-1" style="color: #f0a500"></i>{{ issues|length }} issue{{ 's' if issues|length != 1 }}
+                        {% else %}
+                            <i class="fas fa-sliders-h mr-1"></i>Config
+                        {% endif %}
+                    </button>
+                {% else %}
+                    <span class="mp-small">not reported</span>
+                {% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+        <div class="mp-empty">No worker hosts registered yet.</div>
+    {% endif %}
+</div>
+<div class="mp-note">
+    Active: a connection or request in the last hour; inactive: in the last week. The Python
+    environment (Config) is reported when the worker connects.
+</div>

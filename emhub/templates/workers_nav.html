@@ -1,0 +1,7 @@
+{# Toggle between the Workers pages (the St. Jude extras add Session tasks).
+   workers_view: id of the current page. #}
+<div class="dl-seg mp-nav" role="navigation" aria-label="Workers pages">
+    {% for cid, label in [('workers', 'Hosts'), ('workers_frames', 'Frames')] %}
+        <a href="{{ url_for_content(cid) }}" class="{{ 'active' if cid == workers_view }}">{{ label }}</a>
+    {% endfor %}
+</div>
