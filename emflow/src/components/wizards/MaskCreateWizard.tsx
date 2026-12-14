@@ -6,9 +6,10 @@
 // (preview, numpy on the map downscaled to about 100 px) when the user
 // presses Re-calculate; it is only a guide, the job runs relion_mask_create.
 import { useEffect, useMemo, useState } from "react";
-import { Box, Checkbox, FormControlLabel, Slider, TextField, Typography } from "@mui/material";
+import { Box, Slider, Typography } from "@mui/material";
 import type { VolumeMask } from "@/components/viewers/VolumeViewer";
 import type { WizardComponentProps } from "./WizardDialog";
+import { WizardField, WizardFlag, WizardMapLine, WizardStatus, mapDetails } from "./WizardFields";
 import { PreviewViewer, RecalculateControls, useWizardPreview } from "./WizardPreview";
 
 type Values = {
@@ -71,42 +72,50 @@ export default function MaskCreateWizard({ inputs, data, onChange, preview }: Wi
   const dims = volume.dimensions as number[] | undefined;
 
   return (
-    <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start", flexWrap: "wrap" }}>
-      <Box sx={{ flex: "0 0 260px", display: "flex", flexDirection: "column", gap: 1.5 }}>
-        <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
-          <b>Map:</b> {volume.path}
-          {dims ? ` (${dims.join(" × ")}${data.angpix ? `, ${fmt(data.angpix, 4)} Å/px` : ""})` : ""}
-        </Typography>
+    <Box sx={{ display: "flex", gap: 2.5, alignItems: "flex-start", flexWrap: "wrap" }}>
+      <Box sx={{ flex: "0 0 280px", display: "flex", flexDirection: "column", gap: 2 }}>
+        <WizardMapLine path={volume.path} details={mapDetails(dims, data.angpix ? fmt(data.angpix, 4) : null)} />
 
-        <TextField label="Initial threshold" size="small" value={texts.threshold}
-                   onChange={(e) => setText("threshold", e.target.value, num(e.target.value))}
-                   helperText={`Map values ${fmt(lo)} to ${fmt(hi)}`} />
-        <Slider size="small" min={lo} max={hi} step={(hi - lo) / 400 || 0.001}
-                value={values.threshold ?? lo} aria-label="Initial threshold"
-                onChange={(_e, v) => setText("threshold", fmt(v as number), v as number)} />
-        <TextField label="Lowpass (Å)" size="small" value={texts.lowpass} placeholder="none"
-                   onChange={(e) => setText("lowpass", e.target.value, num(e.target.value))}
-                   helperText="Applied before the threshold; empty: none" />
-        <Box sx={{ display: "flex", gap: 1 }}>
-          <TextField label="Extend (px)" size="small" value={texts.extend} type="number"
-                     onChange={(e) => setText("extend", e.target.value, num(e.target.value), true)}
-                     helperText="Negative: shrink" />
-          <TextField label="Soft edge (px)" size="small" value={texts.soft_edge} type="number"
-                     inputProps={{ min: 0 }}
-                     onChange={(e) => setText("soft_edge", e.target.value, num(e.target.value), true)} />
+        {/* The threshold and its slider over the values of the map */}
+        <Box>
+          <WizardField label="Initial threshold" fullWidth value={texts.threshold}
+                       onChange={(e) => setText("threshold", e.target.value, num(e.target.value))} />
+          <Box sx={{ px: 1, mt: 0.5 }}>
+            <Slider size="small" min={lo} max={hi} step={(hi - lo) / 400 || 0.001}
+                    value={values.threshold ?? lo} aria-label="Initial threshold" sx={{ display: "block", py: 1 }}
+                    onChange={(_e, v) => setText("threshold", fmt(v as number), v as number)} />
+          </Box>
+          <Box sx={{ display: "flex", justifyContent: "space-between", px: 0.25,
+                     fontSize: 11.5, lineHeight: 1.2, color: "text.secondary" }}>
+            <span>{fmt(lo)}</span><span>map values</span><span>{fmt(hi)}</span>
+          </Box>
         </Box>
-        <FormControlLabel label="Invert the mask"
-                          control={<Checkbox size="small" checked={values.invert}
-                                             onChange={(e) => setValues((v) => ({ ...v, invert: e.target.checked }))} />} />
 
-        <RecalculateControls outdated={outdated} status={status} recalculate={recalculate}
-                             disabled={!preview || values.threshold == null}
-                             done={fraction != null ? `Tentative mask: ${(fraction * 100).toFixed(1)}% of the box` : ""} />
-        <Typography variant="caption" color="text.secondary">
-          A tentative mask, computed on the map downscaled
-          {binning > 1 ? ` ${binning}× ` : " "}with approximate edges, to help choose the parameters.
-          The job creates the mask with relion_mask_create.
-        </Typography>
+        <WizardField label="Lowpass filter (Å)" value={texts.lowpass} placeholder="none"
+                     onChange={(e) => setText("lowpass", e.target.value, num(e.target.value))}
+                     helperText="Optional, applied before the threshold" />
+        <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.5 }}>
+          <WizardField label="Extend (px)" value={texts.extend} type="number"
+                       onChange={(e) => setText("extend", e.target.value, num(e.target.value), true)}
+                       helperText="Negative: shrink" />
+          <WizardField label="Soft edge (px)" value={texts.soft_edge} type="number"
+                       inputProps={{ min: 0 }}
+                       onChange={(e) => setText("soft_edge", e.target.value, num(e.target.value), true)}
+                       helperText="0: binary mask" />
+        </Box>
+        <WizardFlag label="Invert the mask" checked={values.invert}
+                    onChange={(invert) => setValues((v) => ({ ...v, invert }))} />
+
+        <WizardStatus>
+          <RecalculateControls outdated={outdated} status={status} recalculate={recalculate}
+                               disabled={!preview || values.threshold == null}
+                               done={fraction != null ? `Tentative mask: ${(fraction * 100).toFixed(1)}% of the box` : ""} />
+          <Typography variant="caption" color="text.secondary">
+            A tentative mask, computed on the map downscaled
+            {binning > 1 ? ` ${binning}× ` : " "}with approximate edges, to help choose the parameters.
+            The job creates the mask with relion_mask_create.
+          </Typography>
+        </WizardStatus>
       </Box>
 
       <PreviewViewer computing={status.computing} data={viewerData} defaults={defaults} mask={viewerMask} />

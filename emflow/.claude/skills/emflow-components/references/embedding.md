@@ -185,8 +185,9 @@ A new component that portals must use one of these targets. A nested MUI
   `TextField` was a 23 px box instead of 40 px. The rule next to the reset
   (`.emflow-root .MuiInputBase-input { box-sizing: content-box }`) keeps
   MUI's box for every field: do not remove it, and size a field with the
-  padding and font of `"& .MuiInputBase-input"` in `sx` (e.g. the protocol
-  form rows in `ProtocolFormRenderers.tsx`).
+  padding and font of `"& .MuiInputBase-input"` in `sx` (e.g. `WizardField`
+  of `wizards/WizardFields.tsx`; the protocol form rows have their own
+  sizes in `ProtocolFormRenderers.tsx`).
 - MUI surfaces in dark (dialogs such as the wizards, menus, selects) are the
   widget navy (`DARK_SURFACES` in `widget/overlay.tsx`: paper #111827,
   default #0b1220, no elevation overlay), not MUI's grey. EMhub's

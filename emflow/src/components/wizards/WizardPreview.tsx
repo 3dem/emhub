@@ -51,7 +51,7 @@ export function RecalculateControls({ outdated, status, recalculate, disabled, d
               sx={{ textTransform: "none", alignSelf: "flex-start" }}>
         {status.computing ? "Calculating…" : "Re-calculate"}
       </Button>
-      <Typography variant="body2" color="text.secondary" aria-live="polite">
+      <Typography color="text.secondary" aria-live="polite" sx={{ fontSize: 13 }}>
         {status.computing ? "Computing…"
           : outdated ? "The values changed: Re-calculate to update the view." : done}
       </Typography>
