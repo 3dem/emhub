@@ -168,9 +168,10 @@ tr.otf-row-last td:first-child { box-shadow: inset 3px 0 0 var(--otf-data); }
                        overflow: hidden; text-overflow: ellipsis; }
 .otf-viewer-body { padding: .35rem; }
 /* The emflow viewer inside, rounded and inset from the panel border so it
-   does not look cut by it */
+   does not look cut by it; mounted with the theme of the dashboard
+   (otfTheme), on the background of that emflow theme */
 .otf-viewer-body > .emflow-root { border-radius: 6px; overflow: hidden; padding: 4px 6px;
-                                  background: #fff;   /* the emflow viewers' own */
+                                  background: var(--background, #fff);
                                   box-shadow: 0 0 0 1px var(--otf-border); }
 /* Both viewers (emflow, mounted to fill) fit the box they are given: this
    height until otfFitViewers (tomo_otf_tiltseries.html) sets the room left
@@ -358,6 +359,11 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         draw();
     }
 
+    // The theme of the dashboard, for the emflow viewers mounted in it
+    // (theme: otfTheme()): emflow does not see the otf-dark class
+    window.otfTheme = function() {
+        return page.classList.contains('otf-dark') ? 'dark' : 'light';
+    };
     window.otfCss = otfCss;
     window.otfThemeLayout = otfThemeLayout;
     window.otfPlot = otfPlot;
@@ -750,7 +756,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         // It fits its sections to the height of the box (fill), as the tilt
         // series viewer beside it, so neither needs scrolling.
         EMFlow.mount('VolumeViewer', {
-            container: $body[0], fill: true,
+            container: $body[0], fill: true, theme: otfTheme(),
             loader: EMFlow.DataLoader.emhub(),   // the density of the 3D volume tab
             props: {
                 height: 'fill',
@@ -800,7 +806,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
                 // button to the whole window; it unmounts by itself when replaced
                 // (fill: the emflow shell takes the box height, else fit has
                 // no height to fill and the image shrinks to its minimum)
-                EMFlow.mount('TiltSeriesViewer', {container: $body[0], fill: true,
+                EMFlow.mount('TiltSeriesViewer', {container: $body[0], fill: true, theme: otfTheme(),
                              props: {content: pane, fit: true, expandable: true}});
             } else if (pane.kind === 'imageSlider') {
                 new ImageSliderCard(bodyId, pane.slices, {slider_prefix: pane.sliderPrefix || ''});
