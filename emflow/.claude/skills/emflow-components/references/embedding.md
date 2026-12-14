@@ -176,6 +176,17 @@ A new component that portals must use one of these targets. A nested MUI
   one step above the box (no neutral greys in dark). SVG
   icons use `fill="currentColor"` (no hard `color`/`fill` on their paths),
   so they follow the text color.
+- MUI text fields: MUI sizes its input as a content box (the height of the
+  text + padding), and the reset of the widget (`.emflow-root * { box-sizing:
+  border-box }` in `ProjectPage.css`) has the specificity of MUI's own input
+  class. In EMhub `emflow.css` is linked in the body, after the styles MUI
+  adds to the head, so the reset won there (not in `npm run dev`, where the
+  order is the other one: check sizes in `/dev/umd.html`) and a small
+  `TextField` was a 23 px box instead of 40 px. The rule next to the reset
+  (`.emflow-root .MuiInputBase-input { box-sizing: content-box }`) keeps
+  MUI's box for every field: do not remove it, and size a field with the
+  padding and font of `"& .MuiInputBase-input"` in `sx` (e.g. the protocol
+  form rows in `ProtocolFormRenderers.tsx`).
 - MUI surfaces in dark (dialogs such as the wizards, menus, selects) are the
   widget navy (`DARK_SURFACES` in `widget/overlay.tsx`: paper #111827,
   default #0b1220, no elevation overlay), not MUI's grey. EMhub's
