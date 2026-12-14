@@ -4,7 +4,9 @@
 // page: no classes on <html>/<body>, no stylesheet rewriting. The "dark" class
 // is only toggled on the widget shell element (.emflow-root). The theme chosen
 // in the widget (toggleTheme) is remembered in localStorage (THEME_STORAGE_KEY)
-// and used instead of the mode given by the host.
+// and used instead of the mode given by the host. Every theme change is told
+// to the host with a window event (THEME_EVENT, detail {theme}), so a page can
+// follow it (EMhub darkens the content area of the Tomography pages).
 
 import type React from "react";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
@@ -34,6 +36,7 @@ export function getHostIsDark(): boolean {
 }
 
 const THEME_STORAGE_KEY = "emflow:theme";
+export const THEME_EVENT = "emflow:themechange";
 
 /** The theme chosen in the widget, if any (storage might be unavailable). */
 function readStoredTheme(): Theme | null {
@@ -92,6 +95,12 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   useEffect(() => {
     rootElements?.forEach((el) => el.classList.toggle("dark", theme === "dark"));
   }, [rootElements, theme]);
+
+  // tellHostTheTheme (the host page decides what to do with it)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: { theme } }));
+  }, [theme]);
 
   const setThemeMode = useCallback((next: ThemeMode) => setMode(next), []);
   const toggleTheme = useCallback(() => {

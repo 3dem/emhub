@@ -82,20 +82,21 @@
     </tr>
 {%- endmacro %}
 
-{% set n_running = tomo_entries|selectattr('jobs.running')|list|length %}
-{% set n_failed = tomo_entries|selectattr('jobs.failed')|list|length %}
 {% set n_shared = tomo_entries|selectattr('shared')|list|length %}
 
-<div class="container-fluid dashboard-content tp-page">
+<div class="container-fluid dashboard-content tp-page emh-theme-page">
     {{ macros.hidden_hour_id() }}
+    {# Light / dark theme: stored choice, shared with the project pages #}
+    <script>emhSetPageTheme(emhStoredTheme(), false);</script>
 
-    {# Header card: scope, tags filter menu, search and create #}
+    {# Header card: the icon tile switches the theme (moon / sun badge); the
+       line under the title tells which projects are shown (renderSummary) #}
     <div class="tp-panel tp-header">
-        <span class="tp-icon"><i class="fas fa-cubes"></i></span>
+        <button type="button" class="tp-icon" id="tp-theme" onclick="tpToggleTheme()">
+            <i class="fas fa-cubes"></i><span class="tp-theme-badge"><i class="fas"></i></span></button>
         <div style="flex: 1 1 220px; min-width: 0">
-            <div style="font-size: 18px; font-weight: 700">Tomography projects</div>
-            <div class="tp-muted" style="font-size: 13px">{{ tomo_entries|length }} projects
-                · {{ n_running }} running · {{ n_failed }} with failed jobs · last activity first</div>
+            <div class="tp-h" style="font-size: 18px; font-weight: 700">Tomography projects</div>
+            <div class="tp-summary" id="tp-summary"></div>
         </div>
         <div class="tp-switch" role="tablist" aria-label="Projects view" id="tp-view">
             <button type="button" data-view="cards" role="tab"><i class="fas fa-th-large"></i>Cards</button>
@@ -128,8 +129,6 @@
             <input type="text" id="tp-search" placeholder="Search title or path" aria-label="Search projects"></label>
         <a href="javascript:createTomoProject({{ default_project_id }})" class="btn btn-primary btn-sm"><i class="fas fa-plus mr-1"></i>New project</a>
     </div>
-
-    <div class="tp-summary" id="tp-summary"></div>
 
     <div id="tp-view-cards" class="tp-view" style="display: none">
     {% for label in week_labels %}
@@ -213,6 +212,14 @@
 .tp-header { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 12px 18px; margin-bottom: 12px; }
 .tp-icon { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 8px; background: #f0f1f6; color: #71748d;
     display: flex; align-items: center; justify-content: center; font-size: 18px; }
+/* The icon tile switches the theme: moon badge in light, sun in dark */
+button.tp-icon { position: relative; border: 0; padding: 0; cursor: pointer; }
+button.tp-icon:hover { color: #3d405c; }
+button.tp-icon:focus { outline: none; }
+button.tp-icon:focus-visible { outline: 2px solid #5969ff; outline-offset: 2px; }
+.tp-theme-badge { position: absolute; right: -5px; bottom: -5px; width: 20px; height: 20px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; font-size: 10px; background: #fff; color: #5969ff;
+    border: 1px solid #d5d8e3; box-shadow: 0 1px 3px rgba(61, 64, 92, .18); }
 .tp-seg { display: flex; border: 1px solid #d5d8e3; border-radius: 8px; overflow: hidden; font-size: 13px; }
 .tp-seg button { border: 0; background: #fff; color: #3d405c; padding: 5px 12px; cursor: pointer; }
 .tp-seg button small { opacity: .7; margin-left: 3px; }
@@ -242,7 +249,7 @@
 .tp-dot-none { border: 1.5px dashed #a3a6bb; box-sizing: border-box; }
 .tp-menu-foot { display: flex; gap: 10px; border-top: 1px solid #f0f1f6; padding-top: 8px; margin-top: 6px; font-size: 12px; }
 .tp-menu-foot a { color: #5969ff; }
-.tp-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: #71748d; min-height: 22px; margin-bottom: 6px; }
+.tp-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; color: #71748d; min-height: 20px; }
 .tp-summary a { color: #5969ff; }
 .tp-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; border: 0; border-radius: 999px;
     padding: 2px 9px; color: #3d405c; white-space: nowrap; cursor: pointer; }
@@ -327,6 +334,60 @@
     100% { transform: scale(0.98); opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) {
     .tp-running::before, .tp-run-dot { animation: none !important; } }
+
+/* ---------- Dark theme (.emh-dark, see emhSetPageTheme): colors of the
+   emflow project header in dark ---------- */
+.tp-page.emh-dark { color: #e5e7eb; }
+.emh-dark .tp-muted, .emh-dark .tp-summary, .emh-dark .tp-path, .emh-dark .tp-k, .emh-dark .tp-foot,
+.emh-dark .tp-shared, .emh-dark .tp-more { color: #9ca3af; }
+.emh-dark .tp-more:hover { color: #e5e7eb; }
+.emh-dark .tp-panel, .emh-dark .tp-card, .emh-dark .tp-menu { background: #1f2937; border-color: #2d3748; }
+.emh-dark .tp-menu { box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+.emh-dark .tp-h, .emh-dark .tp-title, .emh-dark .tp-v, .emh-dark .tp-sep-label { color: #f3f4f6; }
+.emh-dark .tp-title:hover { color: #8b96ff; }
+.emh-dark .tp-icon { background: #374151; color: #cbd5e1; }
+.emh-dark button.tp-icon:hover { color: #fff; }
+.emh-dark .tp-theme-badge { background: #111827; color: #fbbf24; border-color: #4b5563; box-shadow: none; }
+.emh-dark .tp-v-zero { color: #4b5563; }
+.emh-dark .tp-v-run { color: #e3d35a; }
+.emh-dark .tp-v-fail { color: #f87183; }
+.emh-dark .tp-stats { background: #111827; border-color: #2d3748; }
+.emh-dark .tp-foot, .emh-dark .tp-untagged, .emh-dark .tp-menu-foot { border-top-color: #2d3748; }
+.emh-dark .tp-switch { background: #111827; }
+.emh-dark .tp-switch button { color: #9ca3af; }
+.emh-dark .tp-switch button:hover { color: #e5e7eb; }
+.emh-dark .tp-switch button.active { background: #374151; color: #f3f4f6; box-shadow: none; }
+.emh-dark .tp-seg { border-color: #4b5563; }
+.emh-dark .tp-seg button { background: #111827; color: #d1d5db; }
+.emh-dark .tp-seg button.active { background: #6d7bff; color: #fff; }
+.emh-dark .tp-tags-btn, .emh-dark .tp-search { background: #111827; border-color: #4b5563; color: #d1d5db; }
+.emh-dark .tp-tags-btn.tp-on { border-color: #6d7bff; color: #b3baff; }
+.emh-dark .tp-search input, .emh-dark .tp-menu .form-control { background: transparent; color: #e5e7eb; }
+.emh-dark .tp-menu .form-control { border-color: #4b5563; }
+.emh-dark .tp-search input::placeholder, .emh-dark .tp-menu .form-control::placeholder { color: #9ca3af; }
+.emh-dark .tp-tag-row:hover { background: #273244; }
+.emh-dark .tp-meter { background: #374151; }
+.emh-dark .tp-summary a, .emh-dark .tp-menu-foot a { color: #8b96ff; }
+.emh-dark .tp-chip { color: #e5e7eb; }
+.emh-dark .tp-chip-add { border-color: #4b5563; color: #9ca3af; }
+.emh-dark .tp-chip-add:hover { border-color: #8b96ff; color: #8b96ff; }
+.emh-dark .tp-copy { color: #6b7280; }
+.emh-dark .tp-btn { border-color: #4b5563; color: #e5e7eb; }
+.emh-dark .tp-btn:hover { background: #374151; color: #fff; }
+.emh-dark .tp-btn-primary { border-color: #4651c9; background: rgba(109, 123, 255, .16); color: #b3baff; }
+.emh-dark .tp-btn-primary:hover { background: rgba(109, 123, 255, .28); color: #d4d8ff; }
+.emh-dark .tp-week-n { background: rgba(109, 123, 255, .2); color: #b3baff; }
+.emh-dark .tp-section { border-left-color: #6d7bff; }
+.emh-dark .tp-section::after { background: #2d3748; }
+.emh-dark .tp-table th { background: #111827; color: #9ca3af; border-bottom-color: #2d3748; }
+.emh-dark .tp-table td { border-bottom-color: #2d3748; }
+.emh-dark .tp-row:hover td { background: #273244; }
+.emh-dark .tp-group-row td { background: #172033; border-color: #2d3748; }
+.emh-dark .tp-group-row td:first-child { box-shadow: inset 4px 0 0 #6d7bff; }
+.emh-dark .tp-group-row .tp-week-n { background: #1f2937; }
+.emh-dark .tp-color { border-color: #1f2937; }
+.emh-dark .tp-running { border-color: #b8952f; }
+.emh-dark .btn-primary { background: #6d7bff; border-color: #6d7bff; }
 </style>
 
 <script>
@@ -402,16 +463,18 @@
         $('#tp-mode button').each(function() { $(this).toggleClass('active', $(this).data('mode') === tpState.mode); });
     }
 
+    // The line under the title: all the projects, or the ones shown by the
+    // scope, search and tags (with the tag chips and Clear filter)
     function renderSummary(shown) {
         var total = allCards().length;
         var s = $('#tp-summary').empty();
         var filtering = tpState.tags.length || tpState.untagged;
         if (!filtering && !tpState.search && tpState.scope === 'all') {
-            s.append($('<span>').text(`All ${total} projects · click a tag on a card to show only that tag`));
+            s.append($('<span>').text(`All ${total} project${total === 1 ? '' : 's'}`));
             return;
         }
         var how = tpState.tags.length > 1 ? (tpState.mode === 'any' ? ' · any of' : ' · all of') : (tpState.tags.length ? ' · tagged' : '');
-        s.append($('<span>').text(`Showing ${shown} of ${total}${how}`));
+        s.append($('<span>').text(`Showing ${shown} of ${total} project${total === 1 ? '' : 's'}${how}`));
         tpState.tags.forEach(function(id) {
             var w = getTag(id);
             var chip = $('<button type="button" class="tp-chip">').css('background', tagColor(w) + '26')
@@ -427,6 +490,21 @@
         if (filtering)
             s.append($('<a href="javascript:clearTagFilter()">').text('Clear filter'));
     }
+
+    // Theme switch of the icon tile (shared with the project pages)
+    function tpRenderTheme() {
+        var dark = emhStoredTheme() === 'dark';
+        $('#tp-theme').attr({title: dark ? 'Light theme' : 'Dark theme',
+                             'aria-label': dark ? 'Switch to light theme' : 'Switch to dark theme',
+                             'aria-pressed': dark});
+        $('#tp-theme .tp-theme-badge i').attr('class', dark ? 'fas fa-sun' : 'fas fa-moon');
+    }
+
+    function tpToggleTheme() {
+        emhToggleTheme();
+        tpRenderTheme();
+    }
+    tpRenderTheme();
 
     function toggleTagFilter(id) {
         var i = tpState.tags.indexOf(id);

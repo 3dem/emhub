@@ -88,20 +88,62 @@
 }
 
 .icon {
+  position: relative;
   width: 42px;
   height: 42px;
   flex: none;
+  padding: 0;
+  border: 0;
   border-radius: 8px;
   background: var(--ph-tile);
   color: var(--ph-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
 }
 
-.icon svg {
+.icon:hover {
+  color: var(--ph-ink);
+}
+
+.icon:focus-visible {
+  outline: 2px solid var(--ph-accent);
+  outline-offset: 2px;
+}
+
+.icon > svg {
   width: 20px;
   height: 20px;
+}
+
+/* Theme badge on the icon tile: moon in light, sun in dark */
+.themeBadge {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: var(--ph-accent);
+  border: 1px solid var(--ph-ctrl);
+  box-shadow: 0 1px 3px rgba(61, 64, 92, 0.18);
+}
+
+.themeBadge svg {
+  width: 11px;
+  height: 11px;
+}
+
+:global(.dark) .themeBadge {
+  background: #111827;
+  color: #fbbf24;
+  border-color: #4b5563;
+  box-shadow: none;
 }
 
 .titleBox {

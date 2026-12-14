@@ -9292,6 +9292,8 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
                   <MapIcon className="pp-btnIcon" />
                 </button>
 
+                {/* With a page header the theme switch is its icon tile */}
+                {header ? null : (
                 <button
                   type="button"
                   onClick={toggleTheme}
@@ -9302,6 +9304,7 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
                 >
                   {hostIsDark ? <Sun className="pp-btnIcon" /> : <Moon className="pp-btnIcon" />}
                 </button>
+                )}
 
                 {hasWidgetBuildInfo() && (
                   <button

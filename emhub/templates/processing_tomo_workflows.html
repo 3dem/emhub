@@ -64,9 +64,10 @@
 
     {{ macros.hidden_hour_id() }}
     {% set workflow_bar = True %}
-    <div class="wf-editor-page">
+    <div class="wf-editor-page emh-theme-page">
         {% include 'project_widget_workflow.html' %}
     </div>
+    <script>emhSetPageTheme(emhStoredTheme(), false);</script>
 
 {% else %}
     {# ---------------- Workflows by where they are stored ---------------- #}
@@ -143,8 +144,7 @@
     .wf-scroll { max-height: calc(100vh - 290px); }
     .wf-group td { background: #f7f8fb; padding-top: 7px; padding-bottom: 7px; }
     /* The emflow page draws its own header card and canvas panel */
-    .wf-editor-page { padding-top: 6px; }
-    .wf-editor-page .card:has(#project-page-host) { border: 0; background: transparent; box-shadow: none; }
+    .wf-editor-page .card:has(#project-page-host) { border: 0; background: transparent; box-shadow: none; padding: 0; }
     .wf-editor-page .card:has(#project-page-host) > .card-body { padding: 0; }
 </style>
 

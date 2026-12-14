@@ -218,11 +218,20 @@ a:active {
     --emh-title-gap: 4px;     /* title -> breadcrumb rule */
     --emh-crumb-pt: 5px;      /* breadcrumb rule -> breadcrumb text */
     --emh-header-gap: 16px;   /* header -> first content card */
+    --emh-page-x: 18px;       /* sidebar / window edge -> content, as the top */
 }
 @media only screen and (max-width: 768px) {
-    :root { --emh-page-top: 14px; }
+    :root { --emh-page-top: 14px; --emh-page-x: 14px; }
 }
-.dashboard-content { padding-top: var(--emh-page-top); }
+/* #main-content (container-fluid) already has 15px on each side */
+.dashboard-content {
+    padding-top: var(--emh-page-top);
+    padding-left: calc(var(--emh-page-x) - 15px);
+    padding-right: calc(var(--emh-page-x) - 15px);
+}
+/* The logout icon (last item of the top bar) ends on the content edge:
+   8px of link padding plus this margin */
+.navbar-right-top a[aria-label="Logout"] { margin-right: calc(var(--emh-page-x) - 8px) !important; }
 .page-header { margin-bottom: var(--emh-header-gap); }
 .pageheader-title {
     font-size: var(--emh-title-size);
@@ -246,12 +255,23 @@ a:active {
 }
 .dashboard-wrapper > #main-content { flex: 1 0 auto; }
 .dashboard-content { padding-bottom: 16px; }
-.footer { padding: 6px 30px; font-size: 12px; }
+.footer { padding: 6px calc(var(--emh-page-x) - 15px); font-size: 12px; }
 /* Small screens: the sidebar stacks above the content, so no window-height minimum */
 @media only screen and (max-width: 768px) {
     .dashboard-wrapper { min-height: 0 !important; }
     .dashboard-content { padding-bottom: 16px; }
 }
+
+/* ---------- Page theme (Tomography pages) ----------
+   Pages with a light / dark switch mark their root with .emh-theme-page and
+   get .emh-dark in dark (see emhSetPageTheme in emhub.js; the emflow project
+   page tells its changes with the 'emflow:themechange' event). The content
+   area around them goes dark too; the top bar and the sidebar do not change.
+   The marker leaves with the page content, so other pages stay light. */
+.dashboard-wrapper:has(.emh-theme-page.emh-dark),
+.dashboard-wrapper:has(.emh-theme-page.emh-dark) .footer { background: #111827; }
+.dashboard-wrapper:has(.emh-theme-page.emh-dark) .footer { color: #9ca3af; border-top-color: #1f2937; }
+.dashboard-wrapper:has(.emh-theme-page.emh-dark) .footer a { color: #9ca3af; }
 
 /* ---------- Compact dialogs (dl-*) ----------
    Shared look of the small dialogs restyled after the Booking dialog: error and

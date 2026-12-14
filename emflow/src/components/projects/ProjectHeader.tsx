@@ -14,15 +14,18 @@ import {
   Copy,
   ExternalLink,
   LayoutDashboard,
+  Moon,
   Pencil,
   RefreshCw,
   Search,
   Settings2,
+  Sun,
   Tags,
   Trash2,
   Workflow,
 } from "lucide-react";
 import type { ProtocolTag } from "@/components/tags/tagTypes";
+import { useTheme } from "@/context/ThemeContext";
 import styles from "./ProjectHeader.module.css";
 
 /** A button of the header. */
@@ -127,6 +130,10 @@ export default function ProjectHeader({ info, protocols, children, onRefresh, re
   const counts = useMemo(() => countProjectJobs(protocols), [protocols]);
   const jobCounts = info.jobCounts ?? "status";
   const [copied, setCopied] = useState(false);
+  // The icon tile is the theme switch: a moon (light) or sun (dark) badge
+  const { theme, toggleTheme } = useTheme();
+  const isDark = theme === "dark";
+  const themeLabel = isDark ? "Light theme" : "Dark theme";
 
   const copyPath = () => {
     if (!info.path || !navigator.clipboard) return;
@@ -151,7 +158,11 @@ export default function ProjectHeader({ info, protocols, children, onRefresh, re
             <ChevronLeft className={styles.backIcon} />
           </a>
         ) : null}
-        <span className={styles.icon} aria-hidden="true">{info.icon === "workflow" ? <Workflow /> : <Boxes />}</span>
+        <button type="button" className={styles.icon} onClick={toggleTheme}
+                title={themeLabel} aria-label={`Switch to ${themeLabel.toLowerCase()}`} aria-pressed={isDark}>
+          {info.icon === "workflow" ? <Workflow aria-hidden="true" /> : <Boxes aria-hidden="true" />}
+          <span className={styles.themeBadge} aria-hidden="true">{isDark ? <Sun /> : <Moon />}</span>
+        </button>
 
         <div className={styles.titleBox}>
           <div className={styles.title} title={info.title}>{info.title}</div>

@@ -24,15 +24,21 @@
     };
 </script>
 
-<div class="tomo-project-page pt-3">
+<div class="tomo-project-page emh-theme-page">
     <div class="row col-12 m-0 p-0" id="session-content">
         {% include 'project_widget.html' %}
     </div>
 </div>
+{# Light / dark content area: the stored theme now, then the emflow header
+   tile changes it (emflow:themechange, see emhub.js) #}
+<script>emhSetPageTheme(emhStoredTheme(), false);</script>
 
 <style>
-    /* The emflow page draws its own header card and canvas panel */
-    .tomo-project-page .card:has(#project-page-host) { border: 0; background: transparent; box-shadow: none; }
+    /* The emflow page draws its own header card and canvas panel; the page
+       margins (no .dashboard-content here) are the ones of the other pages */
+    .tomo-project-page { padding-top: var(--emh-page-top); }
+    .tomo-project-page .card:has(#project-page-host) { border: 0; background: transparent; box-shadow: none;
+        padding: 0 calc(var(--emh-page-x) - 15px); }
     .tomo-project-page .card:has(#project-page-host) > .card-body { padding: 0; }
 </style>
 

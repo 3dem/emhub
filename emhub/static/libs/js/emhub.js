@@ -1305,3 +1305,40 @@ function escapeHtml(value) {
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&#34;').replace(/'/g, '&#39;');
 }
+
+/* ---------------- Page theme (Tomography pages) ------------------
+ * Pages with a light / dark switch mark their root with .emh-theme-page
+ * (emhub.css darkens the content area around it). The choice is shared
+ * with the emflow project page through its localStorage key, and that page
+ * tells its changes with the 'emflow:themechange' window event.
+ */
+var EMH_THEME_KEY = 'emflow:theme';
+
+/** The stored theme: 'dark' or 'light' (default). */
+function emhStoredTheme() {
+    try {
+        return localStorage.getItem(EMH_THEME_KEY) === 'dark' ? 'dark' : 'light';
+    } catch (e) {
+        return 'light';
+    }
+}
+
+/** Apply a theme to the theme pages of the content (and remember it if store). */
+function emhSetPageTheme(theme, store) {
+    var dark = theme === 'dark';
+    $('.emh-theme-page').toggleClass('emh-dark', dark);
+    if (store) {
+        try { localStorage.setItem(EMH_THEME_KEY, dark ? 'dark' : 'light'); } catch (e) {}
+    }
+    return dark ? 'dark' : 'light';
+}
+
+/** Switch the theme of the theme pages, remembered for the next visits. */
+function emhToggleTheme() {
+    return emhSetPageTheme(emhStoredTheme() === 'dark' ? 'light' : 'dark', true);
+}
+
+// The emflow project page changes its theme with its header tile
+window.addEventListener('emflow:themechange', function (e) {
+    emhSetPageTheme(e.detail && e.detail.theme, false);
+});

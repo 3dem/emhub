@@ -17,7 +17,7 @@ changes.
 | `widget/constants.ts` | `ROOT_CLASS = "emflow-root"`, `PORTAL_ROOT_ID = "emflow-portal-root"`. |
 | `data/DataLoader.ts` | `DataLoader`: `load(path, payload, {key?, cache?, signal?})` (LRU cache by path + payload, one request shared while in flight, failed requests not cached), `image(src)` (decoded `<img>` for a url or base64 PNG, cached), `invalidate(prefix?)`. Transport from the options: `request(path, payload, {signal})` from the host, or `fetch` POST JSON to `baseUrl + path` with `wrapPayload` / `unwrapResponse`. `DataLoader.emhub()`: `{attrs: payload}` body and the response `error` thrown; without options it is one shared loader (all the mounts of a page share its cache, e.g. a volume density is loaded once). `toDataLoader(loader \| options)`. |
 | `data/DataLoaderContext.tsx` | `DataLoaderProvider`, `useDataLoader()` (shared default outside a mount), `useLoad(path, payload)` -> `{status: idle\|loading\|ready\|error, data, error}` (stale responses ignored). |
-| `context/ThemeContext.tsx` | `ThemeProvider mode="auto"\|"light"\|"dark"`; auto follows `dark` class / `data-theme="dark"` on host `<html>`/`<body>` (MutationObserver). Applies `dark` only to the emflow roots. `useTheme()` -> `{theme, toggleTheme, setThemeMode}`. `toggleTheme` (the ProjectPage toolbar's Dark mode button) stores the choice in localStorage `emflow:theme`, which then wins over the host mode (also after reloads); without it the mode given by the host applies. Everything follows this theme, never the host page's: overlays (the overlay root gets the `dark` class too), the MUI palette (`OverlayMuiTheme`: `palette.mode`), the protocols drawer, the remote file dialog and the Plotly figures (`themedLayout`). |
+| `context/ThemeContext.tsx` | `ThemeProvider mode="auto"\|"light"\|"dark"`; auto follows `dark` class / `data-theme="dark"` on host `<html>`/`<body>` (MutationObserver). Applies `dark` only to the emflow roots. `useTheme()` -> `{theme, toggleTheme, setThemeMode}`. `toggleTheme` (the ProjectPage toolbar's Dark mode button, or the icon tile of the page header) stores the choice in localStorage `emflow:theme`, which then wins over the host mode (also after reloads); without it the mode given by the host applies. Every theme change dispatches the window event `emflow:themechange` (`THEME_EVENT`, `detail: {theme}`) for the host: EMhub's Tomography pages share the same `emflow:theme` key (`emhStoredTheme` / `emhSetPageTheme` in emhub.js) and darken their content area with it. Everything follows this theme, never the host page's: overlays (the overlay root gets the `dark` class too), the MUI palette (`OverlayMuiTheme`: `palette.mode`), the protocols drawer, the remote file dialog and the Plotly figures (`themedLayout`). |
 | `ProjectServiceContext.tsx` | `ProjectServiceProvider` / `useProjectService()` (throws outside the provider). |
 | `buildInfo.ts` | Version and build time injected by `vite.config.ts` (`__EMFLOW_VERSION__`, `__EMFLOW_BUILD_TIMESTAMP__`). |
 
@@ -36,7 +36,8 @@ Expected behavior:
   tree left-right (`treeLr`), grid, table. Minimap (`GraphMiniMap`), focus mode
   (only the selected path; from the user settings, no toolbar button), zoom
   controls. Right toolbar: zoom in, zoom out, reorganize, refresh, minimap,
-  dark mode (moon / sun: `toggleTheme`, remembered, see ThemeContext), build
+  dark mode (moon / sun: `toggleTheme`, remembered, see ThemeContext; not
+  shown with a page header, whose icon tile is the switch), build
   info (no fit view / center button). Node positions/viewport are
   stored in localStorage under `emflow:project-<name>-node-positions...`
   (the viewport per view mode and direction: on every move end and, through
@@ -138,7 +139,8 @@ Expected behavior:
 - **Page header** (`header` prop, `ProjectHeaderInfo`, set by the host with
   `mountProjectPage({header})`): replaces the legacy header with the
   two-row `ProjectHeader` card. Row 1: back link, icon tile (`icon`:
-  `project` / `workflow`), title, sub line (job counts from the protocols:
+  `project` / `workflow`; it is the theme switch, `toggleTheme`, with a moon
+  badge in light and a sun badge in dark), title, sub line (job counts from the protocols:
   `jobCounts` `status` = total/finished/running/failed, `total`, or `none`;
   `info`; `path` with a copy button), tag chips, `actions` buttons
   (`href` or `onClick`, `icon` dashboard/edit/delete/link) and the refresh
