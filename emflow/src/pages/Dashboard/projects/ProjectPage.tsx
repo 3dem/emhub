@@ -9273,6 +9273,8 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
                   <TreeIcon className="pp-btnIcon" />
                 </button>
 
+                {/* With a page header the refresh button is in the header */}
+                {header ? null : (
                 <button
                   type="button"
                   title="Refresh project"
@@ -9281,6 +9283,7 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
                 >
                   <RefreshCw className={`pp-btnIcon ${isRefreshing ? "animate-spin" : ""}`} />
                 </button>
+                )}
 
                 <button
                   type="button"

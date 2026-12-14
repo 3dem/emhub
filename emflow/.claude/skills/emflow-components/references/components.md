@@ -144,7 +144,8 @@ Expected behavior:
   `jobCounts` `status` = total/finished/running/failed, `total`, or `none`;
   `info`; `path` with a copy button), tag chips, `actions` buttons
   (`href` or `onClick`, `icon` dashboard/edit/delete/link) and the refresh
-  button (`onRefresh`, spins while refreshing; no refresh in the table view).
+  button (`onRefresh`, spins while refreshing; no refresh in the table view
+  nor in the canvas controls).
   Row 2 (toolbar): search ("Search job id or type"), **Tags** menu
   (`HeaderTagsFilter`: rows like the Tags menu of EMhub's Tomography projects
   page, one click checks/unchecks a tag, color dot, jobs per tag with a

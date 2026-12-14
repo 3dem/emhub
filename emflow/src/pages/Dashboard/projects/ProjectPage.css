@@ -1599,6 +1599,15 @@
   padding: 1px 6px;
   border-radius: 999px;
   white-space: nowrap;
+  /* pale status colors (getStatusStyle): dark text in both themes, as the
+     table status badges */
+  color: #1f2937;
+  border: 1px solid rgba(15, 23, 42, 0.10);
+}
+
+.emflow-root.dark .pp-searchItemStatus {
+  color: #111827;
+  border-color: rgba(255, 255, 255, 0.10);
 }
 
 /* ─────────────────────────────────────────────

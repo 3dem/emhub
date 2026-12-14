@@ -205,7 +205,9 @@
 
 /* The path is cut from its start so its end (the project folder) shows */
 .path {
-  flex: 1 1 auto;
+  /* only as wide as the path (shrinks with an ellipsis at its start), so the
+     copy button follows its end */
+  flex: 0 1 auto;
   min-width: 60px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -217,6 +219,7 @@
 
 .copy {
   flex: none;
+  margin-left: 2px;
   border: 0;
   background: none;
   padding: 2px;
