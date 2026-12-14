@@ -540,15 +540,27 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         ctx.stroke();
       }
     }
+    // A note on the section, in as many lines as its width needs
     const label = (text: string, x: number, y: number) => {
       ctx.font = "12px sans-serif";
-      const w = ctx.measureText(text).width + 8;
+      const room = Math.max(24, v.cw - 12), lines: string[] = [];
+      let line = "";
+      for (const word of text.split(" ")) {
+        const next = line ? `${line} ${word}` : word;
+        if (line && ctx.measureText(next).width > room) {
+          lines.push(line);
+          line = word;
+        } else line = next;
+      }
+      if (line) lines.push(line);
+      const w = Math.min(room, Math.max(...lines.map((l) => ctx.measureText(l).width))) + 8;
       const lx = Math.max(2, Math.min(x, v.cw - w - 2));
-      const ly = Math.max(16, y);
+      const ly = Math.max(16, Math.min(y, v.ch - 16 * lines.length + 12));
       ctx.fillStyle = "rgba(0,0,0,.75)";
-      ctx.fillRect(lx, ly - 14, w, 18);
+      ctx.fillRect(lx, ly - 14, w, 16 * lines.length + 2);
       ctx.fillStyle = "#ffd43b";
-      ctx.fillText(text, lx + 4, ly - 1);
+      // A word wider than the section is squeezed into it
+      lines.forEach((l, i) => ctx.fillText(l, lx + 4, ly - 1 + 16 * i, w - 8));
     };
     const seg = (s: [number, number], e: [number, number], text: string) => {
       const A = toPx(v, s[0], s[1]), B = toPx(v, e[0], e[1]);
