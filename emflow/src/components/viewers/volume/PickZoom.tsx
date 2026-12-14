@@ -38,6 +38,9 @@ type Props = {
   half?: number;
   /** Without picks to edit: a click goes to that point of the section. */
   onPoint?: (p: Partial<Vec3>) => void;
+  /** Color of the mark of the position, drawn over a dark edge (a fine
+   * white one without it). */
+  positionColor?: string;
   /** The particles of the sections (null: none or hidden), drawn as there:
    * those within `tolerance` slices, in `color` or that of their set, the
    * selected one (`selected`) in red; onSelect: one was clicked. */
@@ -216,14 +219,17 @@ export default function PickZoom(props: Props) {
       // The position (where it is when the view was moved): a fine cross,
       // open at its centre
       const mx = (base[ha] - h0) * k, my = (base[va] - v0) * k;
-      o.strokeStyle = "rgba(255, 255, 255, 0.75)";
-      o.lineWidth = 1;
       o.beginPath();
       for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         o.moveTo(mx + ux * 6, my + uy * 6);
         o.lineTo(mx + ux * 16, my + uy * 16);
       }
-      o.stroke();
+      if (props.positionColor) strokePick(o, props.positionColor, 1.6);
+      else {
+        o.strokeStyle = "rgba(255, 255, 255, 0.75)";
+        o.lineWidth = 1;
+        o.stroke();
+      }
     }
     o.restore();
   };

@@ -395,6 +395,9 @@ const MODES: Exclude<Mode, null>[] = ["select", "ruler", "pan", "contour", "bord
 /** Screen px per voxel of the zoom view of the select tool (and at least
  * twice those of the sections, when they are that large). */
 const ZOOM_VIEW_PX = 2;
+/** The mark of the position in the zoom view of the select tool: the color
+ * of the slice lines (white is lost on a tomogram). */
+const POSITION_COLOR = "#00e5ff";
 // Volume of the 3D planes: opacity and share of the voxels start in the
 // middle of their sliders (5-100%, 1-40%)
 const VOL_OPACITY = 0.52;
@@ -2120,6 +2123,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
                                     setShown: shownSets, selected: sel, onSelect: selectParticle,
                                   } : null}
                                   pickRadius={pickRadius} pickColors={null}
+                                  positionColor={POSITION_COLOR}
                                   loadCrop={loadCrop} sigma={shownSigma} slab={hasSlab ? slab : 1}
                                   thumbBinning={thumbBinning} filter={imageFilter}
                                   angpix={vs?.x ?? null} />{sliceKey}</>
