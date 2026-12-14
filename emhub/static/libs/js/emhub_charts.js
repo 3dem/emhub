@@ -456,46 +456,56 @@ function create_hc_usage(containerId, chartType, usageData, drilldownData, args)
 }
 
 
-function create_hc_hourly(containerId, data, title, subtitle){
-    var categories = [];
-    for (var i = 0; i < data.length; ++i)
-        categories.push('+' + (i+1));
+/* Movies per hour. categories: optional label of each hour (start time),
+ * '+1', '+2'... when not given. */
+function create_hc_hourly(containerId, data, title, subtitle, categories){
+    if (!categories) {
+        categories = [];
+        for (var i = 0; i < data.length; ++i)
+            categories.push('+' + (i+1));
+    }
 
     return Highcharts.chart(containerId, {
     chart: {
         type: 'column',
-
+        style: {fontFamily: 'inherit'}
     },
     title: {
-        text: title
+        text: title || undefined
     },
     subtitle: {
-        text: subtitle
+        text: subtitle || undefined
     },
+    credits: {enabled: false},
+    legend: {enabled: false},
     xAxis: {
         categories: categories,
-     crosshair: false
+        crosshair: false,
+        labels: {style: {fontSize: '11px', color: '#71748d'}}
     },
     yAxis: {
         min: 0,
+        allowDecimals: false,
         title: {
-            text: 'Number of images'
+            text: 'Movies per hour',
+            style: {fontSize: '11px', color: '#71748d'}
         }
     },
     tooltip: {
-        headerFormat: '<span style="font-size:10px">{point.key}</span><table>',
-        pointFormat: '<tr><td style="padding:0"><b>{point.y:.1f} images</b></td></tr>',
-        footerFormat: '</table>',
-        shared: true,
-        useHTML: true
+        headerFormat: '<span style="font-size:11px">Hour from {point.key}</span><br/>',
+        pointFormat: '<b>{point.y} movies</b>'
     },
     plotOptions: {
         column: {
-            pointPadding: 0.0,
-            borderWidth: 0
+            pointPadding: 0.05,
+            groupPadding: 0.05,
+            borderWidth: 0,
+            borderRadius: 2,
+            color: '#5969ff'
         }
     },
     series: [{
+        name: 'Movies',
         data: data
     }]
 });
@@ -1322,13 +1332,14 @@ class MicrographCard extends Card {
         });
 
         requestMicThumb.done(function(data) {
-            micrograph = {
+            const micrograph = {
                 thumbnail: data['micThumbData'],
                 coordinates: data['coordinates'],
                 pixelSize: data['pixelSize'],
                 thumbnailPixelSize: data['micThumbPixelSize']
             };
             self.micrograph = micrograph;
+            window.micrograph = micrograph;  // last loaded one (global of the session page)
 
             self.drawMicrograph()
 
@@ -1360,14 +1371,23 @@ class MicrographCard extends Card {
                     create_pl_ctfplot(self.id('ctf_plot'), data['ctfPlot']);
             }
             else {
-                let uva = data['ctfDefocusU'] + ', ' + data['ctfDefocusV'] + ', ' + data['ctfDefocusAngle'];
-                $(self.jid('mic_defocus_uva')).text(uva);
+                let uv = data['ctfDefocusU'] + ', ' + data['ctfDefocusV'];
+                if (self.contains('mic_defocus_uv')) {
+                    $(self.jid('mic_defocus_uv')).text(uv);
+                    $(self.jid('mic_defocus_angle')).text(data['ctfDefocusAngle']);
+                }
+                else
+                    $(self.jid('mic_defocus_uva')).text(uv + ', ' + data['ctfDefocusAngle']);
             }
 
             $(self.jid('mic_resolution')).text(data['ctfResolution']);
 
-            if (self.contains('particles'))
-                $(self.jid('particles')).val(micrograph.coordinates.length);
+            // Particles count: text in the card (an input in older layouts)
+            if (self.contains('particles')) {
+                let n = micrograph.coordinates.length;
+                let elem = $(self.jid('particles'));
+                if (elem.is('input')) elem.val(n); else elem.text(n);
+            }
 
             self.overlay.hide();
 
@@ -1378,7 +1398,29 @@ class MicrographCard extends Card {
         });
 
         requestMicThumb.fail(function(jqXHR, textStatus) {
-          alert( "Request failed: " + textStatus );
+            self.overlay.hide();
+            // Clear the previous micrograph and say it in the card
+            self.micrograph = null;
+            let canvas = document.getElementById(self.id('mic_canvas'));
+            if (canvas) {
+                let ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#71748d';
+                let size = Math.round(canvas.width / 16);
+                ctx.font = size + 'px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('Micrograph ' + micId, canvas.width / 2, canvas.height / 2 - size * 0.7);
+                ctx.fillText('could not be loaded (' + textStatus + ')', canvas.width / 2, canvas.height / 2 + size * 0.7);
+            }
+            $(self.jid('img_psd')).attr('src', '');
+            ['mic_defocus_uva', 'mic_defocus_uv', 'mic_defocus_u', 'mic_defocus_v', 'mic_defocus_angle',
+             'mic_astigmatism', 'mic_resolution', 'particles'].forEach(function (k) {
+                let elem = $(self.jid(k));
+                if (elem.is('input')) elem.val(''); else elem.text('');
+            });
+            // Keep loading the next cards (Micrographs dialog)
+            if (doneCallback)
+                doneCallback();
         });
     }
 }
@@ -1391,10 +1433,13 @@ class GridSquareCard extends Card {
         this.last = null;
     }
 
-    loadData(gridSquare) {
+    loadData(gridSquare, doneCallback) {
         // Do not load if it is the same GridSquare
-        if (gridSquare == this.last)
+        if (gridSquare == this.last) {
+            if (doneCallback)
+                doneCallback();
             return;
+        }
 
         let self = this;
         var attrs = {session_id: session_id, gsId: gridSquare};
@@ -1422,11 +1467,15 @@ class GridSquareCard extends Card {
                 create_hc_resolution_histogram(self.id('resolution_hist'), data.resolution, percent);
             }
             self.overlay.hide();
+            if (doneCallback)
+                doneCallback();
         });
 
         requestMicImg.fail(function(jqXHR, textStatus) {
-          alert("GridSquare request failed: " + textStatus );
-          self.overlay.hide();
+            self.overlay.hide();
+            $(self.jid('name')).text(gridSquare + ' (not loaded: ' + textStatus + ')');
+            if (doneCallback)
+                doneCallback();
         });
     }
 
@@ -2084,48 +2133,48 @@ function create_hc_motionplot() {
 
 
 
+/* OTF processing time: one stacked column per batch, one series per step */
 function create_hc_preprocessing(containerId, batches, series) {
     Highcharts.chart(containerId, {
         chart: {
             type: 'column',
+            style: {fontFamily: 'inherit'}
         },
         title: {
             text: undefined
         },
+        credits: {enabled: false},
+        legend: {
+            align: 'left',
+            verticalAlign: 'top',
+            itemStyle: {fontSize: '11px', fontWeight: '500', color: '#3d405c'}
+        },
         xAxis: {
-            categories: batches
+            categories: batches,
+            labels: {style: {fontSize: '10px', color: '#71748d'}}
         },
         yAxis: {
             min: 0,
             title: {
-                text: 'Seconds'
+                text: 'Seconds',
+                style: {fontSize: '11px', color: '#71748d'}
             },
             stackLabels: {
-                enabled: true
+                // Totals on top, only when the columns are wide enough
+                enabled: batches.length <= 25,
+                style: {fontSize: '10px', fontWeight: '600', color: '#3d405c', textOutline: 'none'}
             }
         },
-        // legend: {
-        //     align: 'left',
-        //     x: 70,
-        //     verticalAlign: 'top',
-        //     y: 70,
-        //     floating: true,
-        //     backgroundColor:
-        //         Highcharts.defaultOptions.legend.backgroundColor || 'white',
-        //     borderColor: '#CCC',
-        //     borderWidth: 1,
-        //     shadow: false
-        // },
         tooltip: {
-            headerFormat: '<b>{category}</b><br/>',
-            pointFormat: '{series.name}: {point.y}<br/>Total: {point.stackTotal}'
+            headerFormat: '<b>{point.key}</b><br/>',
+            pointFormat: '<span style="color:{series.color}">\u25CF</span> {series.name}: {point.y} s<br/>Total: {point.stackTotal} s'
         },
         plotOptions: {
             column: {
                 stacking: 'normal',
-                dataLabels: {
-                    enabled: true
-                }
+                borderWidth: 0,
+                groupPadding: 0.08,
+                pointPadding: 0.02
             }
         },
         series: series

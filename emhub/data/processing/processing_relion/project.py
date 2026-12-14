@@ -1291,7 +1291,8 @@ class RelionSessionData(SessionData):
                 lastGs = movieGs
                 counter = 0
             counter += 1
-        gs.append({'gsId': lastGs, 'count': counter})
+        if lastGs:
+            gs.append({'gsId': lastGs, 'micrographs': counter})
 
         return gs
 

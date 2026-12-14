@@ -185,12 +185,14 @@ def register_content(dc):
 
         plot = kwargs['plot']
         data = {'plot_data': [],
+                'plot_labels': [],
                 'plot_key': plot
                 }
 
         if project.exists():
             if plot == 'imported':
-                items = [{'ts': ts} for ts in project.importTimestamps()]
+                items = sorted(({'ts': ts} for ts in project.importTimestamps()),
+                               key=lambda item: item['ts'])
 
             elif plot == 'aligned':
                 items = []
@@ -203,7 +205,25 @@ def register_content(dc):
             else:
                 raise Exception('Unknown plot type: ' + plot)
 
-            data['plot_data'] = TsBins(items).bins
+            if items:
+                counts = TsBins(items).bins
+                if len(counts) > 1 and counts[-1] == 0:
+                    counts = counts[:-1]  # the bin after the last delimiter
+                # One bin per hour from the first movie
+                first = dt.datetime.fromtimestamp(items[0]['ts'])
+                last = dt.datetime.fromtimestamp(items[-1]['ts'])
+                hours = [first + dt.timedelta(hours=i) for i in range(len(counts))]
+                data.update({
+                    'plot_data': counts,
+                    'plot_labels': [h.strftime('%H:%M') if i and h.day == hours[i - 1].day
+                                    else h.strftime('%b %d, %H:%M')
+                                    for i, h in enumerate(hours)],
+                    'plot_total': len(items),
+                    'plot_start': first.strftime('%b %d, %H:%M'),
+                    'plot_end': last.strftime('%b %d, %H:%M'),
+                    'plot_peak': max(counts),
+                    'plot_mean': round(len(items) / len(counts))
+                })
 
         return data
 
@@ -215,8 +235,13 @@ def register_content(dc):
     def session_micrographs(**kwargs):
         data = session_live(**kwargs)
         # Same parameters as the session micrograph card: the micrographs
-        # are loaded from the CTF run (cached JPEG thumbnails when available)
-        return {'micrographs': data['defocus'][:8],
+        # are loaded from the CTF run (cached JPEG thumbnails when available).
+        # The dialog shows pages of 8 micrographs, numbered 1..total in the
+        # micrographs table; mic_ids maps each number to the id to load it.
+        total = len(data.get('defocus', []))
+        return {'micrographs_total': total,
+                'mic_ids': data.get('micIds') or list(range(1, total + 1)),
+                'page_size': min(8, total),
                 'session_id': int(kwargs['session_id']),
                 'ctfs_run_id': data.get('ctfs_run_id', '')}
 

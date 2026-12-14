@@ -1,37 +1,28 @@
-{% macro mic_row(label, value, id) -%}
-    <div class="d-flex justify-content-between pl-2 pr-2">
-        <label class="text-muted text-nowrap mb-0 mr-1">{{ label }}</label>
-        <label class="text-nowrap mb-0" id="{{ id }}">{{ value }}</label>
-    </div>
-{%- endmacro  %}
+{# GridSquare card (GridSquareCard in emhub_charts.js): GridSquare image, its
+   name and number of micrographs, defocus and resolution histograms. Shown on
+   the SPA session page and in its GridSquares dialog.
+   card_id should be defined before including it; card_compact stacks the
+   histograms (gs_hist_basis sets their flex-basis). The element ids are used by GridSquareCard. #}
+{% import "entry_macros.html" as macros %}
 
 {% set card_compact = card_compact or False %}
 
 <div class="col-12">
-     <div class="card card-figure image_card" id="{{ card }}">
+     <div class="card card-figure image_card gs-card" id="{{ card_id }}">
          {{ macros.overlay(card_id + "_overlay") }}
 
         <figure class="figure">
-            <img class="img-fluid" id="{{ card_id }}_image">
-            <label class="text-muted mb-0" id="{{ card_id }}_label">  </label>
+            <img id="{{ card_id }}_image" alt="">
         </figure>
-         <div class="row col-12 p-0 m-0">
-            <div class="col-12 pt-2 pb-2">
-                <h4 id="{{ card_id }}_name"></h4>
-            </div>
-            {# Counts with their histogram side by side, one below the other when narrow #}
-            {% set basis = '100%' if card_compact else '170px' %}
-            <div class="col-12 d-flex flex-wrap p-0 m-0">
-                <div style="flex: 1 1 {{ basis }}; min-width: 0">
-                    {{ mic_row('Micrographs', '0', card_id + '_micrographs') }}
-                    <div id="{{ card_id }}_defocus_hist"></div>
-                </div>
-                <div style="flex: 1 1 {{ basis }}; min-width: 0">
-                    {{ mic_row('Particles', '0', card_id + '_particles') }}
-                    <div id="{{ card_id }}_resolution_hist"></div>
-                </div>
-            </div>
+        <div class="gs-head">
+            <span class="gs-name" id="{{ card_id }}_name">{{ gs_name or '' }}</span>
+            <span class="gs-count"><span id="{{ card_id }}_micrographs">{{ gs_micrographs or 0 }}</span> micrographs</span>
         </div>
-
+        {# Histograms side by side, one below the other when narrow #}
+        {% set basis = gs_hist_basis or ('100%' if card_compact else '170px') %}
+        <div class="d-flex flex-wrap">
+            <div style="flex: 1 1 {{ basis }}; min-width: 0" id="{{ card_id }}_defocus_hist"></div>
+            <div style="flex: 1 1 {{ basis }}; min-width: 0" id="{{ card_id }}_resolution_hist"></div>
+        </div>
      </div>
 </div>

@@ -1,18 +1,28 @@
+{# Hourly plot dialog of the SPA session page (Imported and Motioncor/CTF
+   counters): movies per hour since the first one, with the totals. #}
 {% import "entry_macros.html" as macros %}
 
-<div class="col-12">
-    <div class="col-12 p-0 m-0" id="plot_hourly" ></div>
+{% set what = 'imported' if plot_key == 'imported' else 'processed (Motioncor/CTF)' %}
+{% if not plot_data %}
+    <div class="sv-empty">No movies {{ what }} yet.</div>
+{% else %}
+<div class="sv-toolbar">
+    <span><span class="sv-num">{{ '{:,}'.format(plot_total) }}</span> <span class="sv-muted">movies {{ what }}</span></span>
+    <span class="sv-muted">·</span>
+    <span><span class="sv-muted">from</span> {{ plot_start }} <span class="sv-muted">to</span> {{ plot_end }}</span>
+    <span class="sv-spacer"></span>
+    <span><span class="sv-muted">Mean</span> <span class="sv-num">{{ plot_mean }}</span><span class="sv-muted">/h</span></span>
+    <span><span class="sv-muted">Peak</span> <span class="sv-num">{{ plot_peak }}</span><span class="sv-muted">/h</span></span>
 </div>
+<div id="plot_hourly" style="height: min(420px, calc(100vh - 220px)); min-height: 240px"></div>
 
 <script>
-
 (function(window, document, $, undefined) {
     "use strict";
     $(function() {
-        var data = {{ plot_data|tojson }};
-        var plot_key = {{ plot_key|tojson }};
-        create_hc_hourly('plot_hourly', data, 'Movies ' + plot_key + ' per Hour', 'Start time: ');
+        create_hc_hourly('plot_hourly', {{ plot_data|tojson }}, null, null,
+                         {{ plot_labels|tojson }});
     });
 })(window, document, window.jQuery);
-
 </script>
+{% endif %}

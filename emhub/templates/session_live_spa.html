@@ -273,29 +273,22 @@
 <!-- ============================================================== -->
 <!-- Plots Modal -->
 <!-- ============================================================== -->
-<div class="modal fade" id="plot-modal" tabindex="-1" role="dialog" aria-labelledby="plotModal" aria-hidden="true">
-
-      <div class="modal-dialog modal-dialog-centered modal-xl" role="document" style="max-width: 60%" id="plot-modal-document">
+<div class="modal fade" id="plot-modal" tabindex="-1" role="dialog" aria-labelledby="plot-title" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-xl dl-form" role="document" style="max-width: 60%" id="plot-modal-document">
         <div class="modal-content">
-
-            <!-- Modal Header -->
             <div class="modal-header">
-                <h3 class="modal-title" id="plot-title"> Plot </h3>
+                <div style="min-width: 0">
+                    <h5 class="modal-title" id="plot-title">Plot</h5>
+                    <div class="dl-sub text-truncate" title="{{ s.name }}">{{ s.name }}</div>
+                </div>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-            </div> <!-- End of Modal header -->
-
-            <!-- Modal Body -->
-
-             <div class="modal-body row" id="plot-body">
+            </div>
+            <div class="modal-body" id="plot-body">
                 {{ macros.overlay('plot-overlay') }}
-                 <div class="col-12" id="plot-content">
-
-                 </div>
-             </div> <!-- End of Modal body -->
-
+                <div id="plot-content"></div>
+            </div>
         </div>
       </div>
-
 </div>
 
 <!-- javascript  -->
@@ -317,12 +310,12 @@
 
     function showPlotImported() {
         var ajaxContent = get_ajax_content('session_hourly_plots', {session_id: session_id, plot: 'imported'});
-        showPlot('Imported', ajaxContent);
+        showPlot('Movies imported per hour', ajaxContent);
     }
 
     function showPlotAligned() {
         var ajaxContent = get_ajax_content('session_hourly_plots', {session_id: session_id, plot: 'aligned'});
-        showPlot('Motioncor/CTF', ajaxContent);
+        showPlot('Motioncor/CTF per hour', ajaxContent);
     }
 
     function showDataCard(){
@@ -332,7 +325,7 @@
 
     function showOtfPlots(){
         var ajaxContent = get_ajax_content('session_otf_plots', {session_id: session_id});
-        showPlot('Session OTF', ajaxContent, 95);
+        showPlot('OTF processing time', ajaxContent, 90);
     }
 
     function showMicrographs(){
@@ -354,12 +347,22 @@
         $('#plot-modal-document').css('max-width', width + '%');
         $('#plot-modal').modal('show');
 
-        plot_overlay.show("Loading Plot Data");
+        plot_overlay.show("Loading " + title + "...");
         ajaxContent.done(function(html) {
             plot_overlay.hide();
-            $('#plot-content').html(html);
+            // Content that failed: the error dialog body (message and traceback)
+            if (html.indexOf('error-modal-title') >= 0) {
+                $('#plot-modal-document').css('max-width', '760px');
+                $('#plot-content').html($('<div>').html(html).find('.modal-body').html());
+            }
+            else
+                $('#plot-content').html(html);
         });
-        ajaxContent.fail(ajax_request_failed);
+        ajaxContent.fail(function (jqXHR, textStatus) {
+            plot_overlay.hide();
+            $('#plot-modal').modal('hide');
+            ajax_request_failed(jqXHR, textStatus);
+        });
     }
 
     var reload_counter = 60;  // 60 seconds to reload
