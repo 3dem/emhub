@@ -6,7 +6,9 @@
 // surface at each particle) and an optional ray-marched volume (its densest
 // voxels, from the binned density grid when the host sends one).
 // Renders on demand (no animation loop).
-// The world is the voxel space with y flipped (three.js y goes up).
+// The world is the voxel space, as it is in the file (right handed, as in
+// ChimeraX): nothing is mirrored. The camera starts with y down, as the
+// slices are shown (see Trackball.reset).
 import * as THREE from "three";
 import { templateMesh, type ParticleTemplate } from "./templateSurface";
 import { Trackball } from "./trackball";
@@ -91,7 +93,9 @@ export type SceneOptions = {
   density?: boolean;
 };
 
-const toWorld = (x: number, y: number, z: number) => new THREE.Vector3(x, -y, z);
+/** Centre of the voxel of a particle. */
+const particleCenter = (P: VolumeCoordinates, i: number) =>
+  new THREE.Vector3(P.x[i] + 0.5, P.y[i] + 0.5, P.z[i] + 0.5);
 
 /** One geometry of two indexed geometries (positions and normals). */
 function mergeGeometries(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -128,7 +132,7 @@ const VOLUME_FRAGMENT = [
   "uniform vec3 uCam, uSize, uTexel, uPlane, uCut, uColor, uLight;",
   "uniform float uOp, uThr, uSoft, uSign, uStep, uRef, uTol;",
   "varying vec3 vP;",
-  "float tex(vec3 p) { return texture(uTex, vec3(p.x / uSize.x + 0.5, 0.5 - p.y / uSize.y, p.z / uSize.z + 0.5)).r; }",
+  "float tex(vec3 p) { return texture(uTex, p / uSize + 0.5).r; }",
   "float weight(float v) { return clamp(uSign * (uThr - v) / uSoft, 0.0, 1.0); }",
   "void main() {",
   "  vec3 dir = normalize(vP - uCam);",
@@ -255,8 +259,11 @@ export class VolumeScene3D {
         new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 1 }),
       );
       mesh.renderOrder = 1;
+      // The image of each plane at its voxels: its top row is y = 0 (z = 0
+      // in the Y plane), its left column x = 0 (z = 0 in the X plane)
+      if (a === "z") mesh.rotation.x = Math.PI;
       if (a === "y") mesh.rotation.x = -Math.PI / 2;
-      if (a === "x") mesh.rotation.y = -Math.PI / 2;
+      if (a === "x") mesh.rotation.set(Math.PI, Math.PI / 2, 0);
       this.planes[a] = mesh;
       this.scene.add(mesh);
     }
@@ -264,7 +271,7 @@ export class VolumeScene3D {
       new THREE.EdgesGeometry(new THREE.BoxGeometry(X, Y, Z)),
       new THREE.LineBasicMaterial({ color: 0x8a94a0 }),
     );
-    box.position.set(X / 2, -Y / 2, Z / 2);
+    box.position.set(X / 2, Y / 2, Z / 2);
     this.scene.add(box);
     this.outline = box;
 
@@ -274,7 +281,7 @@ export class VolumeScene3D {
       const arr = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
         arr[3 * i] = P.x[i] + 0.5;
-        arr[3 * i + 1] = -(P.y[i] + 0.5);
+        arr[3 * i + 1] = P.y[i] + 0.5;
         arr[3 * i + 2] = P.z[i] + 0.5;
       }
       const pg = new THREE.BufferGeometry();
@@ -289,7 +296,8 @@ export class VolumeScene3D {
       this.scene.add(this.points);
       this.scene.add(new THREE.AmbientLight(0xffffff, 0.7));
       const sun = new THREE.DirectionalLight(0xffffff, 0.8);
-      sun.position.set(1, 1, 2);
+      // From the side of the first view (Trackball.reset)
+      sun.position.set(1, 1, -2);
       this.scene.add(sun);
       if (P.template?.faces?.length && options.voxelSize?.x) this.buildTemplate(P, state.templateLevel);
       this.buildSpheres(P);
@@ -332,7 +340,7 @@ export class VolumeScene3D {
   reset() {
     const { x: X, y: Y, z: Z } = this.o.dim;
     // Start from an oblique view; from here the rotation is unrestricted
-    this.ball.reset(new THREE.Vector3(X / 2, -Y / 2, Z / 2), 2.3 * Math.max(X, Y, Z));
+    this.ball.reset(new THREE.Vector3(X / 2, Y / 2, Z / 2), 2.3 * Math.max(X, Y, Z));
     this.render();
   }
 
@@ -517,9 +525,9 @@ export class VolumeScene3D {
       const key = this.o.keys[a][nearest(this.o.keys[a], pos[a])];
       const m = this.planes[a];
       const c = key + 0.5;
-      if (a === "z") m.position.set(X / 2, -Y / 2, c);
-      else if (a === "y") m.position.set(X / 2, -c, Z / 2);
-      else m.position.set(c, -Y / 2, Z / 2);
+      if (a === "z") m.position.set(X / 2, Y / 2, c);
+      else if (a === "y") m.position.set(X / 2, c, Z / 2);
+      else m.position.set(c, Y / 2, Z / 2);
       const tx = this.texture(a, key);
       if (tx || !m.material.map) m.material.map = tx;
       m.material.color.set(m.material.map ? 0xffffff : 0x444444);
@@ -619,7 +627,7 @@ export class VolumeScene3D {
         new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
         new THREE.LineBasicMaterial({ transparent: true, opacity: 0.85 }),
       );
-      this.marginBox.position.set(dim.x / 2, -dim.y / 2, dim.z / 2);
+      this.marginBox.position.set(dim.x / 2, dim.y / 2, dim.z / 2);
       this.scene.add(this.marginBox);
     }
     if (this.marginBoxSize !== sizeId) {
@@ -648,7 +656,7 @@ export class VolumeScene3D {
     const arr = attr.array as Float32Array;
     shown.forEach((i, k) => {
       arr[3 * k] = P.x[i] + 0.5;
-      arr[3 * k + 1] = -(P.y[i] + 0.5);
+      arr[3 * k + 1] = P.y[i] + 0.5;
       arr[3 * k + 2] = P.z[i] + 0.5;
     });
     attr.needsUpdate = true;
@@ -665,7 +673,7 @@ export class VolumeScene3D {
       const mat = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(r, r, r);
       const zAxis = new THREE.Vector3(0, 0, 1);
       shown.forEach((i, k) => {
-        const w = toWorld(P.x[i] + 0.5, P.y[i] + 0.5, P.z[i] + 0.5);
+        const w = particleCenter(P, i);
         this.spheres!.setMatrixAt(k, mat.compose(w, q.identity(), sc));
         if (this.arrows && this.dirs) {
           this.arrows.setMatrixAt(k, mat.compose(w, q.setFromUnitVectors(zAxis, this.dirs[i]), sc));
@@ -760,7 +768,7 @@ export class VolumeScene3D {
     const k = 1 / this.o.voxelSize!.x!;
     for (let i = 0; i < n; i++) {
       const e = particleRotation(P.angles?.[i], k);
-      const w = toWorld(P.x[i] + 0.5, P.y[i] + 0.5, P.z[i] + 0.5);
+      const w = particleCenter(P, i);
       this.tmplMatrices.push(new THREE.Matrix4().set(
         e[0], e[1], e[2], w.x, e[3], e[4], e[5], w.y, e[6], e[7], e[8], w.z, 0, 0, 0, 1));
     }
@@ -873,7 +881,8 @@ export class VolumeScene3D {
         uPlane: { value: new THREE.Vector3() },
         uCut: { value: new THREE.Vector3() },
         uColor: { value: new THREE.Color(HAZE_COLOR) },
-        uLight: { value: new THREE.Vector3(0.35, 0.45, 1).normalize() },
+        // Towards the first view (Trackball.reset)
+        uLight: { value: new THREE.Vector3(0.35, 0.45, -1).normalize() },
         uOp: { value: this.state.volOpacity },
         uThr: { value: 0.5 },
         uSoft: { value: 0.05 },
@@ -888,7 +897,7 @@ export class VolumeScene3D {
       fragmentShader: VOLUME_FRAGMENT,
     });
     const m = new THREE.Mesh(new THREE.BoxGeometry(X, Y, Z), mat);
-    m.position.set(X / 2, -Y / 2, Z / 2);
+    m.position.set(X / 2, Y / 2, Z / 2);
     // After the planes: it is drawn over them where it is in front
     m.renderOrder = 2;
     m.frustumCulled = false;
@@ -930,10 +939,10 @@ export class VolumeScene3D {
     }
     u.uSign.value = volDark ? 1 : -1;
     u.uSoft.value = Math.max(Math.abs(thr - full), 1 / 255);
-    // The shown planes, in the box's coordinates (centered, y flipped)
+    // The shown planes, in the box's coordinates (centered)
     const { x: X, y: Y, z: Z } = this.o.dim;
     const c = (a: Axis) => this.o.keys[a][nearest(this.o.keys[a], pos[a])] + 0.5;
-    u.uPlane.value.set(c("x") - X / 2, Y / 2 - c("y"), c("z") - Z / 2);
+    u.uPlane.value.set(c("x") - X / 2, c("y") - Y / 2, c("z") - Z / 2);
     u.uCut.value.set(active.includes("x") ? 1 : 0, active.includes("y") ? 1 : 0, active.includes("z") ? 1 : 0);
     u.uTol.value = volNear && active.length ? volTolerance : -1;
   }
@@ -950,7 +959,7 @@ export class VolumeScene3D {
       const v = new THREE.Vector3();
       // Only the particles shown
       for (const i of this.shown) {
-        v.copy(toWorld(P.x[i] + 0.5, P.y[i] + 0.5, P.z[i] + 0.5)).project(this.camera);
+        v.copy(particleCenter(P, i)).project(this.camera);
         if (v.z > 1) continue;
         const dd = Math.hypot(((v.x + 1) / 2) * rect.width - px, ((1 - v.y) / 2) * rect.height - py);
         if (dd < bd) { bd = dd; best = i; }
@@ -966,6 +975,6 @@ export class VolumeScene3D {
     const hits = this.ray.intersectObjects(AXES.map((a) => this.planes[a]).filter((m) => m.visible));
     if (!hits.length) return;
     const p = hits[0].point, dim = this.o.dim;
-    this.o.onPickPoint({ x: clampVox(dim, "x", p.x), y: clampVox(dim, "y", -p.y), z: clampVox(dim, "z", p.z) });
+    this.o.onPickPoint({ x: clampVox(dim, "x", p.x), y: clampVox(dim, "y", p.y), z: clampVox(dim, "z", p.z) });
   }
 }
