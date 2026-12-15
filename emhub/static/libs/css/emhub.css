@@ -265,21 +265,21 @@ a:active {
 /* ---------- Page theme ----------
    The dark theme of the content area is in emhub-dark.css (html.emh-theme-dark).
    The light / dark switch of the top bar: */
-.emh-theme-switch { position: relative; width: 50px; height: 26px; margin-right: 14px; padding: 0 7px;
+.emh-theme-switch { position: relative; width: 52px; height: 26px; margin-right: 14px; padding: 0 2px;
     border: 1px solid #d5d8e3; border-radius: 13px; background: #f0f1f6; cursor: pointer;
-    display: inline-flex; align-items: center; justify-content: space-between;
-    font-size: 11px; color: #b4b7c6; transition: background .15s, border-color .15s; }
+    display: inline-flex; align-items: center; justify-content: space-between; font-size: 11px; }
 .emh-theme-switch:focus { outline: none; }
 .emh-theme-switch:focus-visible { box-shadow: 0 0 0 3px rgba(89, 105, 255, .3); }
-.emh-theme-switch:hover { border-color: #b9c0ff; }
-/* The knob shows the current theme: sun on the left, moon on the right */
-.emh-theme-knob { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%;
-    background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); color: #f0a500;
-    display: flex; align-items: center; justify-content: center; transition: transform .15s, background .15s; }
-.emh-theme-knob .fa-moon, html.emh-theme-dark .emh-theme-knob .fa-sun { display: none; }
-html.emh-theme-dark .emh-theme-knob .fa-moon { display: inline; }
-html.emh-theme-dark .emh-theme-switch { background: #1f2937; border-color: #1f2937; color: #6b7280; }
-html.emh-theme-dark .emh-theme-knob { transform: translateX(24px); background: #374151; color: #fbbf24; }
+.emh-theme-switch:hover { border-color: #b4b7c6; }
+/* The top bar stays light in both themes: sun (light) on the left, moon (dark)
+   on the right; the selected one is dark on the white knob, the other faint */
+.emh-theme-switch > i { position: relative; z-index: 1; width: 22px; text-align: center;
+    color: #b4b7c6; transition: color .15s; }
+.emh-theme-switch > .fa-sun, html.emh-theme-dark .emh-theme-switch > .fa-moon { color: #3d405c; }
+html.emh-theme-dark .emh-theme-switch > .fa-sun { color: #b4b7c6; }
+.emh-theme-knob { position: absolute; top: 2px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); transition: transform .15s; }
+html.emh-theme-dark .emh-theme-knob { transform: translateX(24px); }
 
 /* ---------- Compact dialogs (dl-*) ----------
    Shared look of the small dialogs restyled after the Booking dialog: error and

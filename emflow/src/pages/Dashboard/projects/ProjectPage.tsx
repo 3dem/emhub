@@ -68,8 +68,6 @@ import {
   ClipboardPaste,
   CheckSquare,
   Info,
-  Moon,
-  Sun,
   Workflow,
 } from "lucide-react";
 import { TableIcon, TreeIcon } from "@/icons";
@@ -1055,7 +1053,7 @@ export type ProjectPageProps = {
 };
 
 export default function ProjectPage({ projectName, header }: ProjectPageProps) {
-  const { theme: widgetTheme, toggleTheme } = useTheme();
+  const { theme: widgetTheme } = useTheme();
   const hostIsDark = widgetTheme === "dark";
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform);
 
@@ -9295,19 +9293,6 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
                   <MapIcon className="pp-btnIcon" />
                 </button>
 
-                {/* With a page header the theme switch is its icon tile */}
-                {header ? null : (
-                <button
-                  type="button"
-                  onClick={toggleTheme}
-                  aria-pressed={hostIsDark}
-                  className="pp-flowControlBtn"
-                  title={hostIsDark ? "Light mode" : "Dark mode"}
-                  aria-label={hostIsDark ? "Switch to light mode" : "Switch to dark mode"}
-                >
-                  {hostIsDark ? <Sun className="pp-btnIcon" /> : <Moon className="pp-btnIcon" />}
-                </button>
-                )}
 
                 {hasWidgetBuildInfo() && (
                   <button

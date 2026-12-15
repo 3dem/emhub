@@ -89,11 +89,10 @@
     {# Light / dark theme: stored choice, shared with the project pages #}
     <script>emhSetPageTheme(emhStoredTheme(), false);</script>
 
-    {# Header card: the icon tile switches the theme (moon / sun badge); the
-       line under the title tells which projects are shown (renderSummary) #}
+    {# Header card: the line under the title tells which projects are shown
+       (renderSummary); the theme is switched on the top bar #}
     <div class="tp-panel tp-header">
-        <button type="button" class="tp-icon" id="tp-theme" onclick="tpToggleTheme()">
-            <i class="fas fa-cubes"></i><span class="tp-theme-badge"><i class="fas"></i></span></button>
+        <div class="tp-icon"><i class="fas fa-cubes"></i></div>
         <div style="flex: 1 1 220px; min-width: 0">
             <div class="tp-h" style="font-size: 18px; font-weight: 700">Tomography projects</div>
             <div class="tp-summary" id="tp-summary"></div>
@@ -212,14 +211,6 @@
 .tp-header { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 12px 18px; margin-bottom: 12px; }
 .tp-icon { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 8px; background: #f0f1f6; color: #71748d;
     display: flex; align-items: center; justify-content: center; font-size: 18px; }
-/* The icon tile switches the theme: moon badge in light, sun in dark */
-button.tp-icon { position: relative; border: 0; padding: 0; cursor: pointer; }
-button.tp-icon:hover { color: #3d405c; }
-button.tp-icon:focus { outline: none; }
-button.tp-icon:focus-visible { outline: 2px solid #5969ff; outline-offset: 2px; }
-.tp-theme-badge { position: absolute; right: -5px; bottom: -5px; width: 20px; height: 20px; border-radius: 50%;
-    display: flex; align-items: center; justify-content: center; font-size: 10px; background: #fff; color: #5969ff;
-    border: 1px solid #d5d8e3; box-shadow: 0 1px 3px rgba(61, 64, 92, .18); }
 .tp-seg { display: flex; border: 1px solid #d5d8e3; border-radius: 8px; overflow: hidden; font-size: 13px; }
 .tp-seg button { border: 0; background: #fff; color: #3d405c; padding: 5px 12px; cursor: pointer; }
 .tp-seg button small { opacity: .7; margin-left: 3px; }
@@ -346,8 +337,6 @@ button.tp-icon:focus-visible { outline: 2px solid #5969ff; outline-offset: 2px; 
 .emh-dark .tp-h, .emh-dark .tp-title, .emh-dark .tp-v, .emh-dark .tp-sep-label { color: #f3f4f6; }
 .emh-dark .tp-title:hover { color: #8b96ff; }
 .emh-dark .tp-icon { background: #374151; color: #cbd5e1; }
-.emh-dark button.tp-icon:hover { color: #fff; }
-.emh-dark .tp-theme-badge { background: #111827; color: #fbbf24; border-color: #4b5563; box-shadow: none; }
 .emh-dark .tp-v-zero { color: #4b5563; }
 .emh-dark .tp-v-run { color: #e3d35a; }
 .emh-dark .tp-v-fail { color: #f87183; }
@@ -490,22 +479,6 @@ button.tp-icon:focus-visible { outline: 2px solid #5969ff; outline-offset: 2px; 
         if (filtering)
             s.append($('<a href="javascript:clearTagFilter()">').text('Clear filter'));
     }
-
-    // Theme switch of the icon tile (shared with the project pages)
-    function tpRenderTheme() {
-        var dark = emhStoredTheme() === 'dark';
-        $('#tp-theme').attr({title: dark ? 'Light theme' : 'Dark theme',
-                             'aria-label': dark ? 'Switch to light theme' : 'Switch to dark theme',
-                             'aria-pressed': dark});
-        $('#tp-theme .tp-theme-badge i').attr('class', dark ? 'fas fa-sun' : 'fas fa-moon');
-    }
-
-    function tpToggleTheme() {
-        emhToggleTheme();
-    }
-    // Also changed by the switch of the top bar
-    $(window).off('emh:themechange.tp').on('emh:themechange.tp', tpRenderTheme);
-    tpRenderTheme();
 
     function toggleTagFilter(id) {
         var i = tpState.tags.indexOf(id);
