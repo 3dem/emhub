@@ -1,8 +1,17 @@
 // src/components/viewers/volume/VolumeSlices.tsx
 //
-// Slices tab of VolumeViewer, IMOD-like: the Z section in the centre, the Y
-// section above it and the X section on its right (same scale), a slider for
-// each axis, crosshair lines, particles, rulers and zoom/pan. Each section
+// Slices tab of VolumeViewer, as the XYZ window of IMOD (3dmod): the Z section
+// in the centre, the Y section above it and the X section on its right (same
+// scale), a slider for each axis, crosshair lines, particles and rulers. The
+// sections are drawn as 3dmod draws them, with the origin at the lower left:
+// in the Z section x goes right and y up (the first row of the file is the
+// lowest one), in the Y section x goes right and z up, in the X section z
+// goes right and y up. Only the drawing is turned (toVox / toPx / paint):
+// windows, crops, picks and drawings are in voxels. With every tool the
+// mouse wheel zooms the section under the pointer (wheelZoom) and a drag
+// moves the zoomed view: with the right button, the middle one or shift, and
+// with the left one when it starts off what the tool drags (a pick, a point
+// of a contour, an end of a border line); a drag never clicks. Each section
 // image is stretched over its whole section, so the mapping from screen to
 // voxels stays exact even with downsampled images. Canvases are drawn
 // imperatively; a section is only redrawn when its slice or zoom changed and
@@ -63,11 +72,11 @@ import {
 } from "./volumeMath";
 
 export type ZoomWindow = { x0: number; y0: number; w: number; h: number };
-export type Mode = "select" | "ruler" | "zoom" | "pan" | "contour" | "border" | "move" | "pick" | null;
+// "pan" is the Move tool of the 3D planes (no tool on the sections)
+export type Mode = "select" | "ruler" | "pan" | "contour" | "border" | "move" | "pick" | null;
 
 /** Undo steps of the Slices tab (the viewer adds "invert" and "lines"). */
 export type HistoryEntry =
-  | { type: "zoom"; a: Axis; win: ZoomWindow }
   | { type: "ruler"; a: Axis; prev: Ruler | null }
   | { type: "invert" }
   | { type: "lines" }
@@ -106,8 +115,10 @@ export type { VolumePick } from "./picking";
 export type SliceColorBy = { density: VolumeDensity; range: [number, number]; opacity: number };
 
 export type VolumeSlicesHandle = {
-  setWindow: (a: Axis, win: ZoomWindow) => void;
   clearPending: () => void;
+  /** The heights (px) of the row of the Y slider and of the row of the Y
+   * section (higher than it when the corner needs more), null: not known. */
+  rows: () => { slider: number; y: number } | null;
 };
 
 type Props = {
@@ -204,9 +215,9 @@ type View = {
 /** Seconds from which a picture of averaged slices is slow. */
 const SLOW_CROP = 1.5;
 
-// hold: a pan that starts once the pointer has moved (a left press of the
-// pick tool off the picks: a click until then)
-type Drag = { a: Axis; type: "zoom" | "pan"; x0: number; y0: number; x: number; y: number; hold?: boolean };
+// A drag that moves the view. hold: it starts once the pointer has moved
+// (a left press off what the tool drags: a click until then)
+type Drag = { a: Axis; x0: number; y0: number; x: number; y: number; hold?: boolean };
 
 // Contour and border tools: the contour point or border end being dragged,
 // and whether it moved (then the click that ends it does nothing)
@@ -232,6 +243,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
   // Latest props for the event handlers and the image callbacks
   const p = useRef(props);
   p.current = props;
+  const gridRef = useRef<HTMLDivElement>(null);
   const views = useRef<Partial<Record<Axis, View>>>({});
   const imgCanvas = useRef<Partial<Record<Axis, HTMLCanvasElement | null>>>({});
   const ovCanvas = useRef<Partial<Record<Axis, HTMLCanvasElement | null>>>({});
@@ -259,13 +271,29 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     { density: null, images: new Map() });
 
   const sv = (v: View) => v.cw / v.win.w;
+  // The vertical axis of a section goes up the screen (as in 3dmod): the
+  // window starts (x0, y0) at the lower left corner of the canvas
   const toVox = (v: View, cx: number, cy: number): [number, number] => {
     const k = sv(v);
-    return [v.win.x0 + cx / k, v.win.y0 + cy / k];
+    return [v.win.x0 + cx / k, v.win.y0 + (v.ch - cy) / k];
   };
   const toPx = (v: View, h: number, vv: number): [number, number] => {
     const k = sv(v);
-    return [(h - v.win.x0) * k, (vv - v.win.y0) * k];
+    return [(h - v.win.x0) * k, v.ch - (vv - v.win.y0) * k];
+  };
+  /** Draws an image of a section, whose rows go up it (the first row holds
+   * the lowest voxels, as the slice images, the crops and the masks do), over
+   * the voxels (h0, v0, hw, vh) of the view; `src`: only that part of the
+   * image (sx, sy, sw, sh). */
+  const paint = (ctx: CanvasRenderingContext2D, v: View, image: CanvasImageSource,
+                 h0: number, v0: number, hw: number, vh: number, src?: [number, number, number, number]) => {
+    const [px, py] = toPx(v, h0, v0), k = sv(v);
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(1, -1);
+    if (src) ctx.drawImage(image, src[0], src[1], src[2], src[3], 0, 0, hw * k, vh * k);
+    else ctx.drawImage(image, 0, 0, hw * k, vh * k);
+    ctx.restore();
   };
   /** The slice with an image nearest to the position. */
   const thumbKey = (a: Axis) => p.current.keys[a][nearest(p.current.keys[a], p.current.pos[a])];
@@ -329,10 +357,9 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     // The most recently used last
     crops.current.delete(id);
     crops.current.set(id, c);
-    const [px, py] = toPx(v, c.x0, c.y0), k = sv(v);
     v.img.imageSmoothingEnabled = true;
     v.img.imageSmoothingQuality = "high";
-    v.img.drawImage(c.image, px, py, c.w * k, c.h * k);
+    paint(v.img, v, c.image, c.x0, c.y0, c.w, c.h);
   };
 
   /** The slice image `key` of a over the view (low-pass filtered). */
@@ -341,7 +368,8 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     const [iw, ih] = imageSize(img);
     const rx = iw / sz[0], ry = ih / sz[1];
     v.img.clearRect(0, 0, v.cw, v.ch);
-    v.img.drawImage(filtered(a, key, img, Math.min(rx, ry)), w.x0 * rx, w.y0 * ry, w.w * rx, w.h * ry, 0, 0, v.cw, v.ch);
+    paint(v.img, v, filtered(a, key, img, Math.min(rx, ry)), w.x0, w.y0, w.w, w.h,
+          [w.x0 * rx, w.y0 * ry, w.w * rx, w.h * ry]);
     v.painted = [w.x0, w.y0, w.w, w.h].join(",");
   };
 
@@ -380,11 +408,10 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     const same = () => views.current[a] === v && v.drawn === stamp;
     // The same view, but the slice shown moved on
     const sameWindow = () => views.current[a] === v && [v.win.x0, v.win.y0, v.win.w, v.win.h].join(",") === win;
-    const paint = (crop: VolumeCrop) => {
-      const [px, py] = toPx(v, crop.x0, crop.y0), k = sv(v);
+    const show = (crop: VolumeCrop) => {
       v.img.imageSmoothingEnabled = true;
       v.img.imageSmoothingQuality = "high";
-      v.img.drawImage(crop.image, px, py, crop.w * k, crop.h * k);
+      paint(v.img, v, crop.image, crop.x0, crop.y0, crop.w, crop.h);
       v.painted = win;
     };
     const send = () => {
@@ -409,7 +436,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         }
         if (same()) {
           // Still the same view: draw it now
-          paint(crop);
+          show(crop);
           if (v.other !== null) {
             v.other = null;
             drawOverlay(a);
@@ -418,7 +445,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         } else if (needed && sameWindow()) {
           // The slices are being moved through: a slice on the way, until
           // that of the position comes
-          paint(crop);
+          show(crop);
         }
       }, () => {
         // The slice could not be read (e.g. too large a volume): the
@@ -540,15 +567,27 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         ctx.stroke();
       }
     }
+    // A note on the section, in as many lines as its width needs
     const label = (text: string, x: number, y: number) => {
       ctx.font = "12px sans-serif";
-      const w = ctx.measureText(text).width + 8;
+      const room = Math.max(24, v.cw - 12), lines: string[] = [];
+      let line = "";
+      for (const word of text.split(" ")) {
+        const next = line ? `${line} ${word}` : word;
+        if (line && ctx.measureText(next).width > room) {
+          lines.push(line);
+          line = word;
+        } else line = next;
+      }
+      if (line) lines.push(line);
+      const w = Math.min(room, Math.max(...lines.map((l) => ctx.measureText(l).width))) + 8;
       const lx = Math.max(2, Math.min(x, v.cw - w - 2));
-      const ly = Math.max(16, y);
+      const ly = Math.max(16, Math.min(y, v.ch - 16 * lines.length + 12));
       ctx.fillStyle = "rgba(0,0,0,.75)";
-      ctx.fillRect(lx, ly - 14, w, 18);
+      ctx.fillRect(lx, ly - 14, w, 16 * lines.length + 2);
       ctx.fillStyle = "#ffd43b";
-      ctx.fillText(text, lx + 4, ly - 1);
+      // A word wider than the section is squeezed into it
+      lines.forEach((l, i) => ctx.fillText(l, lx + 4, ly - 1 + 16 * i, w - 8));
     };
     const seg = (s: [number, number], e: [number, number], text: string) => {
       const A = toPx(v, s[0], s[1]), B = toPx(v, e[0], e[1]);
@@ -574,15 +613,6 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       const q = toVox(v, v.hover[0], v.hover[1]);
       seg(pa, q, rulerLength(voxelSize, a, { a: pa, b: q }));
     }
-    // Rectangle being dragged with the zoom tool
-    const d = drag.current;
-    if (d && d.type === "zoom" && d.a === a) {
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 3]);
-      ctx.strokeRect(Math.min(d.x0, d.x), Math.min(d.y0, d.y), Math.abs(d.x - d.x0), Math.abs(d.y - d.y0));
-      ctx.setLineDash([]);
-    }
   }, []);
 
   // The colorBy map at the shown slice of axis a
@@ -603,7 +633,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     const rx = img.width / sz[0], ry = img.height / sz[1];
     ctx.save();
     ctx.globalAlpha = c.opacity;
-    ctx.drawImage(img, w.x0 * rx, w.y0 * ry, w.w * rx, w.h * ry, 0, 0, v.cw, v.ch);
+    paint(ctx, v, img, w.x0, w.y0, w.w, w.h, [w.x0 * rx, w.y0 * ry, w.w * rx, w.h * ry]);
     ctx.restore();
   };
 
@@ -637,7 +667,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       }
       const sz = p.current.size[a], w = v.win;
       const rx = img.width / sz[0], ry = img.height / sz[1];
-      ctx.drawImage(img, w.x0 * rx, w.y0 * ry, w.w * rx, w.h * ry, 0, 0, v.cw, v.ch);
+      paint(ctx, v, img, w.x0, w.y0, w.w, w.h, [w.x0 * rx, w.y0 * ry, w.w * rx, w.h * ry]);
     }
     ctx.restore();
   };
@@ -755,9 +785,9 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     // The region: the fill of the contours, the shade outside the borders
     const region = d ? regionImage(d, a, key, p.current.size) : null;
     if (region) {
-      const [W, H] = p.current.size[a], [A, B] = [toPx(v, 0, 0), toPx(v, W, H)];
+      const [W, H] = p.current.size[a];
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(region, A[0], A[1], B[0] - A[0], B[1] - A[1]);
+      paint(ctx, v, region, 0, 0, W, H);
     }
     if (a === "z") {
       ctx.setLineDash([4, 3]);
@@ -786,7 +816,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         handles(pc.points, CONTOUR_COLOR, true);
       }
     } else {
-      // Y section: x across, z down; X section: z across, y down
+      // Y section: x across, z up; X section: z across, y up
       const across = a === "y" ? pos.y + 0.5 : pos.x + 0.5;
       ctx.fillStyle = CONTOUR_COLOR;
       for (const c of contours) {
@@ -844,7 +874,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       zw = { ...zw, x0: clamp(pos.x + 0.5 - zw.w / 2, d.x - zw.w), y0: clamp(pos.y + 0.5 - zw.h / 2, d.y - zw.h) };
       set("z", zw);
     }
-    // Y section: x across (as Z), z down; X section: z across, y down (as Z)
+    // Y section: x across (as Z), z up; X section: z across, y up (as Z)
     const hy = (zw.w * d.z) / d.x, wx = (zw.h * d.z) / d.y;
     // Along Z a window stays where it is while the position is in its
     // middle (the slices can be moved through without the Y and X sections
@@ -925,19 +955,6 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
   }, []);
 
   useImperativeHandle(ref, () => ({
-    setWindow(a, win) {
-      const v = views.current[a];
-      wins.current[a] = win;
-      if (v) {
-        v.win = win;
-        // The linked sections follow it
-        if (p.current.linkedZoom) drawAll();
-        else {
-          drawImage(a);
-          drawOverlay(a);
-        }
-      }
-    },
     clearPending() {
       pend.current = { x: null, y: null, z: null };
       drag.current = null;
@@ -949,12 +966,19 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       draftPicks.current = null;
       VIEW_ORDER.forEach(drawOverlay);
     },
-  }), [drawImage, drawOverlay, drawAll]);
+    rows() {
+      const el = gridRef.current;
+      if (!el) return null;
+      const r = getComputedStyle(el).gridTemplateRows.split(" ").map(parseFloat);
+      return r.length >= 2 && r.every(Number.isFinite) ? { slider: r[0], y: r[1] } : null;
+    },
+  }), [drawOverlay]);
 
   /* ---------- contour and border tools: editing ---------- */
-  // The click that ends the drag of a point or end does nothing
+  // The click that ends a drag (of the view, a pick, a point or an end)
+  // does nothing
   const skipClick = useRef(false);
-  // Pick tool: the right button pressed off the picks moves the view (see
+  // The right button pressed off what the tool removes moves the view (see
   // onMouseDown); its context menu event, at the press or at the release
   // (it depends on the system), then removes nothing and shows no menu
   const rightPan = useRef(false);
@@ -1063,10 +1087,6 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     return true;
   };
   const drawClick = (a: Axis, v: View, cx: number, cy: number) => {
-    if (skipClick.current) {
-      skipClick.current = false;
-      return;
-    }
     if (p.current.mode === "move") return;
     const [h, vv] = toVox(v, cx, cy);
     const key = currentKey(a);
@@ -1133,6 +1153,8 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
   const drawContextMenu = (a: Axis, e: React.MouseEvent) => {
     if (p.current.mode === "move") return;
     e.preventDefault();
+    // Not the click of a ctrl + click (the right-click of a Mac)
+    skipClick.current = true;
     const v = views.current[a]!, [cx, cy] = local(a, e);
     if (a !== "z") {
       if (pendBorder.current) {
@@ -1192,10 +1214,6 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     redrawAll();
   };
   const pickClick = (a: Axis, v: View, cx: number, cy: number) => {
-    if (skipClick.current) {
-      skipClick.current = false;
-      return;
-    }
     const picks = shownPicks(), index = pickAt(a, v, cx, cy);
     if (index >= 0) {
       // Selected on mouse down: the other sections go to it
@@ -1211,9 +1229,6 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
   };
   const pickContextMenu = (a: Axis, e: React.MouseEvent) => {
     e.preventDefault();
-    // The right button that moves the view: it was not pressed on a pick
-    // (one may be under the pointer by now, the view has moved)
-    if (rightPan.current) return;
     const [cx, cy] = local(a, e);
     const picks = shownPicks(), index = pickAt(a, views.current[a]!, cx, cy);
     // Not a drag, nor the click of a ctrl + click (the right-click of a Mac)
@@ -1222,30 +1237,11 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     if (index >= 0) emitPicks(picks.filter((_pk, i) => i !== index), -1);
   };
 
-  /* ---------- zoom and pan ---------- */
-  // Zoom to the dragged rectangle, widened to the aspect ratio of the view
-  const zoomTo = (d: Drag) => {
-    if (Math.abs(d.x - d.x0) < 5 || Math.abs(d.y - d.y0) < 5) return;
-    const v = views.current[d.a]!;
-    const [W, H] = p.current.size[d.a], R = W / H;
-    const a = toVox(v, Math.min(d.x0, d.x), Math.min(d.y0, d.y));
-    const b = toVox(v, Math.max(d.x0, d.x), Math.max(d.y0, d.y));
-    let w = b[0] - a[0], h = b[1] - a[1];
-    if (w / h < R) w = h * R; else h = w / R;
-    if (w > W) { w = W; h = w / R; }
-    if (h > H) { h = H; w = h * R; }
-    const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
-    applyWindow(d.a, {
-      x0: Math.max(0, Math.min(W - w, cx - w / 2)),
-      y0: Math.max(0, Math.min(H - h, cy - h / 2)),
-      w,
-      h,
-    }, true);
-  };
-  /** The new window of section a (`undo`: a step of the history). With the
-   * linked zoom it is the Z window that makes the others: a window of the
-   * Y (X) section gives its x (y) range, the other range keeps its centre. */
-  const applyWindow = (a: Axis, win: ZoomWindow, undo: boolean) => {
+  /* ---------- zoom and moving the view ---------- */
+  /** The new window of section a. With the linked zoom it is the Z window
+   * that makes the others: a window of the Y (X) section gives its x (y)
+   * range, the other range keeps its centre. */
+  const applyWindow = (a: Axis, win: ZoomWindow) => {
     const zv = views.current.z, v = views.current[a]!;
     if (p.current.linkedZoom && zv) {
       const { dim: D } = p.current, zw = zv.win;
@@ -1258,12 +1254,10 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         const ww = (win.h * D.x) / D.y;
         next = { y0: win.y0, h: win.h, w: ww, x0: mid(zw.x0 + zw.w / 2 - ww / 2, D.x - ww) };
       }
-      if (undo) p.current.pushHistory({ type: "zoom", a: "z", win: { ...zw } });
       zv.win = wins.current.z = next;
       drawAll();
       return;
     }
-    if (undo) p.current.pushHistory({ type: "zoom", a, win: { ...v.win } });
     v.win = wins.current[a] = win;
     drawImage(a);
     drawOverlay(a);
@@ -1279,10 +1273,10 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     const [hx, hy] = toVox(v, cx, cy);
     applyWindow(a, {
       x0: Math.max(0, Math.min(W - w, hx - (cx / v.cw) * w)),
-      y0: Math.max(0, Math.min(H - h, hy - (cy / v.ch) * h)),
+      y0: Math.max(0, Math.min(H - h, hy - ((v.ch - cy) / v.ch) * h)),
       w,
       h,
-    }, false);
+    });
   };
   // dx, dy in section voxels: the image follows the pointer
   const movePan = (a: Axis, dx: number, dy: number) => {
@@ -1326,11 +1320,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         if (rightPanOff.current) clearTimeout(rightPanOff.current);
         rightPanOff.current = setTimeout(() => { rightPan.current = false; }, 150);
       }
-      const d = drag.current;
       drag.current = null;
-      if (!d) return;
-      if (d.type === "zoom") zoomTo(d);
-      drawOverlay(d.a);
     };
     // No browser menu where a right-drag ends, also out of the sections
     const noMenu = (e: MouseEvent) => { if (rightPan.current) e.preventDefault(); };
@@ -1341,9 +1331,9 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       document.removeEventListener("contextmenu", noMenu, true);
       if (rightPanOff.current) clearTimeout(rightPanOff.current);
     };
-    // zoomTo only reads refs
+    // emitDrawing and emitPicks only read refs
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawOverlay]);
+  }, []);
 
   // Wheel zoom (wheelZoom): native listeners, not passive, so the page
   // does not scroll under the pointer
@@ -1379,18 +1369,16 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     if (d && d.a === a) {
       d.x = v.hover[0];
       d.y = v.hover[1];
-      if (d.type === "pan") {
-        if (d.hold) {
-          // Not the small move of a click; once it is a drag, its release
-          // does not pick
-          if (Math.hypot(d.x - d.x0, d.y - d.y0) < 3) return;
-          d.hold = false;
-          skipClick.current = true;
-        }
-        movePan(a, -(d.x - d.x0) / sv(v), -(d.y - d.y0) / sv(v));
-        d.x0 = d.x;
-        d.y0 = d.y;
-      } else drawOverlay(a);
+      if (d.hold) {
+        // Not the small move of a click; once it is a drag, its release
+        // does not click
+        if (Math.hypot(d.x - d.x0, d.y - d.y0) < 3) return;
+        d.hold = false;
+        skipClick.current = true;
+      }
+      movePan(a, -(d.x - d.x0) / sv(v), (d.y - d.y0) / sv(v));
+      d.x0 = d.x;
+      d.y0 = d.y;
     } else if (pickTool()) {
       pickMove(a, v);
     } else if (toolOn(a)) {
@@ -1398,43 +1386,41 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     } else if (pend.current[a]) drawOverlay(a);
   };
 
+  /** Whether the press of `button` at (cx, cy) of section a is the tool's:
+   * on what its left button drags (a pick, a point of the contour, an end
+   * of a border line; the whole drawing with the move tool) or its right
+   * button removes (a pick, a point, a line; the last point or the line
+   * being drawn). Else the drag moves the view. */
+  const onTarget = (a: Axis, v: View, cx: number, cy: number, button: number) => {
+    if (pickTool()) return pickAt(a, v, cx, cy) >= 0;
+    if (!toolOn(a)) return false;
+    if (p.current.mode === "move") return button === 0;
+    if (a === "z") return pendContour.current ? button === 2 : pickPoint(v, cx, cy).index >= 0;
+    if (pendBorder.current) return button === 2;
+    return button === 2 ? pickLine(a, v, cx, cy) >= 0 : pickEnd(a, v, cx, cy) !== null;
+  };
+
   const onMouseDown = (a: Axis, e: React.MouseEvent) => {
-    const mode = p.current.mode;
-    // With the pick tool the zoomed section is moved without leaving the
-    // tool, by a drag that starts off the picks: with the right button (as
-    // the volumes are moved in 3D; on a pick the right-click removes it) or
-    // with the left one (a drag never picks: only a click does), and also
-    // with shift + drag or the middle button
-    if (pickTool()) {
-      const [x, y] = local(a, e);
-      if (rightPanOff.current) clearTimeout(rightPanOff.current);
-      skipClick.current = false;
-      const offPicks = pickAt(a, views.current[a]!, x, y) < 0;
-      rightPan.current = e.button === 2 && offPicks;
-      if (rightPan.current || e.button === 1 || (e.button === 0 && e.shiftKey)) {
-        drag.current = { a, type: "pan", x0: x, y0: y, x, y };
-        e.preventDefault();
-        return;
-      }
-      if (e.button === 0 && offPicks) {
-        drag.current = { a, type: "pan", x0: x, y0: y, x, y, hold: true };
-        return;
-      }
+    const v = views.current[a];
+    if (!v) return;
+    // The zoomed section is moved without a tool of its own, by a drag that
+    // starts off what the tool drags or removes: with the right button (as
+    // the volumes are moved in 3D), the middle one or shift + drag, and
+    // with the left one (a drag never clicks: only a click does)
+    const [x, y] = local(a, e);
+    if (rightPanOff.current) clearTimeout(rightPanOff.current);
+    skipClick.current = false;
+    const free = !onTarget(a, v, x, y, e.button);
+    rightPan.current = e.button === 2 && free;
+    if (rightPan.current || e.button === 1 || (e.button === 0 && e.shiftKey)) {
+      drag.current = { a, x0: x, y0: y, x, y };
+      e.preventDefault();
+      return;
     }
     if (e.button !== 0) return;
-    if (pickTool()) {
-      pickDown(a, e);
-      return;
-    }
-    if (toolOn(a)) {
-      drawDown(a, e);
-      return;
-    }
-    if (mode === "zoom" || mode === "pan") {
-      const [x, y] = local(a, e);
-      drag.current = { a, type: mode, x0: x, y0: y, x, y };
-      e.preventDefault();
-    }
+    if (free) drag.current = { a, x0: x, y0: y, x, y, hold: true };
+    else if (pickTool()) pickDown(a, e);
+    else drawDown(a, e);
   };
 
   const onClick = (a: Axis, e: React.MouseEvent) => {
@@ -1442,9 +1428,13 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     if (!v) return;
     const { mode, partsOn, particles: P, pos, tolerance, dim: d, rulers, particleSet: S, setShown } = p.current;
     const [cx, cy] = local(a, e);
+    // Not the click that ends a drag, nor a shift + drag
+    if (skipClick.current || e.shiftKey) {
+      skipClick.current = false;
+      return;
+    }
     if (pickTool()) {
-      // Not the click that ends a shift + drag
-      if (!e.shiftKey) pickClick(a, v, cx, cy);
+      pickClick(a, v, cx, cy);
       return;
     }
     if (toolOn(a)) {
@@ -1485,8 +1475,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     }
   };
 
-  const cursor = props.mode === "pan" || (props.mode === "move" && props.onDrawing) ? "grab"
-    : props.mode ? "crosshair" : "default";
+  const cursor = props.mode === "move" && props.onDrawing ? "grab" : props.mode ? "crosshair" : "default";
 
   // Contrast and brightness of the section images (CSS, as the inversion)
   const imageFilter = [
@@ -1496,7 +1485,9 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
   ].filter(Boolean).join(" ");
 
   const figure = (a: Axis) => (
-    <figure className={styles.fig} style={{ width: size[a][0] * scale, height: size[a][1] * scale }}>
+    // The Y section stays on the Z section when the corner makes its row higher
+    <figure className={styles.fig}
+            style={{ width: size[a][0] * scale, height: size[a][1] * scale, alignSelf: a === "y" ? "end" : undefined }}>
       <canvas
         ref={(el) => { imgCanvas.current[a] = el; }}
         className={styles.img}
@@ -1515,7 +1506,13 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         onMouseDown={(e) => onMouseDown(a, e)}
         onClick={(e) => onClick(a, e)}
         onDoubleClick={() => { if (toolOn(a)) drawDoubleClick(a); }}
-        onContextMenu={(e) => { if (pickTool()) pickContextMenu(a, e); else if (toolOn(a)) drawContextMenu(a, e); }}
+        onContextMenu={(e) => {
+          // The right button that moved the view: it was not pressed on what
+          // the tool removes (one may be under the pointer by now)
+          if (rightPan.current) e.preventDefault();
+          else if (pickTool()) pickContextMenu(a, e);
+          else if (toolOn(a)) drawContextMenu(a, e);
+        }}
       />
     </figure>
   );
@@ -1540,11 +1537,11 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
   );
 
   return (
-    <div className={styles.grid}>
+    <div ref={gridRef} className={styles.grid}>
       {slider("y")}
-      <div />
-      {figure("y")}
+      {/* The free cells right of the Y slider and of the Y section, as one */}
       <div className={styles.gridCorner}>{props.corner}</div>
+      {figure("y")}
       {figure("z")}
       {figure("x")}
       {slider("z")}

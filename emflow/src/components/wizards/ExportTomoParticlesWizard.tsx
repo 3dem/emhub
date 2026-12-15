@@ -7,8 +7,9 @@
 // is the reference circle; the server gives the form value or half of the
 // input box, and an empty field also falls back to half of the input box.
 import { useEffect, useState } from "react";
-import { Box, Button, TextField, Tooltip, Typography } from "@mui/material";
+import { Box, Button, Tooltip, Typography } from "@mui/material";
 import type { WizardComponentProps } from "./WizardDialog";
+import { WizardField } from "./WizardFields";
 
 const SQUARE_SIZE = 150; // px of the largest box in the squares
 
@@ -128,8 +129,7 @@ export default function ExportTomoParticlesWizard({ inputs, data, onChange }: Wi
   const scale = maxAngst > 0 ? SQUARE_SIZE / maxAngst : 0;
 
   const numberField = (label: string, value: string, onValue: (t: string) => void, unit: string, readOnly = false) => (
-    <TextField
-      size="small"
+    <WizardField
       type="number"
       label={label}
       value={value}
@@ -181,15 +181,13 @@ export default function ExportTomoParticlesWizard({ inputs, data, onChange }: Wi
           </Typography>
           <Tooltip title="Reference circle (orange). Empty: half of the input box.">
             <span>
-              <TextField
-                size="small"
+              <WizardField
                 type="number"
                 label="Particle diameter"
                 value={diameterText}
                 placeholder={fmt(halfInBox, 1)}
                 onChange={(e) => setDiameterText(e.target.value)}
                 InputProps={{ endAdornment: <Typography variant="caption" sx={{ ml: 1 }}>Å</Typography> }}
-                InputLabelProps={{ shrink: true }}
                 inputProps={{ min: 0, step: "any" }}
                 fullWidth
               />

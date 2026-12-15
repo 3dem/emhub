@@ -41,6 +41,18 @@ def get_job_form_definition(job_type, job_values=None):
     )
 
 
+def form_job_types(jobs):
+    """ Job types whose form the widget of a workflow file needs: the ones
+    emwrap offers and the ones of the jobs of the workflow. These can be
+    types that are not offered any more (merged into another one), for
+    which emwrap still gives a form. """
+    jobtypes = list(ProcessingConfig.get_jobs())
+    for entry in jobs or []:
+        if entry.get('jobtype') not in jobtypes:
+            jobtypes.append(entry['jobtype'])
+    return jobtypes
+
+
 def _jobs_dict(jobs):
     """ Return the {job_id: entry} of workflow file jobs, in their order. """
     return {workflow_refs.normalize_id(e['jobid']): e for e in jobs}
@@ -222,7 +234,7 @@ class WorkflowEditor:
         protocols = jobs_to_protocols(self.jobs)
 
         forms = {}
-        for jobtype in ProcessingConfig.get_jobs():
+        for jobtype in form_job_types(self.jobs):
             if ProcessingConfig.get_job_form(jobtype) is None:
                 continue
             forms[jobtype] = get_job_form_definition(jobtype)

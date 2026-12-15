@@ -8,11 +8,12 @@
 // the box downscaled to at most 128 px) on Re-calculate.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Box, Button, IconButton, List, ListItemButton, ListItemText, MenuItem, TextField, Tooltip, Typography,
+  Box, Button, IconButton, List, ListItemButton, ListItemText, MenuItem, Tooltip, Typography,
 } from "@mui/material";
 import type { VolumeMask } from "@/components/viewers/VolumeViewer";
 import { PlusIcon, TrashBinIcon } from "../../icons";
 import type { WizardComponentProps } from "./WizardDialog";
+import { WizardField } from "./WizardFields";
 import { PreviewViewer, RecalculateControls, useWizardPreview } from "./WizardPreview";
 import { fmt, num } from "./MaskCreateWizard";
 
@@ -102,15 +103,15 @@ export default function GeometryMaskWizard({ inputs, data, onChange, preview }: 
   };
   const angstroms = (name: string) => toAngstroms(edited[name]);
   const field = (name: string, inAngstroms = false) => (
-    <TextField key={name} label={LABELS[name]} size="small" value={edited[name] ?? ""} sx={{ flex: 1 }}
-               helperText={inAngstroms ? angstroms(name) ?? " " : undefined}
-               onChange={(e) => update({ [name]: e.target.value })} />
+    <WizardField key={name} label={LABELS[name]} value={edited[name] ?? ""} sx={{ flex: 1 }}
+                 helperText={inAngstroms ? angstroms(name) ?? " " : undefined}
+                 onChange={(e) => update({ [name]: e.target.value })} />
   );
   // A row of fields with its label on the left (saves a line per group)
   const labeled = (label: string, children: ReactNode, title?: string) => (
     <Box sx={{ display: "flex", gap: 1, alignItems: "flex-start" }}>
       <Typography variant="caption" color="text.secondary" title={title}
-                  sx={{ flex: `0 0 ${LABEL_WIDTH}px`, pt: 1, lineHeight: 1.2 }}>{label}</Typography>
+                  sx={{ flex: `0 0 ${LABEL_WIDTH}px`, pt: 1.25, lineHeight: 1.2 }}>{label}</Typography>
       {children}
     </Box>
   );
@@ -135,12 +136,12 @@ export default function GeometryMaskWizard({ inputs, data, onChange, preview }: 
     // The height of the dialog body, so the viewer fills it and nothing scrolls
     <Box sx={{ display: "flex", gap: 2, alignItems: "stretch", height: ROW_HEIGHT, minHeight: 420 }}>
       {/* Only the list of shapes shrinks (and scrolls) in short windows */}
-      <Box sx={{ flex: "0 0 330px", display: "flex", flexDirection: "column", gap: 0.75, overflowY: "auto", pt: 0.5,
+      <Box sx={{ flex: "0 0 330px", display: "flex", flexDirection: "column", gap: 1.5, overflowY: "auto", pt: 0.5,
                  "& > *": { flexShrink: 0 } }}>
         <Typography variant="body2" noWrap title={volume?.path}>
           {volume ? <><b>Map:</b> {volume.path}</> : <b>Box</b>}
         </Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ mt: -1 }}>
+        <Typography variant="caption" color="text.secondary" sx={{ mt: -1.25 }}>
           {dims.join(" × ")} px{data.angpix ? `, ${fmt(data.angpix)} Å/px` : ""}
           {(data.binning ?? 1) > 1 ? `, preview binned ${data.binning}×` : ""}
         </Typography>
@@ -180,11 +181,11 @@ export default function GeometryMaskWizard({ inputs, data, onChange, preview }: 
         {edited && (
           <>
             {labeled(`Shape ${current + 1}`,
-              <TextField select size="small" value={edited.shape} sx={{ flex: 1 }}
-                         inputProps={{ "aria-label": "Shape" }}
-                         onChange={(e) => setKind(e.target.value as ShapeKind)}>
-                {SHAPES.map((k) => <MenuItem key={k} value={k}>{k}</MenuItem>)}
-              </TextField>)}
+              <WizardField select value={edited.shape} sx={{ flex: 1 }}
+                           inputProps={{ "aria-label": "Shape" }}
+                           onChange={(e) => setKind(e.target.value as ShapeKind)}>
+                {SHAPES.map((k) => <MenuItem key={k} value={k} sx={{ fontSize: 13 }}>{k}</MenuItem>)}
+              </WizardField>)}
             {row("Center (px)", CENTER)}
             {row("Angles (°)", ANGLES, false, "Euler angles rot, tilt, psi (ZYZ, as Relion)")}
             {row("Size (px)", SIZES[edited.shape], true,
@@ -193,11 +194,11 @@ export default function GeometryMaskWizard({ inputs, data, onChange, preview }: 
         )}
 
         {labeled("Soft edge (px)",
-          <TextField size="small" value={softEdge} sx={{ flex: 1 }}
-                     inputProps={{ "aria-label": "Soft edge (px)" }}
-                     title="Raised cosine outside the shapes, as Relion's width_soft_edge; 0: a binary mask"
-                     onChange={(e) => setSoftEdge(e.target.value)}
-                     helperText={[toAngstroms(softEdge), "0: binary"].filter(Boolean).join(", ")} />)}
+          <WizardField value={softEdge} sx={{ flex: 1 }}
+                       inputProps={{ "aria-label": "Soft edge (px)" }}
+                       title="Raised cosine outside the shapes, as Relion's width_soft_edge; 0: a binary mask"
+                       onChange={(e) => setSoftEdge(e.target.value)}
+                       helperText={[toAngstroms(softEdge), "0: binary"].filter(Boolean).join(", ")} />)}
 
         {/* Re-calculate and its status on one line, the alerts below */}
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap",

@@ -418,9 +418,9 @@ export default function ManualPickWizard({ inputs, data, onChange, onApplied }: 
           <VolumeViewer key={t.name} ref={viewer} data={content} {...(content.viewerConfig ?? {})}
                         height="fill" tabs={{ slices: true, view3d: false, volume3d: false }}
                         initialTab="slices" initialTool="pick"
-                        // Zoom and view moves are the wheel and the right-drag of the pick tool
-                        tools={{ select: false, zoom: false, pan: false }}
-                        everySlice linkedZoom
+                        // The pick tool also goes to a point (no select tool)
+                        tools={{ select: false }}
+                        everySlice
                         defaults={{ ...(content.viewerConfig?.defaults ?? {}), slab: display.slab,
                                     denoise: { on: true, sigma: display.sigma } }}
                         picks={viewerPicks} onPicks={onPicks} pickDiameter={display.diameter}

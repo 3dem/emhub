@@ -44,7 +44,9 @@ logger = logging.getLogger(__name__)
 # Stages are ordered: each one consumes the output of the previous.  The job
 # types are the ones emwrap registers in default_pipeline.star.  Alternative
 # job types for the same stage are listed together, so a project that used
-# emw-warp-aretomo instead of emw-warp-tsalign still resolves.
+# emw-warp-aretomo instead of emw-warp-tsalign still resolves.  The
+# reconstruction is emw-warp-reconstruct; emw-warp-ctfrec is its type before
+# both jobs were merged, kept for the jobs saved with it.
 STAGES = OrderedDict([
     ('import',    {'label': 'Tilt series movies imported',
                    'jobtypes': ['emw-import-ts']}),
@@ -55,7 +57,7 @@ STAGES = OrderedDict([
     ('align',      {'label': 'Tilt series alignment',
                     'jobtypes': ['emw-warp-tsalign', 'emw-warp-aretomo']}),
     ('tomogram',   {'label': 'Tomogram reconstruction',
-                    'jobtypes': ['emw-warp-ctfrec']}),
+                    'jobtypes': ['emw-warp-reconstruct', 'emw-warp-ctfrec']}),
 ])
 # The curation only needs motion correction and CTF: alignment and
 # reconstruction are shown when there.  A job of theirs still running (or
@@ -76,6 +78,7 @@ JOB_OUTPUT_STAR = {
     'emw-warp-mctf': 'tilt_series.star',
     'emw-warp-tsalign': 'aligned_tilt_series.star',
     'emw-warp-aretomo': 'aligned_tilt_series.star',
+    'emw-warp-reconstruct': 'tomograms.star',
     'emw-warp-ctfrec': 'tomograms.star',
 }
 

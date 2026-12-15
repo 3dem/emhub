@@ -318,9 +318,8 @@ def build_reference_volumes_pane(root, data, class_number):
     """ The map of the poses, the reference (aligned) and the input volume as
     it was, side by side (only the reference if it was not aligned). """
     # Imported here: the viewers are in the blueprints, that import this package
-    from emhub.blueprints.api_viewers import (build_volume_viewer_pane_content,
-                                              MAP_VIEWER_CONFIG)
-    from emhub.blueprints.api_viewers_spa import CLASS3D_MAX_VOXELS
+    from emhub.blueprints.api_viewers import (build_map_pane_content,
+                                              MAP_MAX_SIZE, MAPS_MAX_SIZE)
 
     r = data.get(class_number)
     name = r.get('emwReferenceName', '')
@@ -338,12 +337,11 @@ def build_reference_volumes_pane(root, data, class_number):
             title += f', CC {cc:0.3f}'
         cells.append((title, r.get('emwSourceImage')))
 
-    max_voxels = CLASS3D_MAX_VOXELS // len(cells)
+    # Alone as every map; side by side on the grid of maps shown together
+    max_size = MAP_MAX_SIZE if len(cells) == 1 else MAPS_MAX_SIZE
 
     def _cell(title, volume):
-        content = build_volume_viewer_pane_content(
-            root, volume, title=title, slices=False, density='inline',
-            max_voxels=max_voxels, viewer_config=MAP_VIEWER_CONFIG)
+        content = build_map_pane_content(root, volume, title=title, max_size=max_size)
         dims = content.get('dimensions') or []
         if dims:
             box = f'{dims[0]}³' if len(set(dims)) == 1 else ' × '.join(map(str, dims))

@@ -84,6 +84,7 @@ function SliceImage({
   constrainToContainer = false,
   maxImageHeight,
   displaySize,
+  yUp = false,
 }: {
   imageBase64: string;
   alt: string;
@@ -95,6 +96,8 @@ function SliceImage({
   constrainToContainer?: boolean;
   maxImageHeight?: number;
   displaySize?: { width: number; height: number };
+  /** The first row of the image at the bottom (see content.yUp). */
+  yUp?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canOverlayParticles =
@@ -155,6 +158,8 @@ function SliceImage({
     volumeDimensions,
   ]);
 
+  // Only the display is turned: the particles are drawn on the image rows
+  const turned = yUp ? { transform: "scaleY(-1)" } : {};
   const fitSx = displaySize
     ? {
         display: "block",
@@ -188,7 +193,7 @@ function SliceImage({
         component="img"
         src={toDataUrl(imageBase64)}
         alt={alt}
-        sx={fitSx}
+        sx={{ ...fitSx, ...turned }}
       />
     );
   }
@@ -199,7 +204,7 @@ function SliceImage({
       ref={canvasRef}
       role="img"
       aria-label={alt}
-      sx={fitSx}
+      sx={{ ...fitSx, ...turned }}
     />
   );
 }
@@ -221,6 +226,7 @@ function ImageSliderPanel({
   maxImageHeight,
   displaySize,
   sliceLabelOffset = 0,
+  yUp = false,
 }: {
   label?: string;
   slices: Record<string, string>;
@@ -238,6 +244,7 @@ function ImageSliderPanel({
   compactTop?: boolean;
   maxImageHeight?: number;
   displaySize?: { width: number; height: number };
+  yUp?: boolean;
 }) {
   const keys = useMemo(() => sortedSliceKeys(slices), [slices]);
   const defaultIndex = useMemo(
@@ -336,6 +343,7 @@ function ImageSliderPanel({
           constrainToContainer={fillAvailable && !displaySize}
           maxImageHeight={displaySize ? undefined : compactMaxHeight}
           displaySize={displaySize}
+          yUp={yUp}
         />
       </Box>
       {!sliderOnTop ? slider : null}
@@ -481,6 +489,7 @@ export default function ImageSlider({
             slices={axisContent.slices}
             sliderPrefix={axisContent.sliderPrefix}
             sliceLabelOffset={content.sliceLabelOffset ?? 0}
+            yUp={Boolean(content.yUp)}
             initialSlice={content.initialSlice}
             fillAvailable={fitSingle}
           />

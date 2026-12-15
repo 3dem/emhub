@@ -7,7 +7,7 @@
 // their density, added by the host.
 import { useMemo, useState } from "react";
 import { Box, Typography } from "@mui/material";
-import VolumeViewer, { type VolumeMask, type VolumeMaskState } from "@/components/viewers/VolumeViewer";
+import VolumeViewer, { MAP_VIEWER_CONFIG, type VolumeMask, type VolumeMaskState } from "@/components/viewers/VolumeViewer";
 import type { WizardComponentProps } from "./WizardDialog";
 
 type WizardVolume = {
@@ -66,9 +66,7 @@ export default function VolumeMaskWizard({ inputs, data, onChange }: WizardCompo
       )}
       <VolumeViewer
         data={viewerData}
-        tabs={{ slices: true, view3d: false, volume3d: true }}
-        initialTab="volume3d"
-        tools={{ particles: false, select: false, crosshair: false }}
+        {...MAP_VIEWER_CONFIG}
         mask={mask}
         viewSize={420}
         debug={false}

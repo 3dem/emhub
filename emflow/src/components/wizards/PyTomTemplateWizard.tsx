@@ -6,9 +6,10 @@
 // on the output box downscaled to about 100 px) on Re-calculate; they are a
 // guide, the job runs pytom_create_template.py and pytom_create_mask.py.
 import { useEffect, useMemo, useState } from "react";
-import { Box, Checkbox, FormControlLabel, TextField, Typography } from "@mui/material";
+import { Box, Typography } from "@mui/material";
 import type { VolumeMask } from "@/components/viewers/VolumeViewer";
 import type { WizardComponentProps } from "./WizardDialog";
+import { WizardField, WizardFlag, WizardMapLine, WizardStatus, mapDetails } from "./WizardFields";
 import { PreviewViewer, RecalculateControls, useWizardPreview } from "./WizardPreview";
 import { fmt, num } from "./MaskCreateWizard";
 
@@ -34,13 +35,12 @@ export default function PyTomTemplateWizard({ inputs, data, onChange, preview }:
   }, [values]);
 
   const field = (name: NumberName, label: string, helperText?: string) => (
-    <TextField label={label} size="small" value={texts[name]} helperText={helperText}
-               onChange={(e) => setTexts((t) => ({ ...t, [name]: e.target.value }))} />
+    <WizardField label={label} value={texts[name]} helperText={helperText}
+                 onChange={(e) => setTexts((t) => ({ ...t, [name]: e.target.value }))} />
   );
   const flag = (name: FlagName, label: string) => (
-    <FormControlLabel label={label}
-                      control={<Checkbox size="small" checked={flags[name]}
-                                         onChange={(e) => setFlags((f) => ({ ...f, [name]: e.target.checked }))} />} />
+    <WizardFlag label={label} checked={flags[name]}
+                onChange={(checked) => setFlags((f) => ({ ...f, [name]: checked }))} />
   );
 
   const input = data.input ?? {};
@@ -54,16 +54,13 @@ export default function PyTomTemplateWizard({ inputs, data, onChange, preview }:
   const viewerMask = useMemo<VolumeMask | null>(
     () => (shown.mask ? { type: "map", density: shown.mask, threshold: 0.5, label: "PyTom mask" } : null),
     [shown.mask]);
-  const pair = { display: "flex", gap: 1 };
+  const pair = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.5 };
 
   return (
-    <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start", flexWrap: "wrap" }}>
-      <Box sx={{ flex: "0 0 260px", display: "flex", flexDirection: "column", gap: 1.5 }}>
-        <Typography variant="body2" sx={{ wordBreak: "break-all" }}>
-          <b>Map:</b> {input.path}
-          {input.dimensions ? ` (${input.dimensions.join(" × ")}`
-            + `${input.voxelSize ? `, ${fmt(input.voxelSize)} Å/px` : ""})` : ""}
-        </Typography>
+    <Box sx={{ display: "flex", gap: 2.5, alignItems: "flex-start", flexWrap: "wrap" }}>
+      <Box sx={{ flex: "0 0 280px", display: "flex", flexDirection: "column", gap: 2 }}>
+        <WizardMapLine path={input.path}
+                       details={mapDetails(input.dimensions, input.voxelSize ? fmt(input.voxelSize) : null)} />
         <Typography variant="subtitle2">Template</Typography>
         <Box sx={pair}>
           {field("in_angpix", "Input voxel (Å)")}
@@ -71,7 +68,7 @@ export default function PyTomTemplateWizard({ inputs, data, onChange, preview }:
         </Box>
         {field("box", "Output box (px)",
           values.box && values.out_angpix ? `${fmt(values.box * values.out_angpix)} Å` : undefined)}
-        <Box sx={{ display: "flex", flexWrap: "wrap" }}>
+        <Box sx={{ display: "flex", flexWrap: "wrap", rowGap: 0.5 }}>
           {flag("center", "Center")}
           {flag("invert", "Invert")}
           {flag("mirror", "Mirror")}
@@ -83,14 +80,16 @@ export default function PyTomTemplateWizard({ inputs, data, onChange, preview }:
           {field("sigma", "Sigma (px)", "Gaussian edge")}
         </Box>
 
-        <RecalculateControls outdated={outdated} status={status} recalculate={recalculate}
-                             disabled={!preview}
-                             done={box ? `Template: ${box}³ px, ${fmt(shown.angpix)} Å/px` : ""} />
-        <Typography variant="caption" color="text.secondary">
-          A tentative template and mask, computed on the output box downscaled
-          {binning > 1 ? ` ${binning}× ` : " "}to help choose the parameters.
-          The job creates them with pytom_create_template.py and pytom_create_mask.py.
-        </Typography>
+        <WizardStatus>
+          <RecalculateControls outdated={outdated} status={status} recalculate={recalculate}
+                               disabled={!preview}
+                               done={box ? `Template: ${box}³ px, ${fmt(shown.angpix)} Å/px` : ""} />
+          <Typography variant="caption" color="text.secondary">
+            A tentative template and mask, computed on the output box downscaled
+            {binning > 1 ? ` ${binning}× ` : " "}to help choose the parameters.
+            The job creates them with pytom_create_template.py and pytom_create_mask.py.
+          </Typography>
+        </WizardStatus>
       </Box>
 
       {/* A new box needs a new viewer */}

@@ -16,7 +16,7 @@ const h = EMFlow.mount("VolumeViewer", {
   container: "#viewer",              // element or selector
   props: { source: { path, payload }, tools: { ruler: false } },
   loader: EMFlow.DataLoader.emhub(), // optional: DataLoader or its options
-  theme: "auto",                     // "auto" | "light" | "dark"
+  theme: "auto",                     // "auto" | "light" | "dark" (see Theme below)
   fill: false,                       // true: fill the container height
   service: undefined,                // a ProjectService, for components that need it
   cssHref: undefined,                // optional: emflow adds the <link> once
@@ -97,8 +97,20 @@ shared default (fetch, no base url). VolumeViewer and Plot take a
   modal). The shell template removes the `.dashboard-wrapper` min-height
   while the viewer is shown.
 - Volume viewers: `tomo_otf_dashboard.html` (`otfOrthoViewer`, the pane from
-  `resolve_table_view_pane` as `data`) and `processing_tomogram_card.html`
+  `resolve_table_view_pane` as `data` with its `viewerConfig` spread in the
+  props, so the tomogram is the same view as in the project tables: slices
+  and 3D planes, no 3D volume tab) and `processing_tomogram_card.html`
   mount `VolumeViewer`.
+- Theme of the mounts: `theme: "auto"` (default) is the theme chosen in the
+  project page (localStorage `emflow:theme`), else the host page's (`dark`
+  class or `data-theme="dark"` on html / body). A host with a theme of its
+  own gives it (`"light"` / `"dark"`) and gets it whatever was chosen in the
+  project page: the OTF dashboard mounts its two viewers with
+  `theme: otfTheme()` (its `otf-dark` class, which emflow does not see) and
+  gives their box the background of that emflow theme
+  (`.otf-viewer-body > .emflow-root { background: var(--background) }`). The
+  theme button of the dashboard is not reachable while the tilt series
+  window (a modal) is open, so the mounted viewers need no update.
 - Tilt series viewer: `tomo_otf_dashboard.html` (`otfViewer`, a `tiltSeries`
   pane of the `aligned-slices` action with the stack and the series STAR in
   the row cells; `otfViewStack`) mounts `TiltSeriesViewer` in the tilt
@@ -187,6 +199,18 @@ A new component that portals must use one of these targets. A nested MUI
   one step above the box (no neutral greys in dark). SVG
   icons use `fill="currentColor"` (no hard `color`/`fill` on their paths),
   so they follow the text color.
+- MUI text fields: MUI sizes its input as a content box (the height of the
+  text + padding), and the reset of the widget (`.emflow-root * { box-sizing:
+  border-box }` in `ProjectPage.css`) has the specificity of MUI's own input
+  class. In EMhub `emflow.css` is linked in the body, after the styles MUI
+  adds to the head, so the reset won there (not in `npm run dev`, where the
+  order is the other one: check sizes in `/dev/umd.html`) and a small
+  `TextField` was a 23 px box instead of 40 px. The rule next to the reset
+  (`.emflow-root .MuiInputBase-input { box-sizing: content-box }`) keeps
+  MUI's box for every field: do not remove it, and size a field with the
+  padding and font of `"& .MuiInputBase-input"` in `sx` (e.g. `WizardField`
+  of `wizards/WizardFields.tsx`; the protocol form rows have their own
+  sizes in `ProtocolFormRenderers.tsx`).
 - MUI surfaces in dark (dialogs such as the wizards, menus, selects) are the
   widget navy (`DARK_SURFACES` in `widget/overlay.tsx`: paper #111827,
   default #0b1220, no elevation overlay), not MUI's grey. EMhub's

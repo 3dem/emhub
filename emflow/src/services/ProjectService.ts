@@ -567,6 +567,10 @@ export type TableViewerImageSliderContent = {
   sliderPrefix?: string;
   /** Added to the stack index when showing slider labels (e.g. 1 → first slice shows as 1). */
   sliceLabelOffset?: number;
+  /** The slices are shown with their first row at the bottom (y up, as
+   * 3dmod and the VolumeViewer show a tomogram). Only for the plain slider:
+   * the volume layout is always drawn so. */
+  yUp?: boolean;
   /** Multi-axis payload keyed by x/y/z. */
   axes?: Record<string, TableViewerImageSliderAxis>;
   initialSlice?: string | number;

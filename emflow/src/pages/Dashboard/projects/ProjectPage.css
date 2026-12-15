@@ -313,6 +313,14 @@
   border-color: var(--color-border, #e4e7ec);
 }
 
+/* muiInputKeepsItsContentBox: MUI sizes its input as a content box (height
+   of the text + padding). In EMhub this file is loaded after the styles of
+   MUI, so the reset above won and took the padding from the height of the
+   text (a small TextField was a 23 px box instead of 40 px). */
+.emflow-root .MuiInputBase-input {
+  box-sizing: content-box;
+}
+
 /* buttonCursorBehaviorInsideWidget */
 .emflow-root button:not(:disabled),
 .emflow-root [role="button"]:not(:disabled) {

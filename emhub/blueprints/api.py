@@ -2655,11 +2655,12 @@ def wizard_open():
         pp, pm = get_project_manager(**attrs)
         result = Wizards.open(pm, _wizard_job_type(pp, attrs),
                               attrs['wizard_id'], attrs.get('params') or {})
-        # Volumes shown by the wizard: the viewer loads their density; and
+        # Volumes shown by the wizard: the viewer loads their density (on the
+        # grid of every map of the project, see MAP_MAX_SIZE); and
         # tomograms (in lists, e.g. MaskDrawWizard): their viewer pane
         for item in result['data'].values():
             if isinstance(item, dict) and item.get('kind') == 'volume':
-                item['density'] = volume_density_source(pm.path, item['path'])
+                item['density'] = volume_density_source(pm.path, item['path'], MAP_MAX_SIZE)
             elif isinstance(item, list):
                 for t in item:
                     if isinstance(t, dict) and t.get('kind') == 'tomogram':

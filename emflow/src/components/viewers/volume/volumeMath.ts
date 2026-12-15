@@ -287,8 +287,8 @@ export function scaleText(vs: VoxelSize | null): string {
 }
 
 /**
- * Rotation (row-major 3 x 3) placing a template in the viewer's world: the
- * transpose of the RELION Euler matrix (rot, tilt, psi), with y flipped,
+ * Rotation (row-major 3 x 3) placing a template in the viewer's world (the
+ * voxel space): the transpose of the RELION Euler matrix (rot, tilt, psi),
  * scaled by `k` (voxels per Å).
  */
 export function particleRotation(angles: number[] | undefined, k: number): number[] {
@@ -301,10 +301,9 @@ export function particleRotation(angles: number[] | undefined, k: number): numbe
     [-sp * ct * cr - cp * sr, -sp * ct * sr + cp * cr, sp * st],
     [st * cr, st * sr, ct],
   ];
-  const sg = [1, -1, 1];
   const e: number[] = [];
   for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 3; c++) e.push(sg[r] * sg[c] * A[c][r] * k);
+    for (let c = 0; c < 3; c++) e.push(A[c][r] * k);
   }
   return e;
 }
