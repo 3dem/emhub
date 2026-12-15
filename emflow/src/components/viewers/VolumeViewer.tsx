@@ -409,6 +409,9 @@ const MODES: Exclude<Mode, null>[] = ["select", "ruler", "pan", "contour", "bord
 /** Screen px per voxel of the zoom view of the select tool (and at least
  * twice those of the sections, when they are that large). */
 const ZOOM_VIEW_PX = 2;
+/** The zoom view of the select tool follows the position this long (ms)
+ * after it stops moving: dragging a slider does not ask for every slice. */
+const ZOOM_SETTLE_MS = 150;
 /** The mark of the position in the zoom view of the select tool: the color
  * of the slice lines (white is lost on a tomogram). */
 const POSITION_COLOR = "#00e5ff";
@@ -1848,9 +1851,16 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     // The zoom view of the select tool: the position at full resolution
     // (the host's crops), where the drawing box and the picks are not
     const pointZoom = sliceMode === "select" && Boolean(loadCrop) && !props.onDrawing && !props.onPicks;
-    // The slices the sections show at the position
-    const shownPos = useMemo<Vec3>(() => (props.everySlice && loadCrop ? pos : { x: xKey, y: yKey, z: zKey }),
-      [props.everySlice, loadCrop, pos, xKey, yKey, zKey]);
+    // The slices of the zoom view: those of the position itself, also when
+    // the sections show the nearest slice with an image (no everySlice). That
+    // one can be far from the point clicked (half the gap between two slice
+    // images: e.g. beside a gold bead, in its dark halo, and not through
+    // it). It is one crop per position, once the position settles
+    const [zoomPos, setZoomPos] = useState<Vec3>(pos);
+    useEffect(() => {
+      const t = window.setTimeout(() => setZoomPos(pos), ZOOM_SETTLE_MS);
+      return () => window.clearTimeout(t);
+    }, [pos]);
     // How the mouse is used on the sections, with what the host turned on
     const drags = toolsCfg.pick ? "off the picks " : props.onDrawing ? "off the points " : "";
     const sliceHelp = (
@@ -2156,7 +2166,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
                                 angpix={vs?.x ?? null} />{sliceKey}</>
                   : pointZoom
                     ? <><PickZoom dim={dim} side={zoomSide} half={zoomSide / (2 * Math.max(ZOOM_VIEW_PX, 2 * scale))}
-                                  pos={pos} shown={shownPos} picks={null} selected={-1}
+                                  pos={pos} shown={zoomPos} picks={null} selected={-1}
                                   onPoint={(p) => { setSel(-1); setPos(p, true); }}
                                   particles={partsOn && particles ? {
                                     coords: particles, tolerance: nearSlices ? tolerance : Infinity,

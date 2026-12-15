@@ -32,8 +32,10 @@ type Props = {
   side: number;
   /** The position of the sliders (voxels): the centre without a selected pick. */
   pos: Vec3;
-  /** The slices the sections show at the position (pos: every slice is
-   * shown; else the nearest ones with an image). */
+  /** The slices shown without a selected pick (pos by default): the
+   * position of the select tool once it settles, so moving a slider does
+   * not ask for a crop of every slice. Always slices of the position, not
+   * the nearest ones with an image. */
   shown?: Vec3;
   /** Half the width of the view in voxels (2.5 times the pick radius). */
   half?: number;
