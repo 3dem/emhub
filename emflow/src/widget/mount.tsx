@@ -30,7 +30,9 @@ export type MountOptions<P> = {
   container: string | HTMLElement;
   /** Component props; change them later with `update()`. */
   props?: P;
-  /** "auto" (default) follows the host page dark mode (html/body .dark). */
+  /** "auto" (default) follows the host page dark mode (html/body .dark), or
+   * the theme chosen in the project page; "light" / "dark": that theme (a
+   * host with its own, e.g. EMhub's OTF dashboard). */
   theme?: ThemeMode;
   /** Optional stylesheet URL injected once in <head> (if not already linked). */
   cssHref?: string;

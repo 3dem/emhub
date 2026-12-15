@@ -231,14 +231,17 @@ export default function TiltSeriesViewer({
     return () => { ro.disconnect(); window.removeEventListener("resize", measure); };
   }, [fitted, frame.w, frame.h]);
 
-  // Frame -> screen: the zoom window (or the whole frame) fitted and centred
+  // Frame -> screen: the zoom window (or the whole frame) fitted and centred,
+  // with y going up the screen (the first row of the image is the lowest
+  // one, as 3dmod shows a stack and as the slices of a tomogram are shown);
+  // oy is the screen y of the row 0 of the frame
   const screen = useMemo(() => {
     const v = win ?? { x0: 0, y0: 0, w: frame.w, h: frame.h };
     const k = Math.min(box.w / v.w, box.h / v.h);
-    return { k, ox: (box.w - v.w * k) / 2 - v.x0 * k, oy: (box.h - v.h * k) / 2 - v.y0 * k };
+    return { k, ox: (box.w - v.w * k) / 2 - v.x0 * k, oy: (box.h + v.h * k) / 2 + v.y0 * k };
   }, [win, frame.w, frame.h, box]);
-  const toScreen = (p: Pt): Pt => ({ x: p.x * screen.k + screen.ox, y: p.y * screen.k + screen.oy });
-  const fromScreen = (p: Pt): Pt => ({ x: (p.x - screen.ox) / screen.k, y: (p.y - screen.oy) / screen.k });
+  const toScreen = (p: Pt): Pt => ({ x: p.x * screen.k + screen.ox, y: screen.oy - p.y * screen.k });
+  const fromScreen = (p: Pt): Pt => ({ x: (p.x - screen.ox) / screen.k, y: (screen.oy - p.y) / screen.k });
 
   /* ---------- images ---------- */
   const images = useRef(new Map<number, HTMLImageElement>());
@@ -324,8 +327,8 @@ export default function TiltSeriesViewer({
   useEffect(() => {
     const ctx = setup(imageCanvas.current);
     if (!ctx) return;
-    // frame -> canvas pixels
-    ctx.setTransform(screen.k * dpr, 0, 0, screen.k * dpr, screen.ox * dpr, screen.oy * dpr);
+    // frame -> canvas pixels (y up)
+    ctx.setTransform(screen.k * dpr, 0, 0, -screen.k * dpr, screen.ox * dpr, screen.oy * dpr);
     ctx.imageSmoothingEnabled = true;
     if (view === "raw") {
       const img = images.current.get(cur);

@@ -1,18 +1,26 @@
 // src/components/viewers/volume/PickZoom.tsx
 //
-// The zoom view of the pick tool of VolumeViewer's Slices tab (with a host
-// `onPicks`, e.g. ManualPickWizard), in the free cell right of the Y
-// section: the selected pick enlarged (a window of 2.5 times the particle,
-// at full resolution, with the slab, the low-pass and the contrast of the
-// sections), on its Z, Y or X section, to centre it finely: drag it, or
-// click where its centre is. Without a selected pick it shows the position
-// of the sliders, and a click picks there. A drag that starts on a pick
-// moves that pick; one that starts off the picks, with the left or the
-// right button, moves the view (it never picks). A right-click on a pick
-// removes it, as on the sections.
+// The zoom view of VolumeViewer's Slices tab, in the free cell right of the
+// Y section: a window of the volume enlarged, at full resolution (the host's
+// crops, with the slab, the low-pass and the contrast of the sections), on
+// its Z, Y or X section, drawn as the sections are: the vertical axis of the
+// section goes up the view (py / vAt).
+// With the pick tool (a host `onPicks`, e.g. ManualPickWizard) it is the
+// selected pick (a window of 2.5 times the particle), to centre it finely:
+// drag it, or click where its centre is. Without a selected pick it shows
+// the position of the sliders, and a click picks there. A drag that starts
+// on a pick moves that pick; one that starts off the picks, with the left
+// or the right button, moves the view (it never picks). A right-click on a
+// pick removes it, as on the sections.
+// With the select tool (`onPoint`, no picks to edit) it is the position of
+// the sliders (a window of `half` voxels around it) with the particles of
+// the sections: a click goes to that point (or selects the particle there)
+// and a drag moves the view.
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import styles from "../VolumeViewer.module.css";
-import { HV, type Axis, type CropRequest, type Vec3, type VolumeCrop } from "./volumeMath";
+import {
+  HV, clampVox, type Axis, type CropRequest, type Vec3, type VolumeCoordinates, type VolumeCrop,
+} from "./volumeMath";
 import {
   PICK_COLOR, PICK_RADIUS, PICK_SELECTED_COLOR, inVolume, movePick, newPick, pickSection, pickVoxel, strokePick,
   type VolumePick,
@@ -24,6 +32,31 @@ type Props = {
   side: number;
   /** The position of the sliders (voxels): the centre without a selected pick. */
   pos: Vec3;
+  /** The slices shown without a selected pick (pos by default): the
+   * position of the select tool once it settles, so moving a slider does
+   * not ask for a crop of every slice. Always slices of the position, not
+   * the nearest ones with an image. */
+  shown?: Vec3;
+  /** Half the width of the view in voxels (2.5 times the pick radius). */
+  half?: number;
+  /** Without picks to edit: a click goes to that point of the section. */
+  onPoint?: (p: Partial<Vec3>) => void;
+  /** Color of the mark of the position, drawn over a dark edge (a fine
+   * white one without it). */
+  positionColor?: string;
+  /** The particles of the sections (null: none or hidden), drawn as there:
+   * those within `tolerance` slices, in `color` or that of their set, the
+   * selected one (`selected`) in red; onSelect: one was clicked. */
+  particles?: {
+    coords: VolumeCoordinates;
+    tolerance: number;
+    color: string;
+    set?: number[] | null;
+    setColors?: string[] | null;
+    setShown?: boolean[] | null;
+    selected: number;
+    onSelect?: (index: number) => void;
+  } | null;
   picks: VolumePick[] | null;
   /** Index of the selected pick (-1: none). */
   selected: number;
@@ -93,11 +126,32 @@ export default function PickZoom(props: Props) {
   if (pan.current.key !== baseKey) pan.current = { key: baseKey, h: 0, v: 0 };
   const centre: Vec3 = d?.type === "pick" ? d.centre
     : { ...base, [ha]: base[ha] + pan.current.h, [va]: base[va] + pan.current.v };
-  const index = d?.type === "pick" ? d.index : sel ? pickVoxel(sel, dim)[axis] : pos[axis];
+  const index = d?.type === "pick" ? d.index : sel ? pickVoxel(sel, dim)[axis] : (props.shown ?? pos)[axis];
   // The pick drawn as the selected one: the dragged one, else the selected
   const main = d?.type === "pick" ? d.which : sel ? selected : -1;
-  const half = Math.max(10, 2.5 * R);
+  const half = Math.max(10, props.half ?? 2.5 * R);
+  // Something is done here with the mouse: picks are edited, or points chosen
+  const active = Boolean(props.onPicks || props.onPoint);
+  /** The particles of the sections near the slice shown, with their place
+   * in the view (px). */
+  const dots = () => {
+    const P = props.particles, out: { i: number; x: number; y: number }[] = [];
+    if (!P) return out;
+    const C = P.coords;
+    for (let i = 0; i < C.x.length; i++) {
+      if (Math.abs(C[axis][i] - index) > P.tolerance) continue;
+      if (P.set && P.setShown && !P.setShown[P.set[i]]) continue;
+      const x = (C[ha][i] + 0.5 - h0) * k, y = py(C[va][i] + 0.5);
+      if (x < -8 || y < -8 || x > side + 8 || y > side + 8) continue;
+      out.push({ i, x, y });
+    }
+    return out;
+  };
   const h0 = centre[ha] - half, v0 = centre[va] - half, k = side / (2 * half);
+  // The vertical axis of the section goes up the view, as on the sections:
+  // the px of a voxel v, and the voxel at the px y
+  const py = (v: number) => side - (v - v0) * k;
+  const vAt = (y: number) => v0 + (side - y) / k;
 
   const draw = () => {
     const img = imgRef.current, ov = ovRef.current;
@@ -119,7 +173,12 @@ export default function PickZoom(props: Props) {
     if (c && c.axis === axis) {
       g.imageSmoothingEnabled = true;
       g.imageSmoothingQuality = "high";
-      g.drawImage(c.crop.image, (c.crop.x0 - h0) * k, (c.crop.y0 - v0) * k, c.crop.w * k, c.crop.h * k);
+      // The rows of the crop go up the view (its first row: the lowest voxels)
+      g.save();
+      g.translate((c.crop.x0 - h0) * k, py(c.crop.y0));
+      g.scale(1, -1);
+      g.drawImage(c.crop.image, 0, 0, c.crop.w * k, c.crop.h * k);
+      g.restore();
     }
     o.setTransform(dpr, 0, 0, dpr, 0, 0);
     o.clearRect(0, 0, side, side);
@@ -130,7 +189,7 @@ export default function PickZoom(props: Props) {
     const circle = (pk: VolumePick, main: boolean) => {
       const s = pickSection(pk, axis, index, R);
       if (!s) return;
-      const cx = (s.h - h0) * k, cy = (s.v - v0) * k, r = s.r * k;
+      const cx = (s.h - h0) * k, cy = py(s.v), r = s.r * k;
       if (cx < -r || cy < -r || cx > side + r || cy > side + r) return;
       o.globalAlpha = main ? 1 : 0.55;
       const color = main ? PICK_SELECTED_COLOR : props.pickColors?.[pk.set ?? 0] ?? PICK_COLOR;
@@ -150,21 +209,39 @@ export default function PickZoom(props: Props) {
       strokePick(o, color, width);
     };
     o.save();
+    // The particles, as on the sections
+    const P = props.particles;
+    if (P) {
+      for (const q of dots()) {
+        const on = q.i === P.selected;
+        o.beginPath();
+        o.arc(q.x, q.y, on ? 4 : 2.5, 0, 2 * Math.PI);
+        o.fillStyle = on ? "#ff3b30" : (P.set && P.setColors ? P.setColors[P.set[q.i]] ?? P.color : P.color);
+        o.fill();
+        o.lineWidth = 1;
+        o.strokeStyle = "rgba(0,0,0,.6)";
+        o.stroke();
+      }
+    }
     picks?.forEach((pk, i) => { if (i !== main) circle(pk, false); });
     const shown = d?.type === "pick" ? d.draft ?? d.orig : sel;
     if (shown) {
       circle(shown, true);
     } else {
-      // The position: a fine cross, open at its centre
-      const m = side / 2;
-      o.strokeStyle = "rgba(255, 255, 255, 0.75)";
-      o.lineWidth = 1;
+      // The position (where it is when the view was moved): a fine cross,
+      // open at its centre
+      const mx = (base[ha] - h0) * k, my = py(base[va]);
       o.beginPath();
       for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        o.moveTo(m + ux * 6, m + uy * 6);
-        o.lineTo(m + ux * 16, m + uy * 16);
+        o.moveTo(mx + ux * 6, my + uy * 6);
+        o.lineTo(mx + ux * 16, my + uy * 16);
       }
-      o.stroke();
+      if (props.positionColor) strokePick(o, props.positionColor, 1.6);
+      else {
+        o.strokeStyle = "rgba(255, 255, 255, 0.75)";
+        o.lineWidth = 1;
+        o.stroke();
+      }
     }
     o.restore();
   };
@@ -218,7 +295,7 @@ export default function PickZoom(props: Props) {
   /** The pick under (x, y) of the view, or -1: the nearest centre whose
    * circle (on the slice shown) holds the point. */
   const hit = (x: number, y: number) => {
-    const h = h0 + x / k, v = v0 + y / k;
+    const h = h0 + x / k, v = vAt(y);
     let best = -1, bd = Infinity;
     picks?.forEach((pk, i) => {
       const s = pickSection(pk, axis, index, R);
@@ -229,12 +306,12 @@ export default function PickZoom(props: Props) {
     return best;
   };
   const onDown = (e: PointerEvent<HTMLCanvasElement>) => {
-    if ((e.button !== 0 && e.button !== 2) || !props.onPicks || drag.current) return;
+    if ((e.button !== 0 && e.button !== 2) || !active || drag.current) return;
     e.preventDefault();
-    const [x, y] = at(e), which = hit(x, y), all = picks ?? [];
+    const [x, y] = at(e), which = props.onPicks ? hit(x, y) : -1, all = picks ?? [];
     if (e.button === 2 && which >= 0) {
       // Right-click on a pick: removed, as on the sections
-      props.onPicks(all.filter((_pk, i) => i !== which), -1);
+      props.onPicks?.(all.filter((_pk, i) => i !== which), -1);
       return;
     }
     drag.current = e.button === 0 && which >= 0
@@ -249,7 +326,7 @@ export default function PickZoom(props: Props) {
     if (g.type === "pick") {
       if (!g.draft && Math.hypot(x - g.x, y - g.y) < 3) return;
       // The pick moves as much as the pointer (it is not brought under it)
-      g.draft = movePick(g.orig, axis, g.orig[ha] + 0.5 + (x - g.x) / k, g.orig[va] + 0.5 + (y - g.y) / k, dim);
+      g.draft = movePick(g.orig, axis, g.orig[ha] + 0.5 + (x - g.x) / k, g.orig[va] + 0.5 - (y - g.y) / k, dim);
     } else {
       // Not the small move of a click
       if (!g.moved && Math.hypot(x - g.x, y - g.y) < 3) return;
@@ -257,7 +334,7 @@ export default function PickZoom(props: Props) {
       // The view follows the pointer; its centre stays in the volume
       const inside = (c: number, n: number) => Math.max(0, Math.min(n, c));
       pan.current.h = inside(base[ha] + pan.current.h - (x - g.lx) / k, dim[ha]) - base[ha];
-      pan.current.v = inside(base[va] + pan.current.v - (y - g.ly) / k, dim[va]) - base[va];
+      pan.current.v = inside(base[va] + pan.current.v + (y - g.ly) / k, dim[va]) - base[va];
       g.lx = x;
       g.ly = y;
     }
@@ -271,7 +348,7 @@ export default function PickZoom(props: Props) {
     const all = picks ?? [];
     const [x, y] = at(e);
     const inView = x >= 0 && y >= 0 && x <= side && y <= side;
-    const h = h0 + x / k, v = v0 + y / k;
+    const h = h0 + x / k, v = vAt(y);
     /** The pick i is now `moved` (selected); the sections go to it. */
     const change = (i: number, orig: VolumePick, moved: VolumePick) => {
       if (moved.x !== orig.x || moved.y !== orig.y || moved.z !== orig.z) {
@@ -290,6 +367,18 @@ export default function PickZoom(props: Props) {
     // The view was moved (it never picks), or a click off the picks: the
     // centre of the selected pick, else a new pick, there (in the volume)
     if (g.moved || g.button !== 0 || !inView || !inVolume(axis, h, v, dim)) return;
+    if (!props.onPicks) {
+      // No picks to edit: the particle under the click is selected, as on
+      // the sections, else the position goes to that point
+      let best = -1, bd = 10;
+      for (const q of dots()) {
+        const dist = Math.hypot(q.x - x, q.y - y);
+        if (dist < bd) { bd = dist; best = q.i; }
+      }
+      if (best >= 0 && props.particles?.onSelect) props.particles.onSelect(best);
+      else props.onPoint?.({ [ha]: clampVox(dim, ha, h), [va]: clampVox(dim, va, v) });
+      return;
+    }
     if (sel) change(selected, sel, movePick(sel, axis, h, v, dim));
     else {
       const created = newPick(axis, index, h, v, dim, props.pickTemplate);
@@ -303,11 +392,13 @@ export default function PickZoom(props: Props) {
   };
 
   const width = props.angpix ? `${Math.round(2 * half * props.angpix)} Å` : `${Math.round(2 * half)} voxels`;
-  const hint = !props.onPicks ? ""
+  const hint = !props.onPicks ? (props.onPoint ? "Click to go to a point; drag to move the view" : "")
     : sel ? "Drag the pick, or click where its centre is; drag off the picks to move the view"
       : "Click to pick here; drag to move the view";
+  const what = `${sel ? `Pick ${selected + 1}` : "The position of the sliders"}, `
+    + `${axis.toUpperCase()} slice ${index}, ${width} across`;
   return (
-    <div className={styles.pickZoom} style={{ width: side }} role="group" aria-label="Zoom view of the pick">
+    <div className={styles.pickZoom} style={{ width: side }} role="group" aria-label="Zoom view">
       <div className={styles.pickZoomHead}>
         <b>Zoom</b>
         <span className={styles.pickZoomAxes} role="radiogroup" aria-label="Section of the zoom view">
@@ -321,19 +412,14 @@ export default function PickZoom(props: Props) {
             </button>
           ))}
         </span>
-        <span className={styles.pickZoomInfo}
-              title={`${sel ? `Pick ${selected + 1}` : "The position of the sliders"}, `
-                + `${axis.toUpperCase()} slice ${index}, ${width} across`}>
-          {sel ? `pick ${selected + 1}` : "position"} · {axis.toUpperCase()} {index} · {width}
-        </span>
       </div>
-      <figure className={styles.fig} style={{ width: side, height: side }} title={hint}>
+      <figure className={styles.fig} style={{ width: side, height: side }} title={hint ? `${what}. ${hint}` : what}>
         <canvas ref={imgRef} className={styles.img}
                 style={{ width: side, height: side, filter: props.filter || undefined }} />
         <canvas ref={ovRef} className={styles.ov}
                 style={{ width: side, height: side, touchAction: "none",
-                         cursor: !props.onPicks ? "default"
-                           : d?.type === "view" && d.moved ? "grabbing" : sel ? "move" : "crosshair" }}
+                         cursor: !active ? "default"
+                           : d?.type === "view" && d.moved ? "grabbing" : sel && props.onPicks ? "move" : "crosshair" }}
                 onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}
                 onContextMenu={(e) => e.preventDefault()} />
       </figure>

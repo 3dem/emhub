@@ -23,7 +23,9 @@
 // Tiled (setLayout("tile")), each shown map (the density first, then the
 // overlays) is drawn alone in a cell of a grid over the canvas (tileGrid),
 // all with the same camera: they turn, move and zoom together.
-// The world is the voxel space of the full volume with y flipped.
+// The world is the voxel space of the full volume, as it is in the file
+// (right handed, as in ChimeraX): the map is not mirrored. The camera
+// starts as in ChimeraX: down Z, x to the right, y up (Trackball.reset).
 import * as THREE from "three";
 import { Trackball } from "./trackball";
 import { densityValues } from "./densityGrid";
@@ -121,13 +123,13 @@ const FRAGMENT = [
   "varying vec3 vP;",
   "",
   "float val(vec3 p) {",
-  "  return uSign * (texture(uTex, vec3(p.x / uSize.x + 0.5, 0.5 - p.y / uSize.y, p.z / uSize.z + 0.5)).r - uThr);",
+  "  return uSign * (texture(uTex, p / uSize + 0.5).r - uThr);",
   "}",
   "",
   "// The surface color: uColor, or the palette color of the resolution map",
   "vec3 surfColor(vec3 p) {",
   "  if (uColorBy < 0.5) return uColor;",
-  "  vec3 q = vec3(p.x / uResSize.x + 0.5, 0.5 - p.y / uResSize.y, p.z / uResSize.z + 0.5);",
+  "  vec3 q = p / uResSize + 0.5;",
   "  if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) return vec3(0.5);",
   "  float r = texture(uRes, q).r;",
   "  // No value (<= 0, or the fill outside the mask, also blended at its",
@@ -304,7 +306,7 @@ function rayMesh(d: VolumeDensity, values: Uint8Array, color: string): RayMesh {
     fragmentShader: FRAGMENT,
   });
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), mat);
-  mesh.position.set(size.x / 2, -size.y / 2, size.z / 2);
+  mesh.position.set(size.x / 2, size.y / 2, size.z / 2);
   mesh.frustumCulled = false;
   return mesh;
 }
@@ -328,7 +330,7 @@ const FIT_MARGIN = 0.92;
 /** Share of the enclosed voxels left out at each end of an axis by fit. */
 const BOUNDS_TRIM = 0.002;
 
-/** World bounds (x, -y, z) of the grid voxels inside the surface at the
+/** World bounds of the grid voxels inside the surface at the
  * level (0-1 of the grid), or null when there are none. */
 function gridBounds(d: VolumeDensity, values: Uint8Array, lvl: number, below: boolean): THREE.Box3 | null {
   const [nz, ny, nx] = d.shape;
@@ -360,8 +362,8 @@ function gridBounds(d: VolumeDensity, values: Uint8Array, lvl: number, below: bo
     return [a, b];
   };
   const [x0, x1] = span(cx), [y0, y1] = span(cy), [z0, z1] = span(cz);
-  return new THREE.Box3(new THREE.Vector3(x0 * f, -(y1 + 1) * f, z0 * f),
-                        new THREE.Vector3((x1 + 1) * f, -y0 * f, (z1 + 1) * f));
+  return new THREE.Box3(new THREE.Vector3(x0 * f, y0 * f, z0 * f),
+                        new THREE.Vector3((x1 + 1) * f, (y1 + 1) * f, (z1 + 1) * f));
 }
 
 function rgb(hex: string): THREE.Vector3 {
@@ -429,7 +431,7 @@ export class IsoSurfaceScene {
       new THREE.EdgesGeometry(new THREE.BoxGeometry(dim.x, dim.y, dim.z)),
       new THREE.LineBasicMaterial({ color: 0x8a94a0 }),
     );
-    box.position.set(dim.x / 2, -dim.y / 2, dim.z / 2);
+    box.position.set(dim.x / 2, dim.y / 2, dim.z / 2);
     // Drawn first: the surface depth then hides only the lines behind it
     box.renderOrder = 0;
     this.scene.add(box);
@@ -514,7 +516,7 @@ export class IsoSurfaceScene {
         fragmentShader: SPHERE_FRAGMENT,
       });
       const sphere = new THREE.Mesh(new THREE.SphereGeometry(Math.max(mask.diameter / 2, 0.5), 64, 32), mat);
-      sphere.position.set(mask.center.x, -mask.center.y, mask.center.z);
+      sphere.position.set(mask.center.x, mask.center.y, mask.center.z);
       this.maskMesh = sphere;
     } else if (mask?.type === "map") {
       const m = rayMesh(mask.density, densityValues(mask.density), this.maskStyle.color);
@@ -643,7 +645,7 @@ export class IsoSurfaceScene {
    */
   fit() {
     const { x, y, z } = this.dim;
-    const whole = new THREE.Box3(new THREE.Vector3(0, -y, 0), new THREE.Vector3(x, 0, z));
+    const whole = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(x, y, z));
     let content: THREE.Box3 | null = null;
     if (this.density && this.values && this.showDensity) {
       content = gridBounds(this.density, this.values, level(this.density, this.state.threshold), this.state.below);
@@ -659,7 +661,8 @@ export class IsoSurfaceScene {
     if (box.isEmpty()) box.copy(whole);
 
     const center = box.getCenter(new THREE.Vector3());
-    this.ball.reset(center, 1);
+    // As ChimeraX opens a map: down Z, x to the right, y up
+    this.ball.reset(center, 1, true);
     const q = this.ball.quat;
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
@@ -689,7 +692,7 @@ export class IsoSurfaceScene {
     const m = this.mask;
     if (m?.type === "sphere") {
       const r = m.diameter / 2;
-      const c = new THREE.Vector3(m.center.x, -m.center.y, m.center.z);
+      const c = new THREE.Vector3(m.center.x, m.center.y, m.center.z);
       return new THREE.Box3(c.clone().subScalar(r), c.clone().addScalar(r));
     }
     if (m?.type === "map") return gridBounds(m.density, densityValues(m.density), level(m.density, m.threshold), false);

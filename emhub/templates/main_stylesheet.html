@@ -4,6 +4,18 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/circular-std/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='libs/css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='libs/css/emhub.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='libs/css/emhub-dark.css') }}">
+    {# Light / dark content (emhub-dark.css) and collapsed sidebar: the stored
+       choices before the first paint, so pages do not flash (see
+       emhSetPageTheme and emhSetSidebar in emhub.js) #}
+    <script>
+        try {
+            if (localStorage.getItem('emflow:theme') === 'dark')
+                document.documentElement.classList.add('emh-theme-dark');
+            if (localStorage.getItem('emhub:sidebar') === 'collapsed')
+                document.documentElement.classList.add('emh-sidebar-collapsed');
+        } catch (e) {}
+    </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fontawesome/css/fontawesome-all.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/vector-map/jqvmap.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/jvectormap/jquery-jvectormap-2.0.2.css') }}">

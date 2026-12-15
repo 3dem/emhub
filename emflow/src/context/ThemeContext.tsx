@@ -4,9 +4,12 @@
 // page: no classes on <html>/<body>, no stylesheet rewriting. The "dark" class
 // is only toggled on the widget shell element (.emflow-root). The theme chosen
 // in the widget (toggleTheme) is remembered in localStorage (THEME_STORAGE_KEY)
-// and used instead of the mode given by the host. Every theme change is told
-// to the host with a window event (THEME_EVENT, detail {theme}), so a page can
-// follow it (EMhub darkens the content area of the Tomography pages).
+// and used instead of the host page's ("auto"). A host that gives a theme
+// ("light" or "dark": it has its own, e.g. EMhub's OTF dashboard) gets it,
+// whatever was chosen in the widget on another page. Every theme change is
+// told to the host with a window event (THEME_EVENT, detail {theme}), so a
+// page can follow it (EMhub darkens its content area), and the host can set
+// the theme with SET_THEME_EVENT (the light / dark switch of the EMhub top bar).
 
 import type React from "react";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
@@ -37,6 +40,7 @@ export function getHostIsDark(): boolean {
 
 const THEME_STORAGE_KEY = "emflow:theme";
 export const THEME_EVENT = "emflow:themechange";
+export const SET_THEME_EVENT = "emflow:settheme";
 
 /** The theme chosen in the widget, if any (storage might be unavailable). */
 function readStoredTheme(): Theme | null {
@@ -56,12 +60,19 @@ function storeTheme(theme: Theme) {
   }
 }
 
+/** The mode at first: the host's theme when it gives one, else the theme
+ * chosen in the widget, else the host page's ("auto"). */
+function firstMode(mode: ThemeMode): ThemeMode {
+  return mode === "auto" ? readStoredTheme() ?? mode : mode;
+}
+
 function resolveTheme(mode: ThemeMode): Theme {
   return mode === "auto" ? (getHostIsDark() ? "dark" : "light") : mode;
 }
 
 type ThemeProviderProps = {
-  /** "auto" follows the host page (class/data-theme "dark" on html/body). */
+  /** "auto" follows the host page (class/data-theme "dark" on html/body),
+   * unless a theme was chosen in the widget; "light" / "dark": that one. */
   mode?: ThemeMode;
   /** Elements that receive the "dark" class (widget shell and overlay root). */
   rootElements?: HTMLElement[];
@@ -73,11 +84,12 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   rootElements,
   children,
 }) => {
-  const [mode, setMode] = useState<ThemeMode>(() => readStoredTheme() ?? initialMode);
-  const [theme, setTheme] = useState<Theme>(() => resolveTheme(readStoredTheme() ?? initialMode));
+  const [mode, setMode] = useState<ThemeMode>(() => firstMode(initialMode));
+  const [theme, setTheme] = useState<Theme>(() => resolveTheme(firstMode(initialMode)));
 
-  // The theme chosen in the widget wins over the host's mode
-  useEffect(() => setMode(readStoredTheme() ?? initialMode), [initialMode]);
+  // The theme chosen in the widget wins over the host page's, not over a
+  // theme the host gives
+  useEffect(() => setMode(firstMode(initialMode)), [initialMode]);
 
   // followHostThemeWhenAuto
   useEffect(() => {
@@ -95,6 +107,19 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   useEffect(() => {
     rootElements?.forEach((el) => el.classList.toggle("dark", theme === "dark"));
   }, [rootElements, theme]);
+
+  // followHostThemeSwitch: the host page sets the theme with SET_THEME_EVENT
+  // (detail {theme}), e.g. the light / dark switch of the EMhub top bar. The
+  // host remembers the choice (same storage key), so it is not stored here.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onSetTheme = (e: Event) => {
+      const next = (e as CustomEvent<{ theme?: string }>).detail?.theme;
+      if (next === "light" || next === "dark") setMode(next);
+    };
+    window.addEventListener(SET_THEME_EVENT, onSetTheme);
+    return () => window.removeEventListener(SET_THEME_EVENT, onSetTheme);
+  }, []);
 
   // tellHostTheTheme (the host page decides what to do with it)
   useEffect(() => {

@@ -51,6 +51,17 @@ class TestWorkflowEditor(unittest.TestCase):
         self.assertEqual(editor.jobs[2]['params']['sources'][0]['warp_folder'],
                          'Ctf/job002')
 
+    def test_form_job_types(self):
+        """ The forms of the widget include the job types of the workflow
+        that emwrap does not offer any more. """
+        jobs = JOBS + [{'jobid': 'Old/job004', 'jobtype': 'OldType', 'params': {}}]
+        with mock.patch.object(workflow_widget.ProcessingConfig, 'get_jobs',
+                               return_value={'Import': {}, 'Ctf': {}, 'Pop': {}}):
+            self.assertEqual(workflow_widget.form_job_types(jobs),
+                             ['Import', 'Ctf', 'Pop', 'OldType'])
+            self.assertEqual(workflow_widget.form_job_types(None),
+                             ['Import', 'Ctf', 'Pop'])
+
     def test_load_template(self):
         editor = _editor(JOBS[:1])
         template = {'jobs': JOBS[1:]}

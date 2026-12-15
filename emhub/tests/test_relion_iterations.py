@@ -198,8 +198,8 @@ class TestRelionIterations(unittest.TestCase):
         # The same viewer as a Volume output of the job, which links back to
         # the row of its iteration (not in the table: it is there)
         from emhub.blueprints.api_viewers import (build_volume_output_pane_content,
-                                                  VOLUME_OUTPUT_VIEWER_CONFIG)
-        self.assertEqual(cells['left']['viewerConfig']['tools'], VOLUME_OUTPUT_VIEWER_CONFIG['tools'])
+                                                  MAP_VIEWER_CONFIG)
+        self.assertEqual(cells['left']['viewerConfig']['tools'], MAP_VIEWER_CONFIG['tools'])
         self.assertNotIn('links', cells['left'])
         volume = build_volume_output_pane_content(self.root, f'{job}/run_it002_half1_class001.mrc')
         target = volume['links'][0]['target']
@@ -348,6 +348,41 @@ class TestRelionIterations(unittest.TestCase):
         self.assertTrue(all(c['compact'] for c in cells))
         self.assertTrue(cells[0]['title'].startswith('Class 1 — 50.0%'))
         self.assertTrue(all(c['title'].endswith(' · 16³') for c in cells))
+
+    def test_map_pane(self):
+        """ A map is opened the same way wherever it is: the row of the 3D
+        classes, a list of volumes, a Volume output and the cells of the
+        classes of an iteration have the viewer of a map and its density on
+        the same kind of grid (loaded by the viewer, not binned by a budget
+        of each place). """
+        import numpy as np
+        import mrcfile
+        from emhub.blueprints.api_viewers import (build_volume_output_pane_content,
+                                                  MAP_VIEWER_CONFIG, MAP_MAX_SIZE, MAPS_MAX_SIZE)
+        from emhub.blueprints.api_viewers_spa import (build_class3d_volume_pane_content,
+                                                      build_volumes_volume_pane_content)
+        job = self._class3d()
+        for c in (1, 2, 3):
+            with mrcfile.new(os.path.join(self.root, job, f'run_it002_class{c:03d}.mrc')) as m:
+                m.set_data(np.random.rand(16, 16, 16).astype(np.float32))
+        volume = f'{job}/run_it002_class001.mrc'
+        row = {'volumePath': volume, 'classId': 1, 'particles': 10, 'volume': 'class001'}
+        alone = [build_class3d_volume_pane_content(self.root, row),
+                 build_volumes_volume_pane_content(self.root, row),
+                 build_volume_output_pane_content(self.root, volume)]
+        pane = build_job_view_pane(self.root, job_view_value(job, 'relion-iterations'),
+                                   'volumes', {'optimiser': 'run_it002_optimiser.star'})
+        cell = pane['cells']['topLeft']
+        for content, size in [(c, MAP_MAX_SIZE) for c in alone] + [(cell, MAPS_MAX_SIZE)]:
+            config = content['viewerConfig']
+            for key, value in MAP_VIEWER_CONFIG.items():
+                self.assertEqual(config[key], value)
+            self.assertEqual(content['density']['payload']['path'], volume)
+            self.assertEqual(content['density']['payload']['maxSize'], size)
+        self.assertEqual(alone[0]['density'], alone[2]['density'])
+        # Played through its iterations on the same grid
+        for content in (alone[0], alone[2]):
+            self.assertEqual(content['iterations']['payload']['maxSize'], MAP_MAX_SIZE)
 
     def _maps(self, job, names):
         for name in names:

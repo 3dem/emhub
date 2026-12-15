@@ -26,8 +26,9 @@
 .dn-thisweek { font-size: 11px; font-weight: 600; border-radius: 10px; padding: 1px 8px; background: #eef0ff; color: #4453d6; white-space: nowrap; }
 .dn-goto { background: #f0f1f6; color: #71748d; }
 .dn-goto:hover { color: #4453d6; text-decoration: none; }
+/* Light grey behind the (white) instrument cards, so that they stand out */
 .dn-instrument-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 14px;
-    padding: 14px 18px 18px; align-items: start; }
+    padding: 14px 18px 18px; align-items: start; background: #f4f5f9; border-radius: 0 0 10px 10px; }
 .dn-instrument-grid.dn-single { grid-template-columns: minmax(0, 1fr); }
 </style>
 
