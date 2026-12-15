@@ -137,20 +137,31 @@ def _job_elapsed(job_folder):
         return ''
 
 
-def _species_in(population_file, guid, name, first=False):
-    """ The species file of a population with that GUID (or name); with
-    'first' and neither of them, its first species. """
+def _population_species(population_file):
+    """ The species a population lists ([{'id', 'name', 'path'}]), or None
+    when the population is gone or cannot be read. """
     try:
-        wp = WarpPopulation(population_file)
+        return WarpPopulation(population_file).Species
     except Exception:
         return None
-    folder = os.path.dirname(population_file)
-    for s in wp.Species:
+
+
+def _listed(species, guid, name, first=False):
+    """ The species of a list with that GUID (or name); with 'first' and
+    neither of them, the first one. None when it is not in the list. """
+    for s in species:
         if s['id'] == guid or s['name'] == name or (first and not (guid or name)):
-            path = os.path.join(folder, s['path'])
-            if os.path.exists(path):
-                return path
+            return s
     return None
+
+
+def _species_in(population_file, guid, name, first=False):
+    """ The species file of a population with that GUID (or name); with
+    'first' and neither of them, its first species. None when the population
+    cannot be read, does not list the species or its file is gone. """
+    s = _listed(_population_species(population_file) or [], guid, name, first)
+    path = os.path.join(os.path.dirname(population_file), s['path']) if s else None
+    return path if path and os.path.exists(path) else None
 
 
 def _input_populations(job_folder, options):
@@ -174,14 +185,21 @@ def _species_before(job_folder, options, guid, name):
     name, taken: the job took it from another population), or None when the
     job made the species (from RELION particles).
 
-    It is the population the job worked on, if that one has the species.
-    Otherwise the job added the species: one taken from another population
-    (emw-warp-mtools_add_species) is the species named in the options, with
-    the GUID, and maybe the name, it had there. """
+    It is the population the job worked on, if that one lists the species
+    (also when the file of the species is gone there: that step has no
+    values). If it lists other species only, the job added this one: a
+    species taken from another population (emw-warp-mtools_add_species) is
+    the one named in the options, with the GUID, and maybe the name, it had
+    there. A population that is gone or cannot be read does not say which
+    of the two it is: the history ends at this job (None), it does not go
+    on with the species of the other population. """
     populations = dict(_input_populations(job_folder, options))
     taken_from = populations.pop(SPECIES_POPULATION, None)
     for population in populations.values():
-        if _species_in(population, guid, name):
+        species = _population_species(population)
+        if species is None:
+            return None
+        if _listed(species, guid, name):
             return population, guid, name, False
     # (a job saved before the choice existed only has the population when
     # the species was taken from it)

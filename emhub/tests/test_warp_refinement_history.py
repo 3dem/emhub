@@ -9,6 +9,7 @@ Author: Daniel Marchan Torres
 """
 
 import os
+import shutil
 import tempfile
 import unittest
 
@@ -153,6 +154,34 @@ class TestRefinementHistory(unittest.TestCase):
         self.assertEqual(self.history('WarpMSubset/job007', RIBO, 'Ribo'), [
             ('WarpMCreatePopulation/job003', 'Create population', 'r1'),
             ('WarpMCore/job004', 'M refinement', 'r2'),
+            ('WarpMAddSpecies/job005', 'Add species', 'r2'),
+            ('WarpMCore/job006', 'M refinement', 'r3'),
+            ('WarpMSubset/job007', 'Subset species', 'r3')])
+
+    def test_worked_population_gone(self):
+        """ Without the population the job worked on, the history of one of
+        its species ends at that job: it does not go on with the species of
+        the population another one was taken from. """
+        shutil.rmtree(self.path('WarpMCore/job004'))
+        self.assertEqual(self.history('WarpMSubset/job007', RIBO, 'Ribo'), [
+            ('WarpMAddSpecies/job005', 'Add species', 'r2'),
+            ('WarpMCore/job006', 'M refinement', 'r3'),
+            ('WarpMSubset/job007', 'Subset species', 'r3')])
+        # Not a population file
+        os.makedirs(self.path('WarpMCore/job004/m'))
+        with open(self.path('WarpMCore/job004/m/Ribo.population'), 'w') as f:
+            f.write('<Population>')
+        self.assertEqual(
+            [s[0] for s in self.history('WarpMSubset/job007', RIBO, 'Ribo')],
+            ['WarpMAddSpecies/job005', 'WarpMCore/job006', 'WarpMSubset/job007'])
+
+    def test_species_file_gone(self):
+        """ A species the worked population lists is followed there, also
+        when its file is gone: that step has no values. """
+        os.remove(self.path(f'WarpMCore/job004/m/species/Ribo_{RIBO}/Ribo.species'))
+        self.assertEqual(self.history('WarpMSubset/job007', RIBO, 'Ribo'), [
+            ('WarpMCreatePopulation/job003', 'Create population', 'r1'),
+            ('WarpMCore/job004', 'M refinement', ''),
             ('WarpMAddSpecies/job005', 'Add species', 'r2'),
             ('WarpMCore/job006', 'M refinement', 'r3'),
             ('WarpMSubset/job007', 'Subset species', 'r3')])
