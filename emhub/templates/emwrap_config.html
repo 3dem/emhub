@@ -216,7 +216,7 @@
                     <tr class="{{ 'mp-warn' if row.parseError }}">
                         <td class="mp-mono">{{ row.name }}</td>
                         <td class="mp-mono mp-small" style="word-break: break-all">{{ row.path }}
-                            {% if row.parseError %}<div class="mp-small" style="color: #c01f2f">{{ row.parseError }}</div>{% endif %}</td>
+                            {% if row.parseError %}<div class="mp-small mp-danger" style="white-space: normal; padding: 1px 6px; border-radius: 4px; margin-top: 3px">{{ row.parseError }}</div>{% endif %}</td>
                         <td>{% if row.parseError %}{{ badge('error', 'Invalid JSON') }}{% endif %}
                             {{ origin('builtin+site' if row.overrides else row.category) }}</td>
                         <td class="rw-actions">
