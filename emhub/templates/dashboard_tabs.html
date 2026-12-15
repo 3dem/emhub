@@ -1,0 +1,66 @@
+{#
+  Header of the instruments panel of the dashboard: a tab for each dashboard
+  of config:resources (when there is more than one) and the week selector.
+  Expects: dashboard_tabs, dashboard_id, week_info; optional dashboard_title.
+  Use inside <div class="dn-panel"> and lay the cards in <div class="dn-instrument-grid">.
+#}
+<style>
+.dn-panel { background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; color: #2e2f39; }
+.dn-tabbar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 16px; padding: 0 18px; border-bottom: 1px solid #eceef4; }
+.dn-tabs { display: flex; flex-wrap: wrap; }
+.dn-tab { display: inline-flex; align-items: center; gap: 10px; padding: 12px 4px 11px; margin-right: 22px; color: #71748d;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.dn-tab:hover { color: #2e2f39; text-decoration: none; }
+.dn-tab.active { color: #2e2f39; border-bottom-color: #5969ff; }
+.dn-tab-name { font-size: 15px; font-weight: 600; }
+.dn-panel-title { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    margin: 0; padding: 16px 0; }
+.dn-faces { display: inline-flex; padding-left: 7px; }
+.dn-faces span { width: 26px; height: 26px; border-radius: 50%; background: #f5f6fa; border: 2px solid #fff; margin-left: -7px;
+    display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
+.dn-faces img { max-width: 19px; max-height: 19px; }
+.dn-count { font-size: 12px; border-radius: 10px; padding: 0 7px; background: #f0f1f6; color: #71748d; }
+.dn-tab.active .dn-count { background: #eef0ff; color: #4453d6; }
+.dn-week { margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 9px 0; font-size: 14px; }
+.dn-week-dates { color: #71748d; }
+.dn-thisweek { font-size: 11px; font-weight: 600; border-radius: 10px; padding: 1px 8px; background: #eef0ff; color: #4453d6; white-space: nowrap; }
+.dn-goto { background: #f0f1f6; color: #71748d; }
+.dn-goto:hover { color: #4453d6; text-decoration: none; }
+.dn-instrument-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 14px;
+    padding: 14px 18px 18px; align-items: start; }
+.dn-instrument-grid.dn-single { grid-template-columns: minmax(0, 1fr); }
+</style>
+
+{% set wargs = {'dashboard_id': dashboard_id} if dashboard_id else {} %}
+<div class="dn-tabbar">
+    {% if dashboard_tabs|length > 1 %}
+        <div class="dn-tabs" role="tablist" aria-label="Dashboards">
+            {% for d in dashboard_tabs %}
+                {% set active = d['id'] == dashboard_id %}
+                <a role="tab" class="dn-tab{{ ' active' if active }}" aria-selected="{{ 'true' if active else 'false' }}"
+                   href="{{ url_for_content('dashboard', dashboard_id=d['id'], date=week_info.date_str) }}">
+                    <span class="dn-faces">
+                        {% for img in d['images'] %}<span><img src="{{ img }}" alt="" onerror="this.parentNode.remove()"></span>{% endfor %}
+                    </span>
+                    <span class="dn-tab-name">{{ d['name'] }}</span>
+                    <span class="dn-count">{{ d['count'] }}</span>
+                </a>
+            {% endfor %}
+        </div>
+    {% else %}
+        <h3 class="dn-panel-title">{{ dashboard_title or 'Instruments' }}</h3>
+    {% endif %}
+    <div class="dn-week">
+        <a class="btn btn-light border btn-sm" href="{{ url_for_content('dashboard', date=week_info.prev_str, **wargs) }}"
+           title="Previous week" aria-label="Previous week"><i class="fas fa-chevron-left"></i></a>
+        <span><b>Week {{ week_info.number }}</b> <span class="dn-week-dates">· {{ week_info.dates }}</span></span>
+        {% if week_info.offset == 0 %}
+            <span class="dn-thisweek">This week</span>
+        {% else %}
+            <a class="dn-thisweek dn-goto" href="{{ url_for_content('dashboard', **wargs) }}"
+               title="Back to this week">{{ '%+d'|format(week_info.offset) }} {{ 'week' if week_info.offset|abs == 1 else 'weeks' }} · This week</a>
+        {% endif %}
+        <a class="btn btn-light border btn-sm" href="{{ url_for_content('dashboard', date=week_info.next_str, **wargs) }}"
+           title="Next week" aria-label="Next week"><i class="fas fa-chevron-right"></i></a>
+    </div>
+</div>

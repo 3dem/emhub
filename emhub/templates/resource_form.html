@@ -1,54 +1,197 @@
-<!-- ============================================================== -->
-<!-- Resource Modal Content -->
-<!-- ============================================================== -->
-{% set readonly = '' if current_user.is_manager else 'readonly' %}
-{% set disabled = '' if current_user.is_manager else 'disabled' %}
+{# Resource dialog (content 'resource_form' in dc_bookings.py, opened with
+   showResource from the Resources page), layout of the Booking dialog:
+   General panel and a Booking rules panel. Inputs are read by
+   onResourceOkButtonClick (emhub_forms.js) with their data-key, the image
+   file with getFilesFromForm ('image--file'). Only managers can modify it. #}
+{% set is_manager = current_user.is_manager %}
+{% set is_new = not resource.id %}
+{% set ro = '' if is_manager else 'readonly' %}
+{% set dis = '' if is_manager else 'disabled' %}
 
-  <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3 class="modal-title" id="resource-modal-title"> Resource (id={{ resource.id }}) </h3>
-        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-          <span aria-hidden="true">&times;</span>
-        </button>
-      </div>
-      <div class="modal-body">
-        <div class="row">
-            <!-- Resource Form -->
-            <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <form id="resource-form" data-parsley-validate="" novalidate="">
+{% macro label(title, for_id='') -%}
+    <label class="rf-label" {% if for_id %}for="{{ for_id }}"{% endif %}>{{ title }}</label>
+{%- endmacro %}
 
-                    <input type="hidden" id="resource-id" name="resource-id" value="{{ resource.id }}">
-
-                    {% include 'dynamic_form_params.html' %}
-                </form>
-            </div>
-            <!-- end Resource Form -->
+{% macro unit_input(key, title, unit) -%}
+    <div>
+        {{ label(title, 'resource-' + key) }}
+        <div class="input-group input-group-sm">
+            <input type="text" class="form-control" id="resource-{{ key }}" data-key="{{ key }}" value="{{ resource[key] if resource[key] is not none else '' }}" {{ ro }}>
+            <div class="input-group-append"><span class="input-group-text">{{ unit }}</span></div>
         </div>
-      </div>
+    </div>
+{%- endmacro %}
 
-      <div class="modal-footer">
-          {% if current_user.is_manager %}
-            <button type="button" id="resource-btn-cancel"  class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
-              {% set buttonLabel = 'Update' if resource.id else 'Create'  %}
-            <button type="button" id="resource-btn-ok" class="btn btn-outline-dark" onclick="javascript: onResourceOkButtonClick()">{{ buttonLabel }}</button>
-          {% else %}
-              <button type="button" id="resource-btn-ok"  class="btn btn-outline-secondary" data-dismiss="modal">OK</button>
-          {% endif %}
-      </div>
+<div class="modal-dialog modal-dialog-centered modal-lg rf-form" role="document" style="max-width: 980px">
+  <div class="modal-content">
+
+    <style>
+    .rf-form .modal-header { padding: 12px 20px; }
+    .rf-form .modal-body { padding: 16px 20px; max-height: calc(100vh - 170px); overflow-y: auto; }
+    .rf-form .modal-footer { padding: 10px 20px; }
+    .rf-form .rf-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin-bottom: 4px; }
+    .rf-form .rf-sub { font-size: 13px; color: #71748d; margin-top: 2px; }
+    .rf-form .rf-panels { display: flex; gap: 16px; align-items: stretch; }
+    .rf-form .rf-panel { flex: 1 1 0; min-width: 0; border: 1px solid #e6e6f2; border-radius: 6px; padding: 14px 16px; }
+    .rf-form .rf-panel-title { margin: 0 0 12px 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #3d405c; }
+    .rf-form .rf-rules { flex: 0 0 340px; background: #fafafb; }
+    .rf-form .rf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+    .rf-form .rf-span2 { grid-column: span 2; }
+    .rf-form .form-control { height: 32px; font-size: 13px; padding: 4px 10px; }
+    .rf-form .form-control[readonly] { background: #f3f3f7; }
+    .rf-form .input-group-text { font-size: 12px; color: #71748d; background: #f3f3f7; }
+    .rf-form .rf-status { display: inline-flex; border: 1px solid #d5d8e3; border-radius: 6px; overflow: hidden; height: 32px; }
+    .rf-form .rf-status input { position: absolute; opacity: 0; pointer-events: none; }
+    .rf-form .rf-status label { margin: 0; padding: 0 14px; display: flex; align-items: center; font-size: 13px; color: #555872; background: #fff; cursor: pointer; }
+    .rf-form .rf-status label + input + label { border-left: 1px solid #d5d8e3; }
+    .rf-form .rf-status input:checked + label { font-weight: 600; }
+    .rf-form .rf-status input[value="active"]:checked + label { background: #dff3e4; color: #1d6b34; }
+    .rf-form .rf-status input[value="inactive"]:checked + label { background: #eceef4; color: #3d405c; }
+    .rf-form .rf-status input:focus-visible + label { outline: 2px solid #9aa3f5; outline-offset: -2px; }
+    .rf-form .rf-color { position: relative; }
+    .rf-form .rf-color .form-control { padding-left: 34px; }
+    .rf-form .rf-swatch { position: absolute; left: 9px; top: 8px; width: 16px; height: 16px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .1); }
+    .rf-form .rf-image { display: flex; align-items: center; gap: 10px; }
+    .rf-form .rf-thumb { width: 64px; height: 64px; flex: none; border: 1px solid #d5d8e3; border-radius: 8px; background: #fafafb; padding: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #9a9db3; cursor: pointer; }
+    .rf-form .rf-thumb:hover { border-color: #9aa3f5; }
+    .rf-form .rf-thumb:disabled { cursor: default; }
+    .rf-form .rf-thumb img { width: 100%; height: 100%; object-fit: contain; }
+    .rf-form .rf-image .rf-name { font-size: 12px; color: #71748d; word-break: break-all; }
+    .rf-form .rf-checks { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+    </style>
+
+    <!-- Modal header -->
+    <div class="modal-header">
+        <div style="min-width: 0">
+            <h3 class="modal-title" id="resource-modal-title">{{ 'New resource' if is_new else 'Resource (Id = %s)'|format(resource.id) }}{{ ' READ-ONLY' if not is_manager else '' }}</h3>
+            {% if resource.name %}<div class="rf-sub">{{ resource.name }}{% if resource.tags %} &middot; {{ resource.tags }}{% endif %}</div>{% endif %}
+        </div>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span>
+        </button>
+    </div>
+
+    <!-- Modal body -->
+    <div class="modal-body">
+    <form id="resource-form" data-parsley-validate="" novalidate="" onsubmit="return false;">
+        <input type="hidden" id="resource-id" name="resource-id" value="{{ resource.id }}">
+
+        <div class="rf-panels">
+            <!-- General -->
+            <section class="rf-panel" aria-label="General">
+                <h4 class="rf-panel-title">General</h4>
+                <div class="rf-grid">
+                    <div>
+                        {{ label('Name', 'resource-name') }}
+                        <input type="text" class="form-control" id="resource-name" data-key="name" value="{{ resource.name }}" placeholder="e.g. Krios01" {{ ro }}>
+                    </div>
+                    <div>
+                        {{ label('Status') }}
+                        <div class="rf-status" role="radiogroup" aria-label="Status">
+                            {% for s in ['active', 'inactive'] %}
+                                <input type="radio" name="resource-status" id="resource-status-{{ s }}" value="{{ s }}" data-key="status" {{ 'checked' if resource.status == s }} {{ dis }}>
+                                <label for="resource-status-{{ s }}">{{ s|capitalize }}</label>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    <div class="rf-span2">
+                        {{ label('Tags', 'resource-tags') }}
+                        <input type="text" class="form-control" id="resource-tags" data-key="tags" value="{{ resource.tags }}" placeholder="Space separated, e.g. microscope krios" {{ ro }}>
+                    </div>
+                    <div>
+                        {{ label('Color', 'resource-color') }}
+                        <div class="rf-color">
+                            <span class="rf-swatch" id="resource-color-swatch" style="background: {{ resource.color }}"></span>
+                            <input type="text" class="form-control" id="resource-color" data-key="color" value="{{ resource.color }}" placeholder="rgba(58, 186, 232, 1.0)" {{ ro }}
+                                   oninput="$('#resource-color-swatch').css('background', this.value)">
+                        </div>
+                    </div>
+                    <div>
+                        {{ label('Icon image') }}
+                        <div class="rf-image">
+                            <button type="button" class="rf-thumb" id="image--thumb" title="Change image" aria-label="Change image" {{ dis }}
+                                    onclick="filebrowser_onBrowse(document.getElementById('image--browse'))">
+                                {% if image_url %}<img src="{{ image_url }}" alt="">{% else %}<i class="far fa-image fa-lg" aria-hidden="true"></i>{% endif %}
+                            </button>
+                            <div style="min-width: 0">
+                                {% if is_manager %}
+                                    <button type="button" class="btn btn-outline-dark btn-sm" id="image--browse" onclick="filebrowser_onBrowse(this)">Change image&hellip;</button>
+                                    <button type="button" class="btn btn-link btn-sm text-danger px-1" id="image--clear" onclick="resourceImageClear()" {{ 'hidden' if not resource.image }}>Remove</button>
+                                {% endif %}
+                                <div class="rf-name" id="image--name">{{ resource.image or 'No image' }}</div>
+                            </div>
+                            <input type="hidden" id="image--text" data-key="image" value="{{ resource.image }}">
+                            <input type="file" id="image--file" accept="image/*" hidden>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Booking rules -->
+            <section class="rf-panel rf-rules" aria-label="Booking rules">
+                <h4 class="rf-panel-title">Booking rules</h4>
+                <div class="rf-grid">
+                    {{ unit_input('latest_cancellation', 'Latest cancellation', 'h before') }}
+                    {{ unit_input('daily_cost', 'Daily cost', currency ~ '/day') }}
+                    {{ unit_input('min_booking', 'Minimum booking', 'hours') }}
+                    {{ unit_input('max_booking', 'Maximum booking', 'hours') }}
+                    <div class="rf-span2 rf-checks mt-1">
+                        <label class="custom-control custom-checkbox mb-0">
+                            <input type="checkbox" class="custom-control-input" data-key="requires_slot" {{ 'checked' if resource.requires_slot }} {{ dis }}><span class="custom-control-label">Requires slot</span>
+                        </label>
+                        <label class="custom-control custom-checkbox mb-0">
+                            <input type="checkbox" class="custom-control-input" data-key="requires_application" {{ 'checked' if resource.requires_application }} {{ dis }}><span class="custom-control-label">Requires application</span>
+                        </label>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </form>
+    </div>
+
+    <!-- Modal footer -->
+    <div class="modal-footer">
+        {% if is_manager %}
+            <button type="button" id="resource-btn-cancel" class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
+            {% if not is_new %}
+                <button type="button" id="resource-btn-delete" class="btn btn-outline-danger" onclick="deleteResource({{ resource.id }})">Delete</button>
+            {% endif %}
+            <button type="button" id="resource-btn-ok" class="btn btn-outline-dark" onclick="onResourceOkButtonClick()">{{ 'Create' if is_new else 'Update' }}</button>
+        {% else %}
+            <button type="button" id="resource-btn-ok" class="btn btn-outline-secondary" data-dismiss="modal">Close</button>
+        {% endif %}
     </div>
   </div>
-<!-- ============================================================== -->
-<!-- End of Resource Modal Content -->
-<!-- ============================================================== -->
+</div>
 
 <script>
+    /** Show the thumbnail of the selected image file (the file is uploaded
+     * when the resource is saved). */
+    function resourceImageSelected(input) {
+        if (!input.files || !input.files[0])
+            return;
+        var file = input.files[0];
+        $('#image--text').val(file.name);
+        $('#image--name').text(file.name);
+        $('#image--clear').prop('hidden', false);
+        var reader = new FileReader();
+        reader.onload = function (e) {
+            $('#image--thumb').empty().append($('<img alt="">').attr('src', e.target.result));
+        };
+        reader.readAsDataURL(file);
+    }
 
-(function(window, document, $, undefined) {
-"use strict";
+    /** Remove the image of the resource (and a selected file). */
+    function resourceImageClear() {
+        $('#image--file').val('');
+        $('#image--text').val('');
+        $('#image--name').text('No image');
+        $('#image--clear').prop('hidden', true);
+        $('#image--thumb').html('<i class="far fa-image fa-lg" aria-hidden="true"></i>');
+    }
 
-    $('select').selectpicker();
-
+    (function(window, document, $, undefined) {
+    "use strict";
+    $('#image--file').on('change', function () { resourceImageSelected(this); });
 })(window, document, window.jQuery);
-
 </script>

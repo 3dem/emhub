@@ -1,71 +1,60 @@
-
-<div class="container-fluid dashboard-content">
-    <!-- Header -->
-    {% set title = "Worker Frames " %}
+{# Frames folders of each microscope (System > Workers > Frames): disk usage
+   and the folders written by the microscope, as reported by the workers. #}
+<div class="container-fluid dashboard-content mp-page">
+    {% set title = "Frames folders" %}
     {% include 'include_header.html' %}
 
-    <!-- workers row -->
-    <div class="row col-12 m-0 p-0" id="workers_frames_content">
-
-
 {% if current_user.is_admin %}
+    {% set workers_view = 'workers_frames' %}
+    <div class="mp-bar">
+        {% include 'workers_nav.html' %}
+        <span class="mp-small">Folders written by each microscope, newest first, as reported by the frames workers.</span>
+    </div>
 
-
-{% for mic, info in folderGroups.items() %}
-    <div class="col-auto mb-4" style="min-width: 600px">
-
-    <div class="card">
-        <div class="card-header">
-           <div class="row">
-               <h3 class="col-3">Frames: {{ mic }}</h3>
-               <h3 class="col-4">{{ info['frames'] if info['frames'] is string else info['frames']|join(', ') }}</h3>
-               {% if info['usage'] %}
-                   {% set u = info['usage']['used'] %}
-                   {% set t = info['usage']['total'] %}
-                   {% set p = '%0.f' % (u * 100.0 / t) %}
-                   <h3 class="col-4">Used: {{ u|pretty_size }} of {{ t|pretty_size }} ({{ p }} %)</h3>
-               {% endif %}
-           </div>
-        </div>
-        <div class="card-body p-0">
-
-            <div class="table-responsive">
-                <table class="table">
-                    <thead class="bg-light">
-                    <tr class="border-0">
-                        <th class="border-0">modified (ts)</th>
-                        <th class="border-0">name</th>
-                        <th class="border-0">root</th>
-                        <th class="border-0">movies</th>
-                        <th class="border-0">size</th>
-                    </tr>
-                    </thead>
+    <div class="mp-grid">
+    {% for mic, info in folderGroups.items() %}
+        {% set frames = info['frames'] if info['frames'] is string else info['frames']|join(', ') %}
+        <div class="mp-panel">
+            <div class="mp-ptitle">{{ mic }}
+                <span class="mp-plain mp-mono mp-muted text-truncate" title="{{ frames }}">{{ frames }}</span>
+                <span class="mp-spacer mp-plain mp-small" style="white-space: nowrap">{{ info['entries']|length }} folder{{ 's' if info['entries']|length != 1 }}</span>
+            </div>
+            {% if info['usage'] and info['usage']['total'] %}
+                {% set u = info['usage']['used'] %}
+                {% set t = info['usage']['total'] %}
+                {% set p = u * 100.0 / t %}
+                {% set color = '#d6202f' if p > 85 else '#f0a500' if p > 75 else '#21ae41' %}
+                <div class="d-flex align-items-center mb-2" style="gap: 8px" title="Disk usage of the frames folder">
+                    <div class="mp-usage"><div style="width: {{ '%.0f'|format(p) }}%; background: {{ color }}"></div></div>
+                    <span class="mp-small" style="white-space: nowrap">{{ u|pretty_size }} of {{ t|pretty_size }} · <b style="color: {{ color }}">{{ '%.0f'|format(p) }}%</b></span>
+                </div>
+            {% endif %}
+            {% if info['entries'] %}
+                <div style="max-height: 340px; overflow-y: auto">
+                <table class="mp-table">
+                    <thead><tr><th>Folder</th><th>Modified</th><th class="num">Movies</th><th class="num">Size</th></tr></thead>
                     <tbody>
-                        {% for entry in info['entries'] %}
-                            <tr>
-                                <td>{{ entry['modified']|pretty_date }} ({{ entry['modified']|pretty_elapsed }})</td>
-                                <td>{{ entry['name'] }}</td>
-                                <td>{{ entry['root'] }}</td>
-                                <td>{{ entry.get('movies', '') }}</td>
-                                <td>{{ entry['size']|pretty_size }}</td>
-                            </tr>
-                        {% endfor %}
-
+                    {% for entry in info['entries'] %}
+                        <tr>
+                            <td class="mp-mono" title="{{ entry['root'] }}/{{ entry['name'] }}">{{ entry['name'] }}
+                                <div class="mp-small" style="font-family: inherit">{{ entry['root'] }}</div></td>
+                            <td style="white-space: nowrap" title="{{ entry['modified']|pretty_date }}">{{ entry['modified']|pretty_elapsed }}</td>
+                            <td class="num">{{ '{:,}'.format(entry['movies']) if entry.get('movies') is number else entry.get('movies', '') }}</td>
+                            <td class="num">{{ entry['size']|pretty_size }}</td>
+                        </tr>
+                    {% endfor %}
                     </tbody>
                 </table>
-            </div>
-
+                </div>
+            {% else %}
+                <div class="mp-empty">No folders reported.</div>
+            {% endif %}
         </div>
+    {% else %}
+        <div class="mp-panel mp-empty">No microscopes in config:sessions (acquisition).</div>
+    {% endfor %}
     </div>
-
-        </div>
-
-{% endfor %}
-
+{% else %}
+    <div class="mp-panel mp-empty">Only administrators can see the frames folders.</div>
 {% endif %}
-
-
-    </div>
-
 </div>
-

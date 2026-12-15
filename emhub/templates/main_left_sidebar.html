@@ -34,6 +34,13 @@
                                     <i class="fas fa-clipboard-list"></i>Sessions</a>
                             </li>
 
+                            {% if view_issue_report %}
+                            <li class="nav-item">
+                                <a class="nav-link" href="javascript:showIssueReport()">
+                                    <i class="fas fa-life-ring"></i>Instrument Help</a>
+                            </li>
+                            {% endif %}
+
                             <li class="nav-item">
                                 <a class="nav-link" href="{{ url_for_content('applications') }}">
                                     <i class="fas fa-rocket"></i>Applications</a>
@@ -53,6 +60,9 @@
                                 <ul class="nav flex-column">
                                     <li class="nav-item">
                                         <a class="nav-link" href="{{ url_for_content('report_microscopes_usage') }}">Microscopes Usage</a>
+                                    </li>
+                                    <li class="nav-item">
+                                        <a class="nav-link" href="{{ url_for_content('report_labs_activity') }}">Labs Activity</a>
                                     </li>
 
                                     <li class="nav-item">
@@ -102,23 +112,21 @@
                         <ul class="nav flex-column submenu">
 
                             <!-- Users -->
-                            <a class="nav-link" href="#" data-toggle="collapse" aria-expanded="false" data-target="#submenu-users" aria-controls="submenu-users">
-                                    <i class="fas fa-f fa-users"></i>Users</a>
-                            <div id="submenu-users" class="collapse submenu" style="">
-                                <ul class="nav flex-column">
-                                    <li class="nav-item">
-                                        <a class="nav-link" href="{{ url_for_content('users_list') }}">All Users List</a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link" href="{{ url_for_content('users_groups') }}">User Groups</a>
-                                    </li>
-                                </ul>
-                            </div>
+                            <li class="nav-item">
+                                <a class="nav-link" href="{{ url_for_content('users_list') }}">
+                                    <i class="fas fa-users"></i>Users</a>
+                            </li>
 
                             <!-- Resources -->
                             <li class="nav-item">
                                 <a class="nav-link" href="{{ url_for_content('resources_list') }}">
                                     <i class="fas fa-boxes"></i>Resources</a>
+                            </li>
+
+                            <!-- Notifications -->
+                            <li class="nav-item">
+                                <a class="nav-link" href="{{ url_for_content('notifications') }}">
+                                    <i class="fas fa-envelope"></i>Notifications</a>
                             </li>
 
                             <!-- Logs -->

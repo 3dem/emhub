@@ -1,18 +1,7 @@
-
-<div class="container-fluid dashboard-content">
-    <!-- Header -->
-    {% set title = "Session Log " %}
-    {% set navigation = [('Sessions', url_for_content('sessions_list')), (session.shortname, '')] %}
-    {% include 'include_header.html' %}
-
-    <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12" id="session_content">
-       {% include "log_events.html" %}
-    </div>
-{#    <div class="row col-6">#}
-{#        <div class="row col-12"><h5 id="reload_label">Reloading in seconds</h5></div>#}
-{#    </div>#}
-
+{# Session log (from the session data card): the events of the session tasks
+   (log:session:<id> in Redis), newest first. #}
+<div class="container-fluid dashboard-content mp-page">
+    {% set session_view = 'log' %}
+    {% include 'session_admin_nav.html' %}
+    {% include 'log_events.html' %}
 </div>
-
-
-

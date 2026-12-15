@@ -1,3 +1,5 @@
+{# The Workflows page shows these in its editor bar (workflow_bar) #}
+{% if not workflow_bar %}
 <div class="mb-2">
   <small class="text-muted">
   Editing workflow template <code>{{ workflow_file }}</code>
@@ -6,6 +8,7 @@
   {% endif %}
   </small>
 </div>
+{% endif %}
 
 {% set card_extra_class = '' %}
 {% include 'project_widget_shell.html' %}

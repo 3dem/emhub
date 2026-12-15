@@ -18,6 +18,7 @@ export type NodeMenuItemId =
   | "manageTags"
   | "export"
   | "computingSummary"
+  | "newProject"
   | "upload"
   | "nextSteps";
 

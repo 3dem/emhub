@@ -43,6 +43,9 @@ from emtools.metadata import Bins, TsBins, EPU, StarFile
 from emtools.image import Thumbnail
 
 from .dc_tomo_otf import is_tomo_otf_session
+from .project_activity import split_days
+from .report_sessions import session_people
+from emhub.utils import shortname
 
 
 def register_content(dc):
@@ -97,6 +100,7 @@ def register_content(dc):
     @dc.content
     def session_default(**kwargs):
         session = dc.app.dm.get_session_by(id=kwargs['session_id'])
+        dc.app.dm.check_session_access(session)
         otf_status = session.otf_status
 
         if not session.otf_path or not otf_status or otf_status == 'created':
@@ -112,6 +116,7 @@ def register_content(dc):
     @dc.content
     def session_live(**kwargs):
         session = dc.app.dm.get_session_by(id=kwargs['session_id'])
+        dc.app.dm.check_session_access(session)
         otf = session.extra['otf']
         if not session.data_path:
             raise Exception(f"Session '{session.name}' has no OTF project yet "
@@ -119,17 +124,7 @@ def register_content(dc):
                             f"status: {otf.get('status') or 'not created'}).")
         data = {'s': session}
 
-        if 'tomo' in otf:
-            data['tomo'] = True
-            data['tomo_session'] = {
-                'path': otf['path'],
-                'tomograms': "External/job001/warp_tomostar",
-                'reconstruction': "External/job001/warp_tiltseries/reconstruction",
-                'picking': "External/job002"
-            }
-            data.update(dc.get_data('tomo_session_content',
-                                    tomo_session=json.dumps(data['tomo_session'])))
-        elif is_tomo_otf_session(session):
+        if is_tomo_otf_session(session):
             # Tomo OTF from emwrap (session.json with otf_type = 'tomo'),
             # shown with the on-the-fly CryoET dashboard
             data['tomo_live'] = True
@@ -148,17 +143,15 @@ def register_content(dc):
         session_id = kwargs['session_id']
         dm = dc.app.dm  # shortcut
         session = dm.get_session_by(id=session_id)
+        dm.check_session_access(session)
         session_extra_form = None
 
         if b := session.booking:
-            a = b.application
             rname = b.resource.name
             session_extra_form = dm.get_session_form(rname)
             if session_extra_form:
                 dc.set_form_values(session_extra_form, session.extra.get('data', {}))
                 #dc.load_form_content(session_extra_form, tdata)
-            if not (a is None or a.allows_access(dc.app.user)):
-                raise Exception("You do not have access to this session information. ")
 
         # Try to get deletion days (used in SLL based on session name code)
         days = dm.get_session_data_deletion(session.name[:3])
@@ -182,12 +175,14 @@ def register_content(dc):
 
         plot = kwargs['plot']
         data = {'plot_data': [],
+                'plot_labels': [],
                 'plot_key': plot
                 }
 
         if project.exists():
             if plot == 'imported':
-                items = [{'ts': ts} for ts in project.importTimestamps()]
+                items = sorted(({'ts': ts} for ts in project.importTimestamps()),
+                               key=lambda item: item['ts'])
 
             elif plot == 'aligned':
                 items = []
@@ -200,7 +195,25 @@ def register_content(dc):
             else:
                 raise Exception('Unknown plot type: ' + plot)
 
-            data['plot_data'] = TsBins(items).bins
+            if items:
+                counts = TsBins(items).bins
+                if len(counts) > 1 and counts[-1] == 0:
+                    counts = counts[:-1]  # the bin after the last delimiter
+                # One bin per hour from the first movie
+                first = dt.datetime.fromtimestamp(items[0]['ts'])
+                last = dt.datetime.fromtimestamp(items[-1]['ts'])
+                hours = [first + dt.timedelta(hours=i) for i in range(len(counts))]
+                data.update({
+                    'plot_data': counts,
+                    'plot_labels': [h.strftime('%H:%M') if i and h.day == hours[i - 1].day
+                                    else h.strftime('%b %d, %H:%M')
+                                    for i, h in enumerate(hours)],
+                    'plot_total': len(items),
+                    'plot_start': first.strftime('%b %d, %H:%M'),
+                    'plot_end': last.strftime('%b %d, %H:%M'),
+                    'plot_peak': max(counts),
+                    'plot_mean': round(len(items) / len(counts))
+                })
 
         return data
 
@@ -212,8 +225,13 @@ def register_content(dc):
     def session_micrographs(**kwargs):
         data = session_live(**kwargs)
         # Same parameters as the session micrograph card: the micrographs
-        # are loaded from the CTF run (cached JPEG thumbnails when available)
-        return {'micrographs': data['defocus'][:8],
+        # are loaded from the CTF run (cached JPEG thumbnails when available).
+        # The dialog shows pages of 8 micrographs, numbered 1..total in the
+        # micrographs table; mic_ids maps each number to the id to load it.
+        total = len(data.get('defocus', []))
+        return {'micrographs_total': total,
+                'mic_ids': data.get('micIds') or list(range(1, total + 1)),
+                'page_size': min(8, total),
                 'session_id': int(kwargs['session_id']),
                 'ctfs_run_id': data.get('ctfs_run_id', '')}
 
@@ -228,8 +246,9 @@ def register_content(dc):
         last 'days' days if that parameter is given.
 
         Sessions are returned as a list of plain dicts ('rows'), that the
-        template passes as JSON to DataTables, which only renders the rows
-        of the visible page (HTML for each row was too slow with all sessions).
+        template groups by month and renders with JS (HTML for each row
+        was too slow with all sessions). Dates, data and microscope days
+        are computed as in the Projects list (and its sessions dialog).
         """
         user = dc.app.user
         show_extra = 'extra' in kwargs and user.is_admin
@@ -256,54 +275,78 @@ def register_content(dc):
                 a = b.application
                 if a is None or a.allows_access(user):
                     # Non-managers only see the sessions of their lab
-                    if is_manager or user.same_pi(b.owner.get_pi()):
+                    # (booking owner's lab or the session owner's lab)
+                    if (is_manager or user.same_pi(b.owner.get_pi())
+                            or user.same_pi(s.owner)):
                         sessions.append(s)
 
         # Project of each session (same as s.project), resolved from ids
         projects = {p.id: p for p in dm.get_projects()}
         session_projects = dm.get_session_project_ids(sessions)
+        resources = {r.id: r for r in dm.get_resources()}
 
-        # Same filters and helpers used before in the template
-        filters = dc.app.jinja_env.filters
-        pretty_date = filters['pretty_date']
-        pretty_size = filters['pretty_size']
-        pairname = filters['pairname']
-        basename = filters['basename']
+        # Microscope days as in the Projects list: units of 24h of the
+        # booking (only resources with the days tag), split between all
+        # its sessions in half-day units, so the shares add up
+        display_table = dm.get_config('projects').get('display_table', {})
+        days_tag = display_table.get('resource_days_tag', 'instrument')
+        day_shares = {}
+        for b in {s.booking.id: s.booking for s in sessions}.values():
+            r = resources.get(b.resource_id)
+            b_days = (b.units(hours=24)
+                      if r is not None and days_tag in r.tags else 0)
+            day_shares.update(split_days(b_days, {bs.id: 1 for bs in b.session}))
 
+        pairname = dc.app.jinja_env.filters['pairname']
+
+        # Labs (PIs) with sessions, for the lab selector of managers
+        labs = {}
         rows = []
         for s in sessions:
             b = s.booking
             p = projects.get(session_projects[s.id])
+            r = resources.get(s.resource_id)
             extra = s.extra or {}
-            b_days = b.days
-            size = s.total_size
-            per_day = s.size / b_days if b_days > 0 else 0
+            exp = b.experiment or {}
+            date = s.start or b.start
+            local = dm.dt_as_local(date) if date else None
+            share = day_shares.get(s.id, 0)
+            owner = s.owner
+            pi = owner.get_pi() if owner else None
+            owner, staff = session_people(b)
+            if pi is not None and is_manager:
+                labs.setdefault(pi.id, {'name': pi.name, 'count': 0})
+                labs[pi.id]['count'] += 1
             row = {
                 'id': s.id,
                 'shortname': s.shortname,
-                'tomo': extra.get('session_type', '') == 'Tomography',
-                'start': s.start.isoformat() if s.start else '',
-                'start_str': pretty_date(s.start),
-                'resource': s.resource.name if s.resource else '',
-                'color': s.resource.color if s.resource else '',
-                'status': s.status,
-                'otf': f"{s.otf_status}: {basename(s.data_path)}",
-                'images': s.images,
-                'size': size,
-                'size_str': pretty_size(size),
-                'days': b_days,
-                'per_day': per_day,
-                'per_day_str': f"{pretty_size(per_day)} per/day" if b_days > 0 else '',
-                'booking_id': b.id,
+                'tomo': 'Tomography' in (extra.get('session_type', ''),
+                                         exp.get('session_type', '')),
+                'bsl2': bool(exp.get('bsl2', False)),
+                'date': local.isoformat() if local else '',
+                'month': local.strftime('%Y-%m') if local else '',
+                'month_label': local.strftime('%B %Y') if local else 'No date',
+                'day': local.strftime('%b %d') if local else '',
+                'time': local.strftime('%H:%M') if local else '',
+                'resource': r.name if r else '',
                 'project_id': p.id if p else None,
                 'project_active': p.status == 'active' if p else False,
-                'owner': pairname(b.owner),
-                'staff': s.operator.name if s.operator else '',
-                'acq': str(s.acquisition),
+                'owner': pairname(owner),
+                'owner_title': (owner.name + (f" · PI: {pi.name}" if pi and pi != owner else '')) if owner else '',
+                'staff': shortname(staff) if staff else '',
+                'staff_title': staff.name if staff else '',
+                'pi_id': pi.id if pi else None,
+                'booking_id': b.id,
+                'days': int(share) if share == int(share) else share,
+                'otf': s.otf_status,
+                'images': s.images or 0,
+                'size': s.size or 0,
             }
             if show_extra:
                 row['extra'] = str(s.extra)
             rows.append(row)
+
+        rows.sort(key=lambda row: (row['date'], row['id']), reverse=True)
 
         # URL templates, the JS replaces __ID__ with the item id
         url_for_content = dc.app.jinja_env.globals['url_for_content']
@@ -317,7 +360,13 @@ def register_content(dc):
             'rows': rows,
             'urls': urls,
             'days': days,
-            'show_extra': show_extra
+            'show_extra': show_extra,
+            'is_admin': user.is_admin,
+            # Lab selector (managers): {pi_id: {'name', 'count'}} by name,
+            # and the lab selected at load (pid parameter, 0 for all)
+            'labs': dict(sorted(labs.items(),
+                                key=lambda kv: kv[1]['name'].lower())),
+            'pid': int(kwargs.get('pid', 0) or 0) if is_manager else 0
         }
 
     @dc.content
@@ -401,6 +450,7 @@ def register_content(dc):
     @dc.content
     def session_flowchart(**kwargs):
         session = dc.app.dm.get_session_by(id=kwargs['session_id'])
+        dc.app.dm.check_session_access(session)
         data = processing_content(**kwargs)
         data['session'] = session
         return data
@@ -590,97 +640,6 @@ def register_content(dc):
             im255 = ((mrc.data - iMin) / (iMax - iMin) * 255).astype(np.uint8)
             data['array'] = base64.b64encode(im255).decode("utf-8")
             t.toc("Loaded array")
-
-        return data
-
-    @dc.content
-    def processing_population_content(**kwargs):
-        """Content for WarpPopulation view: list .mrc and .star files in a directory."""
-        population_path = kwargs.get('population_path') or kwargs.get('file_path', '')
-
-        from emtools.metadata import WarpPopulation
-        wp = WarpPopulation(population_path)
-        population_dir = os.path.dirname(population_path)
-        species_path = os.path.join(population_dir, os.path.dirname(wp.Species[0]['path']))
-        default_star = ''
-        default_mrc = ''
-        allowed_suffixes = ('.mrc', '.mrcs', '.star')
-        files = []
-        for name in sorted(os.listdir(species_path)):
-            if name.startswith('.'):
-                continue
-            path = os.path.join(species_path, name)
-            if not os.path.isfile(path):
-                continue
-            low = name.lower()
-            if low.endswith('.mrc') or low.endswith('.mrcs'):
-                t = 'mrc'   
-            elif low.endswith('.star'):
-                t = 'star'
-            else:
-                t = 'unknown'
-            
-            if name.endswith('fsc.star'):
-                default_star = path
-            elif name.endswith('filtsharp.mrc'):
-                default_mrc = path
-
-            files.append({'name': name, 'path': path, 'type': t})
-
-        return {
-            'population_path': species_path,
-            'files': files,
-            'default_star': default_star,
-            'default_mrc': default_mrc
-        }
-
-    @dc.content
-    def processing_tomogram_card(**kwargs):
-        if kwargs.get('aligned_stack'):
-            # Same stack viewer content as the OTF dashboard
-            from emhub.blueprints.api_viewers import build_aligned_stack_slider_pane_content
-            pane = build_aligned_stack_slider_pane_content(
-                kwargs['project_path'], kwargs['file_path'])
-            data = {
-                'file_path': kwargs['file_path'],
-                'slices': pane['slices'],
-                'slice_prefix': pane['sliderPrefix'],
-                'dimensions': pane['dimensions'],
-                'slice_dim': 512,
-                'coordinates': {'x': [], 'y': [], 'z': []}
-            }
-        else:
-            # Same slice builder as the OTF dashboard viewer, so both
-            # show identical images; this view keeps its slice step.
-            from emhub.blueprints.api_viewers import _volume_axis_slices
-            info_kwargs = dict(kwargs, volume_data='info')
-            data = processing_volume_card(**info_kwargs)
-
-            if 'slices' in kwargs.get('volume_data', 'info'):
-                axis = kwargs.get('axis', 'z')
-                step = int(kwargs.get('slice_step', 1))
-                with mrcfile.open(data['file_path'], permissive=True) as mrc:
-                    data['slices'] = {
-                        a: _volume_axis_slices(
-                            mrc, a, 0, int(data['slice_dim']),
-                            step=step, upright=True)[0]
-                        for a in 'xyz' if a in axis}
-                data['axis'] = axis
-
-            data['coordinates'] = {'x': [], 'y': [], 'z': []}
-
-            coords_set = kwargs.get('coords_set') or kwargs.get('output_path')
-            project_path = kwargs.get('project_path') or kwargs.get('root')
-            tomo_name = kwargs.get('tomo_name')
-
-            if coords_set and project_path and tomo_name:
-                from emhub.data.coords3d import load_tomogram_card_coordinates
-
-                data['coordinates'] = load_tomogram_card_coordinates(
-                    project_path,
-                    coords_set,
-                    tomo_name=tomo_name,
-                )
 
         return data
 

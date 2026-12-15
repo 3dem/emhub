@@ -1,0 +1,189 @@
+{# Insights of the issues of the selected logbooks (view 'insights' of the
+   Logbook entries page, in place of the entries table), from the Insights
+   page of 3dem/emhub#190. Data from issue_insights.py. #}
+{% set ins = insights %}
+{% set t = ins.totals %}
+
+{% macro days(v) -%}
+    {%- if v is none -%}n/a{%- elif v < 0.5 -%}same day{%- elif v < 1.5 -%}1 day{%- else -%}{{ '%.0f'|format(v) }} days{%- endif -%}
+{%- endmacro %}
+
+{% macro tile(label, value, note) -%}
+    <div class="lb-panel lbi-tile">
+        <div class="lbi-k">{{ label }}</div>
+        <div class="lbi-value">{{ value }}</div>
+        <div class="lbi-k lbi-note">{{ note }}</div>
+    </div>
+{%- endmacro %}
+
+{% macro hbars(pairs, unit, empty) -%}
+    {% if pairs %}
+        <div class="lbi-hbars">
+            {% for p in pairs %}
+                <div title="{{ p.label }}: {{ p.value }} {{ unit }}">
+                    <div class="d-flex justify-content-between" style="gap: 8px">
+                        <span class="lbi-ellipsis">{{ p.label }}</span><b class="lbi-num">{{ p.value }}</b></div>
+                    <div class="lbi-track"><div class="lbi-fill" style="width: {{ p.pct }}%"></div></div>
+                </div>
+            {% endfor %}
+        </div>
+    {% else %}<p class="lb-muted mb-0">{{ empty }}</p>{% endif %}
+{%- endmacro %}
+
+<style>
+.lbi-k { font-size: 12px; color: #71748d; }
+.lbi-note { font-size: 11.5px; }
+/* Six tiles in one row, or two rows of three (never one alone) */
+.lbi-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 1400px) { .lbi-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.lbi-tile { padding: 12px 14px; min-width: 0; }
+.lbi-value { font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; line-height: 1.3; color: #3d405c; font-variant-numeric: tabular-nums; }
+.lbi-row { display: grid; gap: 10px; }
+.lbi-card { padding: 12px 14px; min-width: 0; }
+.lbi-title { font-size: 13.5px; font-weight: 600; color: #3d405c; }
+.lbi-num { font-variant-numeric: tabular-nums; }
+.lbi-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.lbi-hbars { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.lbi-track { height: 8px; border-radius: 4px; background: #f0f1f6; margin-top: 3px; }
+.lbi-fill { height: 8px; border-radius: 4px; background: #5969ff; min-width: 2px; }
+.lbi-chart { position: relative; height: 150px; margin: 8px 0 0 22px; border-bottom: 1px solid #e4e6ef; }
+.lbi-grid { position: absolute; left: 0; right: 0; border-top: 1px solid #f0f1f6; }
+.lbi-grid span { position: absolute; left: -22px; top: -8px; width: 16px; text-align: right; font-size: 11px; color: #71748d; }
+.lbi-cols { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 4px; padding: 0 2px; }
+.lbi-col { flex: 1 1 0; height: 100%; display: flex; flex-direction: column-reverse; gap: 2px; }
+.lbi-col > div { border-radius: 3px; }
+.lbi-xlabels { display: flex; gap: 4px; margin: 4px 0 0 22px; padding: 0 2px; }
+.lbi-xlabels span { flex: 1 1 0; font-size: 11px; color: #71748d; text-align: center; white-space: nowrap; overflow: visible; }
+.lbi-seg-critical { background: #d6202f; } .lbi-seg-high { background: #3d405c; } .lbi-seg-medium { background: #8a8ea3; }
+.lbi-seg-low { background: #c9ccd8; } .lbi-seg-none { background: #e4e6ef; }
+.lbi-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: #71748d; }
+.lbi-age { display: flex; align-items: flex-end; gap: 10px; height: 120px; margin-top: 18px; border-bottom: 1px solid #e4e6ef; }
+.lbi-age > div { flex: 1 1 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
+.lbi-age b { font-size: 12px; margin-bottom: 3px; }
+.lbi-age .lbi-bar { width: 70%; background: #5969ff; border-radius: 4px 4px 0 0; }
+.lbi-agelabels { display: flex; gap: 10px; }
+.lbi-agelabels span { flex: 1 1 0; text-align: center; font-size: 11px; color: #71748d; white-space: nowrap; }
+.lbi-table { width: 100%; font-size: 12.5px; }
+.lbi-table th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    padding: 4px 6px; border-bottom: 1px solid #e4e6ef; }
+.lbi-table td { padding: 6px; border-top: 1px solid #f0f1f6; vertical-align: top; }
+.lbi-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+</style>
+
+<div class="d-flex flex-column" style="gap: 10px">
+    <div class="lbi-tiles">
+        {{ tile('Issues', t.issues, t.users ~ ' reported by users · ' ~ t.staff ~ ' by staff') }}
+        {{ tile('Open now', t.open, t.open_note or 'none open') }}
+        {{ tile('First staff response', days(t.response.median),
+                ('median · 90% within ' ~ days(t.response.p90) ~ ' (n=' ~ t.response.n ~ ')') if t.response.n else 'no user reports followed up') }}
+        {{ tile('Time to solve', days(t.solve.median), 'median of ' ~ t.solve.n ~ ' solved') }}
+        {{ tile('Per 100 booked h', t.per_100 if t.per_100 is not none else 'n/a',
+                'issues · ' ~ '{:,}'.format(t.booked_hours) ~ ' h booked') }}
+        {{ tile('Recurring problems', t.recurring, 'same area again within 30 days') }}
+    </div>
+
+    <div class="lbi-row" style="grid-template-columns: 1.55fr 1fr 0.75fr">
+        <div class="lb-panel lbi-card">
+            <div class="d-flex flex-wrap align-items-baseline justify-content-between" style="gap: 6px">
+                <div class="lbi-title">Issues per {{ ins.trend.unit }}, by urgency</div>
+                <div class="lbi-legend">
+                    {% for u in ['critical', 'high', 'medium', 'low'] %}<span><span class="lb-dot lb-{{ u }}"></span>{{ u|capitalize }}</span>{% endfor %}
+                    {% if ins.trend.no_status %}<span><span class="lb-dot lbi-seg-none"></span>No status</span>{% endif %}
+                </div>
+            </div>
+            <div class="lbi-chart" role="img" aria-label="Issues per {{ ins.trend.unit }} by urgency">
+                {% for tick in ins.trend.ticks %}
+                    <div class="lbi-grid" style="bottom: {{ 100 * tick / ins.trend.max }}%"><span>{{ tick }}</span></div>
+                {% endfor %}
+                <div class="lbi-cols">
+                    {% for b in ins.trend.bars %}
+                        <div class="lbi-col" title="{{ b.label }}: {{ b.total }} issues{% for sg in b.segments %}, {{ sg.value }} {{ sg.urgency }}{% endfor %}">
+                            {% for sg in b.segments %}<div class="lbi-seg-{{ sg.urgency }}" style="height: calc({{ sg.pct }}% - 2px)"></div>{% endfor %}
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="lbi-xlabels">
+                {% for b in ins.trend.bars %}<span>{{ b.label if b.show_label else '' }}</span>{% endfor %}
+            </div>
+        </div>
+        <div class="lb-panel lbi-card">
+            <div class="lbi-title mb-2">By problem area</div>
+            {{ hbars(ins.by_area, 'issues', 'No user reports in this period.') }}
+        </div>
+        <div class="lb-panel lbi-card">
+            <div class="lbi-title">Open issues by age</div>
+            <div class="lbi-age">
+                {% for a in ins.by_age %}
+                    <div title="{{ a.label }}: {{ a.value }} open"><b>{{ a.value }}</b><div class="lbi-bar" style="height: {{ a.pct }}%"></div></div>
+                {% endfor %}
+            </div>
+            <div class="lbi-agelabels">{% for a in ins.by_age %}<span>{{ a.label }}</span>{% endfor %}</div>
+        </div>
+    </div>
+
+    <div class="lbi-row" style="grid-template-columns: 0.8fr 1fr 1.25fr">
+        <div class="lb-panel lbi-card">
+            <div class="lbi-title mb-2">By lab <span class="lbi-k" style="font-weight: 400">· the reporter’s PI</span></div>
+            {{ hbars(ins.by_lab, 'issues', 'No user reports in this period.') }}
+        </div>
+        <div class="lb-panel lbi-card">
+            <div class="lbi-title mb-1">Recurring problems</div>
+            {% if ins.recurrence %}
+                <table class="lbi-table">
+                    <thead><tr>{% if not one_logbook %}<th>Logbook</th>{% endif %}<th>Problem area</th><th class="num">Issues</th><th class="num">Repeats</th></tr></thead>
+                    <tbody>
+                    {% for r in ins.recurrence %}
+                        <tr>{% if not one_logbook %}<td>{{ r.logbook }}</td>{% endif %}<td>{{ r.area }}</td><td class="num">{{ r.issues }}</td><td class="num">{{ r.repeats }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            {% else %}<p class="lb-muted mb-0">No repeated problems in this period.</p>{% endif %}
+            <div class="lbi-k lbi-note mt-1">Same problem area reported again within 30 days.</div>
+        </div>
+        <div class="lb-panel lbi-card">
+            <div class="lbi-title mb-1">Oldest open issues</div>
+            {% if ins.oldest_open %}
+                <table class="lbi-table">
+                    <thead><tr><th>Issue</th><th>Status</th><th class="num">Open since</th></tr></thead>
+                    <tbody>
+                    {% for i in ins.oldest_open %}
+                        <tr><td><a href="javascript:showEntryDialog({{ i.id }}, {{ i.logbook_id }}, null, 'view')">#{{ i.id }}</a>
+                                {{ i.title or '(no title)' }}{% if not one_logbook %} <span class="lb-muted">· {{ i.logbook }}</span>{% endif %}</td>
+                            <td style="white-space: nowrap"><span class="lb-dot lb-{{ i.status }}"></span>{{ i.status }}</td>
+                            <td class="num">{{ i.date.strftime('%Y/%m/%d') if i.date else '' }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            {% else %}<p class="lb-muted mb-0">No open issues.</p>{% endif %}
+        </div>
+    </div>
+
+    {% if ins.per_logbook %}
+        <div class="lb-panel lbi-card">
+            <div class="lbi-title mb-1">By logbook <span class="lbi-k" style="font-weight: 400">· compare rates, not counts: instruments are used differently</span></div>
+            <table class="lbi-table">
+                <thead><tr><th>Logbook</th><th class="num">Issues</th><th class="num">Open now</th><th class="num">Booked h</th>
+                    <th class="num">Per 100 booked h</th><th class="num">Time to solve</th></tr></thead>
+                <tbody>
+                {% for r in ins.per_logbook %}
+                    <tr><td>{{ r.name }}</td><td class="num">{{ r.issues }}</td><td class="num">{{ r.open }}</td>
+                        <td class="num">{{ '{:,}'.format(r.booked_hours) if r.booked_hours else '–' }}</td>
+                        <td class="num">{{ r.per_100 if r.per_100 is not none else '–' }}</td>
+                        <td class="num">{{ days(r.solve_days) if r.solve_days is not none else '–' }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% endif %}
+
+    <div class="lbi-k lbi-note">Times are in days: the history rows have a date, not a time. Not measured: downtime and
+        availability, vendor wait and root cause (the issue form has no fields for them yet).</div>
+</div>
+
+<script>
+    (function ($) {
+        // The period of the insights in the dates of the left panel
+        $('#lb-daterange').val({{ (start ~ ' - ' ~ end)|tojson }});
+    })(window.jQuery);
+</script>

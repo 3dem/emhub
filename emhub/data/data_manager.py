@@ -219,6 +219,7 @@ class DataManager(DbManager):
 
         # Initialize main database
         dbPath = os.path.join(dataPath, dbName)
+        self._dbPath = dbPath
         self.init_db(dbPath, cleanDb=cleanDb, create=create)
 
         self._lastSession = None
@@ -237,6 +238,18 @@ class DataManager(DbManager):
     def _create_models(self):
         """ Function called from the init_db method. """
         create_data_models(self)
+
+    def get_cluster_db(self):
+        """ Database with the history of the cluster usage
+        (emhub-cluster.sqlite, filled by emhub.data.cluster_snapshot),
+        or None if it does not exist yet. """
+        from .data_cluster import DataCluster, cluster_db_path
+        path = cluster_db_path(self._dbPath)
+        if not os.path.exists(path):
+            return None
+        if getattr(self, '_db_cluster', None) is None:
+            self._db_cluster = DataCluster(path)
+        return self._db_cluster
 
     def log(self, log_type, log_name, *args, **kwargs):
         log_user_id = None if self._user is None else self._user.id
@@ -347,7 +360,7 @@ class DataManager(DbManager):
     USER_SELF_FIELDS = {'id', 'name', 'phone', 'password', 'profile_image',
                         'extra', 'log_operation'}
     # Keys in User.extra that only managers can change
-    USER_MANAGER_EXTRA = {'independent_resources', 'auth_local', 'reset_token',
+    USER_MANAGER_EXTRA = {'independent_resources', 'restricted_resources', 'auth_local', 'reset_token',
                           'invoice', 'university'}
 
     def __check_user_update(self, attrs):
@@ -695,14 +708,17 @@ class DataManager(DbManager):
         # JMRT: We need to convert the start and end to UTC before getting the range
         newStart = self.date(start.date()).astimezone(dt.timezone.utc)
         newEnd = self.date(end.date()).astimezone(dt.timezone.utc) + dt.timedelta(days=1)
-        rangeStr = datetime_to_isoformat(newStart), datetime_to_isoformat(newEnd)
-        startBetween = "(start>='%s' AND start<='%s')" % rangeStr
-        endBetween = "(end>='%s' AND end<='%s')" % rangeStr
-        rangeOver = "(start<='%s' AND end>='%s')" % rangeStr
-        condStr = "(%s OR %s OR %s)" % (startBetween, endBetween, rangeOver)
+        # Compare with the columns and bound datetimes: the database stores
+        # 'YYYY-MM-DD HH:MM:SS.ffffff' and text comparisons with ISO strings
+        # ('YYYY-MM-DDTHH:MM:SSZ') are wrong within the same day
+        Model = self.Booking if funcName == 'get_bookings' else self.Session
+        cond = sqlalchemy.or_(
+            sqlalchemy.and_(Model.start >= newStart, Model.start <= newEnd),
+            sqlalchemy.and_(Model.end >= newStart, Model.end <= newEnd),
+            sqlalchemy.and_(Model.start <= newStart, Model.end >= newEnd))
 
         if resource is not None:
-            condStr += " AND resource_id=%s" % resource.id
+            cond = sqlalchemy.and_(cond, Model.resource_id == resource.id)
 
         def in_range(b):
             s, e = b.start, b.end
@@ -711,7 +727,7 @@ class DataManager(DbManager):
                     (s <= newStart and e >= newEnd))
 
         func = getattr(self, funcName)
-        items = [b for b in func(condition=condStr, orderBy='start') if in_range(b)]
+        items = [b for b in func(condition=cond, orderBy='start') if in_range(b)]
 
         return items
 
@@ -728,11 +744,11 @@ class DataManager(DbManager):
 
     def get_next_bookings(self, user):
         """ Retrieve upcoming (from now) bookings for this user. """
-        conditionStr = "start>='%s'" % datetime_to_isoformat(self.now())
+        cond = self.Booking.start >= self.now()
         if user:
-            conditionStr += " AND owner_id=%s" % user.id
+            cond = sqlalchemy.and_(cond, self.Booking.owner_id == user.id)
 
-        return self.get_bookings(condition=conditionStr, orderBy='start')
+        return self.get_bookings(condition=cond, orderBy='start')
 
     def delete_booking(self, **attrs):
         """ Delete one or many bookings (in case of repeating events).
@@ -874,6 +890,86 @@ class DataManager(DbManager):
         """ This should return a single Session or None. """
         return self.__item_by(self.Session, **kwargs)
 
+    @staticmethod
+    def same_lab(u1, u2):
+        """ True if both users are the same or have the same PI
+        (users without a PI are only in their own lab). """
+        if u1 is None or u2 is None:
+            return False
+        pi = u1.get_pi()
+        return u1 == u2 or (pi is not None and pi == u2.get_pi())
+
+    def check_create_session(self, attrs):
+        """ Check that the logged user can create a session from the
+        booking in attrs['booking_id'] and set its owner, project and
+        sample in attrs['extra'] ('owner_id', 'project_id', 'sample_id').
+
+        - Non-managers: members of the booking owner's lab or editors of the
+          booking's project. The owner is the logged user.
+        - Managers: any booking; the owner is extra['owner_id'] (any active
+          user, from any lab) or the booking owner.
+        - The project (optional here) must be of the owner's lab or editable
+          by the owner, and the sample (optional) an entry of type 'sample'
+          of that project.
+
+        Returns the owner (User). Raises an Exception if not allowed.
+        """
+        user = self._user
+        b = self.get_booking_by(id=int(attrs.get('booking_id') or 0))
+        if b is None:
+            raise Exception(f"Invalid booking id: {attrs.get('booking_id')}")
+
+        extra = attrs.get('extra') or {}
+        attrs['extra'] = extra
+
+        def _int(key):
+            try:
+                return int(extra.get(key) or 0)
+            except (TypeError, ValueError):
+                raise Exception(f"Invalid {key}: {extra.get(key)}")
+
+        if user.is_manager:
+            oid = _int('owner_id')
+            owner = self.get_user_by(id=oid) if oid else b.owner
+            if owner is None or (oid and not owner.is_active):
+                raise Exception(f"Invalid session owner (id={oid}).")
+        else:
+            if not (user.same_pi(b.owner) or
+                    (b.project and user.can_edit_project(b.project))):
+                raise Exception("You can not create Sessions for this Booking. "
+                                "Only members of the same lab can do it.")
+            owner = user
+
+        pid, sid = _int('project_id'), _int('sample_id')
+        project = self.get_project_by(id=pid) if pid else None
+        if pid and project is None:
+            raise Exception(f"Invalid project id: {pid}")
+
+        # Projects of the owner's lab, or shared with the owner as an
+        # editor (not User.can_edit_project, that allows any project to
+        # managers: the owner's role does not matter here)
+        def _owner_project(p):
+            return (self.same_lab(owner, p.user) or
+                    (p.user_can_edit and str(owner.id) in
+                     [str(i) for i in p.collaborators_ids]))
+
+        if project and not _owner_project(project):
+            raise Exception(f"Project '{project.title}' is not a project of "
+                            f"the lab of the session owner ({owner.name}).")
+
+        if sid:
+            sample = self.get_entry_by(id=sid)
+            if sample is None or sample.type != 'sample':
+                raise Exception(f"Invalid sample id: {sid}")
+            if project is None or sample.project_id != project.id:
+                raise Exception("The sample does not belong to the "
+                                "selected project.")
+
+        extra['owner_id'] = owner.id
+        extra['project_id'] = pid
+        extra['sample_id'] = sid
+        return owner
+
     def create_session(self, **attrs):
         """ Add a new session row. """
 
@@ -996,6 +1092,7 @@ class DataManager(DbManager):
             session_id = int(kwargs['session_id'])
             if not (session := self.get_session_by(id=session_id)):
                 raise Exception(f"Invalid session id: {session_id}")
+            self.check_session_access(session)
             processing_path = session.data_path
             args = {'session_id': session_id}
         else:
@@ -1397,6 +1494,25 @@ class DataManager(DbManager):
                                        orderBy=orderBy,
                                        asJson=asJson)
 
+    # Entry types with a processing project folder in extra['data']
+    PROCESSING_ENTRY_TYPES = ('tomo_processing', 'data_processing',
+                              'benchmark_run', 'fibsem_session')
+
+    def get_processing_roots(self):
+        """ Processing folders (as stored) of all sessions and processing
+        entries, the roots that users can browse. Only the needed columns
+        are loaded (data_path and the extra of processing entries). """
+        roots = [p for (p,) in self._db_session.query(self.Session.data_path)
+                 if p]
+        query = self._db_session.query(self.Entry.extra).filter(
+            self.Entry.type.in_(self.PROCESSING_ENTRY_TYPES))
+        for (extra,) in query:
+            data = (extra or {}).get('data', None) or {}
+            for key in ('processing_path', 'project_path'):
+                if (p := data.get(key, None)) and isinstance(p, str):
+                    roots.append(p)
+        return roots
+
     def get_entry_by(self, **kwargs):
         """ This should return a single Resource or None. """
         return self.__item_by(self.Entry, **kwargs)
@@ -1718,6 +1834,29 @@ class DataManager(DbManager):
         return any(p.code in json_codes for p in applications)
 
     # ------------------- PERMISSIONS helper functions -----------------------------
+    def can_view_session(self, session, user=None):
+        """ Return True if the user (the logged one by default) can see the
+        session details and its data (OTF): managers, the members of the
+        session or booking owner's lab and the editors of its project.
+        Users with no access to the booking's application are excluded.
+        """
+        user = user or self._user
+        if user is None:
+            return False
+        b = session.booking
+        a = b.application if b else None
+        if a is not None and not a.allows_access(user):
+            return False
+        project = session.project
+        return bool(user.is_manager or user.same_pi(session.owner)
+                    or (b is not None and user.same_pi(b.owner))
+                    or (project is not None and user.can_edit_project(project)))
+
+    def check_session_access(self, session):
+        """ Raise an exception if the logged user can not see the session. """
+        if not self.can_view_session(session):
+            raise Exception("You do not have access to this session information.")
+
     def check_user_access(self, permissionKey, defaultRoles=None):
         """ Return True if the current logged user has any of the roles
         defined in the config for 'permissionKey'.
@@ -1843,6 +1982,7 @@ class DataManager(DbManager):
             if not r.is_active:
                 raise Exception("Selected resource is inactive now. ")
 
+            self.__check_restricted_booking(r, booking)
             self.__check_independent_booking(r, booking)
 
             # Booking can not be made in the past
@@ -1974,10 +2114,10 @@ class DataManager(DbManager):
             lab_ids.add(pi.id)
             lab_ids.update(u.id for u in pi.lab_members)
 
-        conditionStr = ("start>='%s' AND type='booking' AND owner_id IN (%s)"
-                        % (datetime_to_isoformat(self.now()),
-                           ','.join(str(i) for i in lab_ids)))
-        nextBookings = [b for b in self.get_bookings(condition=conditionStr)
+        cond = sqlalchemy.and_(self.Booking.start >= self.now(),
+                               self.Booking.type == 'booking',
+                               self.Booking.owner_id.in_(lab_ids))
+        nextBookings = [b for b in self.get_bookings(condition=cond)
                         if b.id != booking.id]
 
         for key, m in limits.items():
@@ -1998,6 +2138,28 @@ class DataManager(DbManager):
                 return True
             day += dt.timedelta(days=1)
         return False
+
+    def restricted_names(self, user):
+        """ Names of the instruments a user is restricted to (empty if the
+        user is not restricted). """
+        names = []
+        for rid in user.restricted_resources:
+            if r := self.get_resource_by(id=rid):
+                names.append(r.name.strip())
+        return names
+
+    def __check_restricted_booking(self, resource, booking):
+        """ Users with 'restricted_resources' can only book those. """
+        owner = self.get_user_by(id=booking.owner_id) or self._user
+
+        if owner.is_manager or owner.can_book_resource(resource.id):
+            return
+
+        names = self.restricted_names(owner)
+        allowed = (' and '.join([', '.join(names[:-1]), names[-1]])
+                   if len(names) > 1 else ''.join(names))
+        who = 'You' if owner.id == self._user.id else owner.name
+        raise Exception(f"{who} can only book {allowed or 'no instruments'}. ")
 
     def __check_independent_booking(self, resource, booking):
         """ Check the 'independent' rules from the 'resources' config, e.g:
@@ -2310,6 +2472,8 @@ class DataManager(DbManager):
             count: number of events to retrieve, all if count is None
             reverse: if True, retrieve the events in reverse order
         """
+        if self.r is None:  # No Redis (e.g. local devel server)
+            return []
         funcName = 'xrevrange' if reverse else 'xrange'
         return getattr(self.r, funcName)(log_id, count=count)
 

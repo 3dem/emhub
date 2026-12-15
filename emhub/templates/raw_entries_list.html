@@ -1,155 +1,122 @@
+{# Raw entries table (Data tables > Entries): all the project entries (or the
+   ones of ?type= / ?id=). Rows are passed as data and DataTables renders the
+   visible page; admins edit the extra JSON or delete an entry. #}
+{% import "raw_macros.html" as raw %}
 {% import "entry_macros.html" as macros %}
 
-<div class="container-fluid dashboard-content">
-    <!-- Header -->
-    {% set title = "Raw Entries List" %}
-    {% set navigation = [('Entries', '')] %}
+<div class="container-fluid dashboard-content mp-page">
+    {% set title = "Entries" %}
     {% include 'include_header.html' %}
-    {%  set is_admin = current_user.is_admin %}
-    {% set is_manager = current_user.is_manager %}
-
-    <!-- table row -->
     {{ macros.hidden_hour_id() }}
 
-    <div class="row">
-        <div class="col-12">
-            <div class="card">
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table id="projects-table" class="table w-100">
-                            <thead>
-                            <tr>
-                                {% if is_admin %}
-                                    <th>actions</th>
-                                {% endif %}
-                                <th>pid</th>
-                                <th>id</th>
-                                <th>date</th>
-                                <th>type</th>
-                                <th>title</th>
-                                <th>description</th>
-                                <th>extra</th>
-                                <th>project id</th>
-                                <th>created</th>
-                                <th>created by</th>
-                                <th>last updated</th>
-                                <th>last updated by</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            {% for e in entries %}
-                                <tr>
-                                    {% if is_admin %}
-                                        <td>
-                                            <div class="col-1"><a href="javascript:editEntry({{ e.id }})"><i class="fas fa-edit"></i>   </a></div>
-                                            <div class="col-1"><a href="javascript:deleteEntry({{ e.id }}, '{{ e.title }}')"><i class="fas fa-trash-alt"></i></a></div>
-                                        </td>
-                                    {% endif %}
-                                    <td>{{ e.project_id }}</td>
-                                    <td>{{ e.id }}</td>
-                                    <td>{{ e.date|pretty_date }}</td>
-                                    <td>{{ e.type }}</td>
-                                    <td>{{ e.title }}</td>
-                                    <td>{{ e.description }}</td>
-                                    <td id={{ "entry-%s-extra"|format(e.id) }} >{{ e.extra|tojson }}</td>
-                                    <td>{{ e.project_id }}</td>
-                                    <td>{{ e.creation_date|pretty_datetime }}</td>
-                                    <td>{{ e.creation_user.name }}</td>
-                                    <td>{{ e.last_update_date|pretty_datetime }}</td>
-                                    <td>{{ e.last_update_user.name }}</td>
-                                    
-                                </tr>
-                            {% endfor %}
-
-
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
+    <div class="mp-bar">
+        <input type="search" id="rw-search" class="form-control" placeholder="Search id, title, type or user" aria-label="Search the entries">
+        <select id="rw-type" class="form-control" style="width: auto" aria-label="Entry type">
+            <option value="">All types ({{ types|length }})</option>
+            {% for t in types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+        </select>
+        <span class="mp-muted" id="rw-count"></span>
+        {% if filter %}
+            <span class="mp-spacer"></span>
+            <a href="{{ url_for_content('raw_entries_list') }}" class="mp-small">Show all the entries</a>
+        {% endif %}
     </div>
-    <!-- end table row -->
 
-</div>
-
-<!-- ============================================================== -->
-<!-- Entry Modal -->
-<!-- ============================================================== -->
-<div class="modal fade" id="entry-modal" tabindex="-1" role="dialog" aria-labelledby="projectModal" aria-hidden="true" >
-    <div class="modal-dialog modal-dialog-centered modal-xl" role="document" style="max-width: 80%">
-        <div class="modal-content">
-
-            <div class="modal-header">
-            <h3 class="modal-title" id="entry-modal-title"> Entry </h3>
-            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-              <span aria-hidden="true">&times;</span>
-            </button>
-          </div>
-
-          <div class="modal-body">
-            <div class="form-group row">
-                <label class="col-12 col-sm-3 col-form-label text-sm-right">Extra (Json)</label>
-                <div class="col-12 col-sm-8 col-lg-6">
-                    <div id="editor" class="editor-json-black"></div>
-                </div>
-            </div>
-        </div>
-
-        <div class="modal-footer">
-          <button type="button" id="entry-btn-cancel"  class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
-            <button class="btn btn-outline-dark" onclick="javascript:onEntryUpdate()">Update</button>
-      </div>
-
-        </div>
+    <div class="mp-panel mp-flush">
+        <table id="rw-table" class="mp-table" style="table-layout: fixed">
+            <thead>
+            <tr><th style="width: 60px">Id</th><th style="width: 140px">Type</th><th>Title</th><th style="width: 70px">Project</th>
+                <th style="width: 150px">Updated</th><th style="width: 20%">Extra</th><th style="width: 70px"></th></tr>
+            </thead>
+            <tbody></tbody>
+        </table>
     </div>
 </div>
+
+{{ raw.json_dialog() }}
 
 <script>
+(function () {
+    var rows = {{ rows|tojson }};
+    var urls = {{ urls|tojson }};
+    var isAdmin = {{ 'true' if current_user.is_admin else 'false' }};
+    var byId = {};
+    rows.forEach(function (r) { byId[r.id] = r; });
 
-    var editor = null;
-    var last_entry = null;
+    function col(display, sortValue, filterValue) {
+        return {
+            data: null,
+            render: function (data, type, row) {
+                if (type === 'display') return display(row);
+                if (type === 'filter') return filterValue ? filterValue(row) : sortValue(row);
+                return sortValue(row);
+            }
+        };
+    }
 
-    (function(window, document, $, undefined) {
-    "use strict";
+    var dt = mpDataTable('#rw-table', {search: '#rw-search', count: '#rw-count', noun: 'entries', dt: {
+        data: rows,
+        deferRender: true,
+        order: [[0, 'desc']],
+        columns: [
+            col(function (r) { return r.id; }, function (r) { return r.id; }),
+            col(function (r) { return '<span class="mp-chip">' + escapeHtml(r.type) + '</span>'; },
+                function (r) { return r.type; }),
+            col(function (r) {
+                return '<div class="mp-strong" style="overflow-wrap: anywhere">' + escapeHtml(r.title || '(no title)') + '</div>' +
+                       (r.description ? '<div class="mp-small" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">' +
+                                        escapeHtml(r.description) + '</div>' : '') +
+                       '<div class="mp-small">' + escapeHtml(r.date) + (r.created_by ? ' · ' + escapeHtml(r.created_by) : '') + '</div>';
+            }, function (r) { return r.title; },
+               function (r) { return [r.title, r.description, r.created_by, r.updated_by].join(' '); }),
+            col(function (r) {
+                return r.project_id ? '<a class="mp-badge mp-accent" href="' + escapeHtml(urls.project.replace('__ID__', r.project_id)) +
+                                      '">P ' + r.project_id + '</a>' : '';
+            }, function (r) { return r.project_id || 0; }, function (r) { return r.project_id ? 'P ' + r.project_id : ''; }),
+            col(function (r) {
+                return escapeHtml(r.updated) + (r.updated_by ? '<div class="mp-small">' + escapeHtml(r.updated_by) + '</div>' : '');
+            }, function (r) { return r.updated_iso; }, function (r) { return r.updated + ' ' + r.updated_by; }),
+            col(function (r) {
+                return '<div class="rw-json" style="max-width: none" data-id="' + r.id + '" title="Show the JSON">' +
+                       escapeHtml(jsonPreview(r.extra, 300)) + '</div>';
+            }, function (r) { return ''; }, function (r) { return ''; }),
+            col(function (r) {
+                if (!isAdmin) return '';
+                return '<button type="button" class="mp-ib rw-edit" data-id="' + r.id + '" title="Edit the extra JSON" aria-label="Edit the extra JSON of entry ' + r.id + '"><i class="far fa-edit"></i></button>' +
+                       '<button type="button" class="mp-ib mp-ib-danger rw-delete" data-id="' + r.id + '" title="Delete" aria-label="Delete entry ' + r.id + '"><i class="far fa-trash-alt"></i></button>';
+            }, function (r) { return ''; })
+        ],
+        columnDefs: [{targets: [5, 6], orderable: false}, {targets: 6, className: 'rw-actions'}]
+    }});
 
-    $('#projects-table').DataTable({
-    sDom: 'lfrtip',
-    paging: false,
-    info: false,
-    order: [[ 1, "desc" ]]
-    //ordering: false
+    $.fn.dataTable.ext.search.push(function (settings, data, index) {
+        if (settings.nTable.id !== 'rw-table') return true;
+        var type = $('#rw-type').val();
+        return !type || settings.aoData[index]._aData.type === type;
+    });
+    $('#rw-type').on('change', function () { dt.draw(); });
+
+    // The extra JSON preview opens the dialog (editable for admins)
+    $('#rw-table').on('click', '.rw-json, .rw-edit', function (event) {
+        event.stopImmediatePropagation();
+        var r = byId[this.dataset.id];
+        rwShowJson({
+            title: 'Entry ' + r.id,
+            sub: r.type + ' · ' + (r.title || '(no title)'),
+            value: r.extra,
+            readOnly: !isAdmin,
+            onSave: function (extra) {
+                var formData = new FormData();
+                // Don't validate the entry when editing its extra JSON
+                formData.append('attrs', JSON.stringify({id: r.id, extra: extra, validate: false}));
+                send_ajax_form(Api.urls.entry.update, formData, entryAjaxDone);
+            }
+        });
     });
 
-    $('select').selectpicker();
-
-    editor = ace.edit("editor");
-    //editor.renderer.setShowGutter(false);
-    editor.setTheme("ace/theme/monokai");
-    editor.session.setMode("ace/mode/json");
-
-})(window, document, window.jQuery);
-
-    /* Show the Form, either for updating or creating a new one */
-function editEntry(entryId) {
-    last_entry = entryId;
-    var extra = "entry-" + entryId + "-extra";
-    var extraJson = JSON.parse(document.getElementById(extra).textContent)
-    document.getElementById('entry-modal-title').textContent = "Entry " + entryId;
-    editor.setValue(JSON.stringify(extraJson, null, 4));
-    $('#entry-modal').modal('show');
-}  // function showApplication
-
-        /* Show the Form, either for updating or creating a new one */
-function onEntryUpdate() {
-    var entry = {
-        id: last_entry,
-        extra: JSON.parse(editor.getValue()),
-        validate: false  // Don't validate if editing the entry's extra JSON
-    };
-    var formData = new FormData();
-    formData.append('attrs', JSON.stringify(entry));
-     send_ajax_form(Api.urls.entry.update, formData, entryAjaxDone);
-}  // function showApplication
-
+    $('#rw-table').on('click', '.rw-delete', function () {
+        var r = byId[this.dataset.id];
+        deleteEntry(r.id, r.title || ('entry ' + r.id));
+    });
+})();
 </script>

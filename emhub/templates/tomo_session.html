@@ -4,33 +4,43 @@
 {% set is_admin = current_user.is_admin %}
 
 
-<div class="mt-2 p-0">
+{# Page of a tomography processing project: the emflow project page, with
+   its header card (project, job counts, path, tags, actions and refresh,
+   then the toolbar) given by window.project_header (project_widget_bootstrap.html) #}
+{% set h = tomo_header %}
+<script>
+    window.project_header = {
+        title: {{ h.title|tojson }},
+        path: {{ h.path|tojson }},
+        info: {{ h.info|tojson }},
+        tags: {{ h.tags|tojson }},
+        back: {href: {{ url_for_content('processing_tomo_list')|tojson }}, label: "Tomography projects"},
+        actions: [
+            {label: "Dashboard", icon: "dashboard", title: "Tomo OTF dashboard",
+             href: {{ url_for_content('tomo_otf_dashboard', entry_id=h.entry_id)|tojson }}},
+            {label: "Edit", icon: "edit", title: "Edit the project",
+             onClick: function () { showEntryForm({{ h.entry_id }}, {{ h.project_id|tojson }}); }}
+        ]
+    };
+</script>
 
-    {# Header and breadcrumb, as in the Tomo OTF dashboard #}
-    <div class="px-3 pt-4">
-    {% with title = 'Tomography Project: ' ~ tomo_session['title'] %}
-    {% with navigation = [('Tomo Processing', url_for_content('processing_tomo_list')), (tomo_session['path'], '')] %}
-    {% include 'include_header.html' %}
-    {% endwith %}
-    {% endwith %}
-    </div>
-
+<div class="tomo-project-page emh-theme-page">
     <div class="row col-12 m-0 p-0" id="session-content">
-        {% if mode == 'workflow' %}
-            {% include 'tomo_processing_content.html' %}
-        {% elif mode == 'session' %}
-            {% include 'tomo_session_content.html' %}
-        {% else %}
-            {% include 'project_widget.html' %}
-        {% endif %}
-
+        {% include 'project_widget.html' %}
     </div>
+</div>
+{# Light / dark content area: the stored theme now, then the emflow header
+   tile changes it (emflow:themechange, see emhub.js) #}
+<script>emhSetPageTheme(emhStoredTheme(), false);</script>
 
-    <div class="row col-12">
-        <h5 id="reload_label"></h5>
-    </div>
- </div>
-
+<style>
+    /* The emflow page draws its own header card and canvas panel; the page
+       margins (no .dashboard-content here) are the ones of the other pages */
+    .tomo-project-page { padding-top: var(--emh-page-top); }
+    .tomo-project-page .card:has(#project-page-host) { border: 0; background: transparent; box-shadow: none;
+        padding: 0 calc(var(--emh-page-x) - 15px); }
+    .tomo-project-page .card:has(#project-page-host) > .card-body { padding: 0; }
+</style>
 
 <script>
     $('select').selectpicker();
@@ -45,43 +55,9 @@
         return `${tomo_session_path}/${fileName}`;
     }
 
-    function showTomogramsStar(){
-        let fileName = $("#tomograms_star").val();
-        loadStarOverview(projectPath(fileName), 'global');
-    }
-
     function loadRunFileInfo(fileName) {
-        // $("#tomograms_star").val(fileName);
-        // loadSession();
         visualizeOutput({file_path: fileName});
     }
-
-    function getTomoSession(){
-        let args = getFormAsJson('tomo_session_form', true);
-        args.session_id = tomo_session_id;
-        return JSON.stringify(args);
-    }
-
-    function loadSession(doLoad) {
-        if (doLoad) {
-            setLoading('session-content');
-        }
-        load_html_from_ajax('session-content',
-            get_ajax_content('tomo_session_content', {tomo_session: getTomoSession()}));
-    }
-
-    function loadWorkflow() {
-        setLoading('session-content');
-        load_html_from_ajax('session-content',
-            get_ajax_content('tomo_processing_content', {entry_id: tomo_session_id}))    ;
-    }
-
-    function loadWidget() {
-        setLoading('session-content');
-        load_html_from_ajax('session-content',
-            get_ajax_content('project_widget', {entry_id: tomo_session_id}))    ;
-    }
-
 
     function visualizeOutput(output){
 
@@ -90,29 +66,8 @@
           try {
               var content = null;
 
-              // WarpPopulation: directory containing .mrc and .star files
-              if (value.toLowerCase().endsWith('population')) {
-                  content = get_ajax_content('processing_population_content', {population_path: value});
-              }
-              else if (value.endsWith('fsc.star')){
-                  console.log("Loading FSC plot for: " + value);
-                content = get_ajax_content('fsc_plot', {path: value});
-              }
-              else if (value.endsWith('.star')) {
-                  let relPath = output.file_path;
-                  let session = { path: tomo_session_path };
-                  if (relPath.endsWith('optimisation_set.star') || relPath.endsWith('particles.star')) {
-                      session.coordinates_star = relPath;
-                      if (!relPath.endsWith('optimisation_set.star')) {
-                          session.tomograms_star = relPath.replace(/particles\.star$/, 'tomograms.star');
-                      }
-                  } else {
-                      session.tomograms_star = relPath;
-                  }
-                  content = get_ajax_content('tomo_session_content', {
-                      tomo_session: JSON.stringify(session)
-                  });
-              }
+              if (value.endsWith('fsc.star'))
+                  content = get_ajax_content('fsc_plot', {path: value});
               else if (value.endsWith('.mrc') || value.endsWith('.mrcs'))
                   content = get_ajax_content('processing_volume_card',
                                              {file_path: value,
@@ -125,18 +80,7 @@
               if (content == null)
                   throw new Error("Missing viewer for file: " + value);
 
-              load_overview(value, content, function() {
-                let relPath = output.file_path;
-                if (relPath.endsWith('optimisation_set.star') || relPath.endsWith('particles.star')) {
-                    loadTomogram(0);
-                } else {
-                    let basename = getBasename(value);
-                    if (basename.startsWith('tomogram'))
-                        loadTomogram(0);
-                    else if (value.endsWith('series.star'))
-                        loadAlignedTs(0);
-                }
-              });
+              load_overview(value, content);
 
             // Return this for triggering the widget viewers
             // return { handled: false };

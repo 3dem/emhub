@@ -1,102 +1,311 @@
-<!-- ============================================================== -->
-<!-- Register User Modal Content -->
-<!-- ============================================================== -->
+{# Register User dialog (content 'register_user_form' in dc_users.py),
+   opened by showRegisterUser() from the Users page. Same look as the User
+   dialog (user_form.html): Account panel on the left, "Lab & access" on
+   the right. With LDAP (EMHUB_AUTH = 'LDAP') the user signs in with the
+   institutional account, whose username is looked up from the email
+   (magnifier button), or with a local EMhub password. The values are sent
+   to api.register_user. #}
+<div class="modal-dialog modal-dialog-centered modal-lg rf-form" role="document" style="max-width: 980px">
+  <div class="modal-content">
 
-  <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3 class="modal-title" id="user-modal-title"> Register New User </h3>
+    <style>
+    .rf-form .modal-header { padding: 12px 20px; align-items: center; }
+    .rf-form .modal-body { padding: 16px 20px; }
+    .rf-form .modal-footer { padding: 10px 20px; }
+    .rf-form .rf-sub { font-size: 13px; color: #71748d; margin-top: 2px; }
+    .rf-form .rf-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin-bottom: 4px; }
+    .rf-form .rf-panels { display: flex; gap: 16px; align-items: stretch; }
+    .rf-form .rf-panel { flex: 1 1 0; min-width: 0; border: 1px solid #e6e6f2; border-radius: 6px; padding: 14px 16px; }
+    .rf-form .rf-panel-title { margin: 0 0 12px 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #3d405c; }
+    .rf-form .rf-side { flex: 0 0 320px; background: #fafafb; display: flex; flex-direction: column; gap: 12px; }
+    .rf-form .rf-side .rf-panel-title { margin: 0; }
+    .rf-form .rf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+    .rf-form .rf-span2 { grid-column: span 2; }
+    .rf-form .form-control { height: 32px; font-size: 13px; padding: 4px 10px; }
+    .rf-form .form-control[readonly] { background: #f3f3f7; }
+    .rf-form .bootstrap-select .dropdown-toggle { background: #fff; border: 1px solid #ced4da; height: 32px; padding-top: 4px; font-size: 13px; }
+    .rf-form .rf-muted { color: #71748d; font-size: 12px; line-height: 1.45; }
+    .rf-form .rf-line { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 4px 10px; background: #fafafb; border: 1px dashed #dcdce8; border-radius: 3px; font-size: 13px; color: #71748d; }
+    .rf-form .rf-seg { display: flex; border: 1px solid #dcdce8; border-radius: 4px; overflow: hidden; }
+    .rf-form .rf-seg label { flex: 1; margin: 0; padding: 6px 12px; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 8px; color: #3d405c; }
+    .rf-form .rf-seg label + label { border-left: 1px solid #dcdce8; }
+    .rf-form .rf-seg input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .rf-form .rf-seg label:has(input:checked) { background: #3d405c; color: #fff; }
+    .rf-form .rf-seg label:has(input:focus-visible) { outline: 2px solid #5969ff; outline-offset: -2px; }
+    .rf-form .rf-lookup { display: flex; gap: 6px; }
+    .rf-form .rf-lookup .btn { height: 32px; width: 40px; padding: 0; flex: 0 0 40px; }
+    .rf-form .rf-msg { font-size: 12px; margin-top: 4px; min-height: 18px; color: #71748d; }
+    .rf-form .rf-msg.ok { color: #1d6b34; }
+    .rf-form .rf-msg.warn { color: #7a5600; }
+    .rf-form .rf-msg.err { color: #b3261e; }
+    .rf-form .rf-chip { position: relative; display: inline-flex; align-items: center; height: 26px; padding: 0 10px; margin: 0 5px 5px 0; border: 1px solid #dcdce8; border-radius: 13px; font-size: 12px; background: #fff; color: #3d405c; cursor: pointer; user-select: none; font-weight: 500; }
+    .rf-form .rf-chip input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .rf-form .rf-chip:has(input:checked) { background: #3d405c; border-color: #3d405c; color: #fff; }
+    .rf-form .rf-chip:has(input:focus-visible) { outline: 2px solid #5969ff; outline-offset: 1px; }
+    </style>
+
+    <!-- Modal header -->
+    <div class="modal-header">
+        <div style="min-width: 0">
+            <h3 class="modal-title" id="user-modal-title">Register new user</h3>
+            <div class="rf-sub" id="rf-sub">The account is active right away and the user gets an email.</div>
+        </div>
         <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-          <span aria-hidden="true">&times;</span>
+            <span aria-hidden="true">&times;</span>
         </button>
-      </div>
-      <div class="modal-body">
+    </div>
 
-            <!-- User Form -->
-            <form id="register-user-form" data-parsley-validate="" novalidate="">
-            <div class="row">
-
-            <div class="col-xl-10 col-lg-10 col-md-10 col-sm-10 col-10">
-
-                    <!-- Email Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Email</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <input type="text" required="" placeholder="Enter email" id="user-email" name="user-email" class="form-control">
+    <!-- Modal body -->
+    <div class="modal-body">
+    <form id="register-user-form" novalidate="" onsubmit="return false;">
+        <div class="rf-panels">
+            <!-- Account -->
+            <section class="rf-panel" aria-label="Account">
+                <h4 class="rf-panel-title">Account</h4>
+                <div class="rf-grid">
+                    {% if use_ldap %}
+                    <div class="rf-span2">
+                        <span class="rf-label" id="rf-auth-label">Sign in with</span>
+                        <div class="rf-seg" role="radiogroup" aria-labelledby="rf-auth-label">
+                            <label><input type="radio" name="rf-auth" value="ldap" checked><i class="fas fa-building"></i>{{ ldap_label }} (LDAP)</label>
+                            <label><input type="radio" name="rf-auth" value="local"><i class="fas fa-key"></i>Local EMhub password</label>
                         </div>
                     </div>
+                    {% endif %}
 
-                    <!-- Name Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Name</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <input type="text" required="" placeholder="Enter username" id="user-name" name="user-name" class="form-control">
-                        </div>
+                    <div class="rf-span2">
+                        <label class="rf-label" for="user-email">Email</label>
+                        <input type="email" required="" id="user-email" class="form-control" placeholder="name@institution.org" autocomplete="off">
                     </div>
 
-                    <!-- Phone Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Phone</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <input type="text" required="" placeholder="Enter phone" id="user-phone" name="user-phone" class="form-control">
-                        </div>
-                    </div>
-
-                    <!-- Roles -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Roles</label>
-
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            {% for role in roles %}
-                                <label class="custom-control custom-checkbox custom-control-inline">
-                                    <input type="checkbox" name="role-{{ role }}" class="custom-control-input user-role">
-                                    <span class="custom-control-label">{{ role }}</span>
-                                </label>
-                            {% endfor %}
-                        </div>
-                    </div>
-
-                    <!-- PI -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">PI</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            {% if possible_pis %}
-                                <select id="user-pi-select" name="user-pi-select" class="selectpicker show-tick" data-width="100%" data-live-search="true">
-                                <option value=""></option>
-                                {% for pi in possible_pis %}
-                                    <option value="{{pi['id']}}">{{pi['name']}}</option>
-                                {% endfor %}
-                                </select>
-                            {% else %}
-                                <input type="text" id="user-pi-text" class="form-control" value="{{ pi_label }}" readonly>
+                    <div class="rf-span2" id="rf-username-box" {% if not use_ldap %}style="display: none"{% endif %}>
+                        <label class="rf-label" for="user-username">Username</label>
+                        <div class="rf-lookup">
+                            <input type="text" id="user-username" class="form-control" autocomplete="off">
+                            {% if use_ldap %}
+                            <button type="button" id="rf-lookup-btn" class="btn btn-outline-secondary" title="Find the {{ ldap_label }} of this email" aria-label="Find the {{ ldap_label }} of this email"><i class="fas fa-search"></i></button>
                             {% endif %}
                         </div>
+                        <div class="rf-msg" id="rf-lookup-msg" role="status" aria-live="polite"></div>
                     </div>
-            </div>
 
+                    <div>
+                        <label class="rf-label" for="user-name">Name</label>
+                        <input type="text" required="" id="user-name" class="form-control" placeholder="First and last name">
+                    </div>
+                    <div>
+                        <label class="rf-label" for="user-phone">Phone</label>
+                        <input type="text" id="user-phone" class="form-control" placeholder="Optional">
+                    </div>
+
+                    <div class="rf-span2" id="rf-password-box">
+                        <span class="rf-label">Password</span>
+                        <div class="rf-grid">
+                            <input type="password" id="user-password" class="form-control" placeholder="Password" autocomplete="new-password" aria-label="Password">
+                            <input type="password" id="user-repeat-password" class="form-control" placeholder="Repeat password" autocomplete="new-password" aria-label="Repeat password">
+                        </div>
+                        <div class="rf-msg">Optional. If empty, the user sets it from the link in the registration email.</div>
+                    </div>
+
+                    {% if use_ldap %}
+                    <div class="rf-span2" id="rf-ldap-note">
+                        <div class="rf-line"><i class="fas fa-lock"></i><span id="rf-ldap-text">No EMhub password: the {{ ldap_label }} password is checked by LDAP.</span></div>
+                    </div>
+                    {% endif %}
                 </div>
-            </form>
+            </section>
 
-        <!-- end User Form -->
-      </div>
+            <!-- Lab & access -->
+            <section class="rf-panel rf-side" aria-label="Lab and access">
+                <h4 class="rf-panel-title">Lab &amp; access</h4>
+                <div>
+                    <label class="rf-label" for="user-pi-select">PI</label>
+                    {% if possible_pis %}
+                        <select id="user-pi-select" class="selectpicker show-tick" data-width="100%" data-live-search="true" title="No PI">
+                            <option value="">No PI</option>
+                            {% for pi in possible_pis %}
+                                <option value="{{ pi.id }}">{{ pi.name }}</option>
+                            {% endfor %}
+                        </select>
+                    {% else %}
+                        <input type="text" id="user-pi-text" class="form-control" value="{{ pi_label or '' }}" readonly>
+                    {% endif %}
+                </div>
+                <div>
+                    <span class="rf-label">Roles</span>
+                    {% for role in roles %}
+                        {% set admin_locked = role == 'admin' and not is_admin %}
+                        <label class="rf-chip" {% if admin_locked %}title="Only admins can give the admin role" style="cursor: not-allowed; opacity: .6"{% endif %}>
+                            <input type="checkbox" class="rf-role" value="{{ role }}" {{ 'checked' if role == 'user' }} {{ 'disabled' if admin_locked }}>{{ role }}
+                        </label>
+                    {% endfor %}
+                </div>
+                <div class="rf-muted" style="margin-top: auto">Independence and instrument restrictions are set later, from the user dialog.</div>
+            </section>
+        </div>
+    </form>
+    </div>
 
-      <div class="modal-footer">
-            <button type="button" id="user-btn-cancel"  class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
-            <button type="button" id="user-btn-ok" class="btn btn-outline-dark" onclick="javascript: onRegisterUser()">Register</button>
-      </div>
+    <!-- Modal footer -->
+    <div class="modal-footer">
+        <button type="button" id="user-btn-cancel" class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
+        <button type="button" id="user-btn-ok" class="btn btn-outline-dark" onclick="javascript: onRegisterUser()">Register</button>
     </div>
   </div>
-<!-- ============================================================== -->
-<!-- End of User Modal Content -->
-<!-- ============================================================== -->
+</div>
 
 <script>
-
 (function(window, document, $, undefined) {
 "use strict";
 
-    $('select').selectpicker();
+    $('#register-user-form select').selectpicker();
+
+    var useLdap = {{ use_ldap|tojson }};
+    var ldapLabel = {{ ldap_label|tojson }};
+    var found = null;  // LDAP account of the current email
+
+    function authMode() {
+        return useLdap ? $('input[name="rf-auth"]:checked').val() : 'local';
+    }
+
+    function setMsg(text, kind) {
+        $('#rf-lookup-msg').removeClass('ok warn err').addClass(kind || '').text(text || '');
+    }
+
+    function render() {
+        var ldap = authMode() === 'ldap';
+        $('#rf-password-box').toggle(!ldap);
+        $('#rf-ldap-note').toggle(ldap);
+        $('#rf-lookup-btn').toggle(ldap);
+        // The LDAP username comes from the directory; local ones default to the email
+        $('#user-username').prop('readonly', ldap)
+            .attr('placeholder', ldap ? 'Click the magnifier to find it' : 'Defaults to the email');
+        if (!useLdap)
+            $('#rf-sub').text('The account is active right away and the user gets an email.');
+        else if (ldap)
+            $('#rf-sub').text('Signs in with the ' + ldapLabel + ': username, short or long email.');
+        else
+            $('#rf-sub').text('For users without a ' + ldapLabel + '. Signs in with an EMhub password.');
+
+        if (ldap) {
+            $('#user-password, #user-repeat-password').val('');
+            $('#user-username').val(found ? found.username : '');
+            if (!found)
+                setMsg('Click the magnifier to find the username of this email.');
+        }
+        else {
+            setMsg('');
+        }
+        updateNote();
+    }
+
+    function updateNote() {
+        if (!found)
+            $('#rf-ldap-text').text('No EMhub password: the ' + ldapLabel + ' password is checked by LDAP.');
+        else {
+            var forms = [found.username, found.username + '@' + found.email.split('@')[1].toLowerCase(),
+                         found.email.toLowerCase()];
+            forms = forms.filter(function (v, i) { return forms.indexOf(v) === i; });
+            $('#rf-ldap-text').text('Can sign in with ' + forms.join(', ') + ' and the ' + ldapLabel + ' password.');
+        }
+    }
+
+    function lookup() {
+        var email = $('#user-email').val().trim();
+        if (!email) {
+            setMsg('Enter the email first.', 'err');
+            $('#user-email').focus();
+            return;
+        }
+        found = null;
+        setMsg('Searching the directory…');
+        send_ajax_json("{{ url_for('api.ldap_lookup_user') }}", {text: email}, function (r) {
+            if (r.error) {
+                setMsg(r.error, 'err');
+                return render_found();
+            }
+            var a = r.account;
+            if (!a) {
+                setMsg('No ' + ldapLabel + ' with this email. Check it, or use a local login.', 'err');
+            }
+            else if (r.existing.length) {
+                var u = r.existing[0];
+                setMsg('Already registered: ' + u.name + ' (id ' + u.id + ', ' + u.username + ', ' + u.status + ').', 'warn');
+            }
+            else {
+                found = a;
+                if (!$('#user-name').val().trim()) $('#user-name').val(a.name);
+                if (!$('#user-phone').val().trim()) $('#user-phone').val(a.phone);
+                setMsg([a.name, a.department, a.email].filter(Boolean).join(' · '), 'ok');
+            }
+            render_found();
+        }, function (jqXHR, textStatus) {
+            setMsg('LDAP lookup failed: ' + textStatus, 'err');
+        });
+    }
+
+    function render_found() {
+        $('#user-username').val(found ? found.username : '');
+        updateNote();
+    }
+
+    $('input[name="rf-auth"]').change(render);
+    $('#rf-lookup-btn').click(lookup);
+    $('#user-username').keydown(function (e) {
+        if (e.key === 'Enter' && authMode() === 'ldap') lookup();
+    });
+    // A new email needs a new lookup
+    $('#user-email').on('input', function () {
+        if (found || $('#rf-lookup-msg').hasClass('warn') || $('#rf-lookup-msg').hasClass('err')) {
+            found = null;
+            if (authMode() === 'ldap') render();
+        }
+    }).keydown(function (e) {
+        if (e.key === 'Enter' && authMode() === 'ldap') lookup();
+    });
+
+    render();
+
+    /** Called when the Register button is clicked. */
+    window.onRegisterUser = function () {
+        var ldap = authMode() === 'ldap';
+        var email = $('#user-email').val().trim();
+        var name = $('#user-name').val().trim();
+        var password = $('#user-password').val() || '';
+
+        if (!email)
+            return showMessage('ERROR', 'Enter the email of the user.');
+        if (ldap && !found)
+            return showMessage('ERROR', 'Find the ' + ldapLabel + ' of this email first (magnifier button).');
+        if (!name)
+            return showMessage('ERROR', 'Enter the name of the user.');
+        if (!ldap) {
+            if (password !== ($('#user-repeat-password').val() || ''))
+                return showMessage('ERROR', 'Type the same password twice.');
+            if (/\s/.test(password))
+                return showMessage('ERROR', 'The password can not contain spaces.');
+        }
+
+        var user = {
+            email: email,
+            username: ldap ? found.username : $('#user-username').val().trim(),
+            name: name,
+            phone: $('#user-phone').val().trim(),
+            auth_local: !ldap,
+            password: ldap ? '' : password,
+            roles: $('.rf-role:checked').map(function () { return this.value; }).get(),
+            pi_id: $('#user-pi-select').length ? $('#user-pi-select').selectpicker('val') : null
+        };
+
+        send_ajax_json(Api.urls.user.register, user, function (r) {
+            if (r.error)
+                return showMessage('ERROR', r.error);
+            showMessage('SUCCESS', 'User ' + r.user.name + ' registered (username ' + r.user.username + ').');
+            $('#user-modal').modal('hide');
+            // Let the current page (e.g. users tables) refresh the users
+            $(document).trigger('emhub:user-updated', [r.user.id]);
+        });
+    };
 
 })(window, document, window.jQuery);
-
 </script>

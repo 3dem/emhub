@@ -206,12 +206,13 @@ function applyWorkflowSaveResponse(data) {
 }
 
 async function saveEntireWorkflow(extraAttrs) {
-  var attrs = {
+  // get_project_args: workflow_id, category and entry_id (project workflows)
+  var attrs = jQuery.extend({}, get_project_args, {
     workflow_id: workflow_id,
     name: workflow_name,
     description: workflow_description,
     jobs: workflow_jobs,
-  };
+  });
   if (extraAttrs)
     jQuery.extend(attrs, extraAttrs);
 

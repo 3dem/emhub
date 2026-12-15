@@ -1,267 +1,205 @@
-<div class="container-fluid dashboard-content">
-    {% set title = "EMhub Configuration" %}
-    {% set navigation = [('Processing', url_for_content('processing_projects_list')), ('EMhub Configuration', '')] %}
-    {% set about = "Important paths and launchers derived from ProcessingConfig.check_config." %}
+{# EMhub configuration (System > Configuration): the checks of
+   ProcessingConfig.check_config. The status tiles are the tabs; rows with a
+   warning or an error come first in each tab. #}
+{% set bad = ['warning', 'error'] %}
+{% set badges = {'ok': 'mp-ok', 'warning': 'mp-warning', 'error': 'mp-danger'} %}
+
+{% macro badge(status, label=None) -%}
+    <span class="mp-badge {{ badges.get(status, 'mp-neutral') }}">{{ label or status }}</span>
+{%- endmacro %}
+
+{% macro job_row(row) %}
+    {% set probs = (row.programs or [])|selectattr('status', 'in', bad)|list %}
+    <tr class="{{ 'mp-warn' if row.launcher_status in bad or row.form_status in bad or probs }}">
+        <td class="mp-strong">{{ row.name }}</td>
+        <td><span class="mp-mono">{{ row.launcher }}</span>
+            {% for p in row.programs or [] %}
+                <div class="mp-small">{{ p.name }}: <span class="mp-mono">{{ p.display }}</span></div>
+            {% endfor %}
+        </td>
+        <td>{{ badge(row.launcher_status, row.launcher_status_label) }}
+            {% for p in row.programs or [] %}<div style="margin-top: 3px">{{ badge(p.status, p.name ~ ': ' ~ p.status_label) }}</div>{% endfor %}
+        </td>
+        <td><span class="mp-mono" title="{{ row.form_file }}">{{ (row.form_file or '')|basename }}</span></td>
+        <td>{{ badge(row.form_status, row.form_status_label) }}</td>
+    </tr>
+{% endmacro %}
+
+{% set env_bad = python_env_rows|selectattr('status', 'in', bad)|list %}
+{% set cfg_bad = config_summary|selectattr('status', 'in', bad)|list %}
+{% set prog_bad = program_rows|selectattr('launcher_status', 'in', bad)|list %}
+{% set ns = namespace(jobs_bad=0, active='env') %}
+{% for row in job_rows %}
+    {% if row.launcher_status in bad or row.form_status in bad or (row.programs or [])|selectattr('status', 'in', bad)|list %}
+        {% set ns.jobs_bad = ns.jobs_bad + 1 %}
+    {% endif %}
+{% endfor %}
+{% set tabs = [('env', 'Environment', python_env_rows|length, env_bad|length),
+               ('cfg', 'Config', config_summary|length, cfg_bad|length),
+               ('prog', 'Programs', program_rows|length, prog_bad|length),
+               ('jobs', 'Jobs', job_rows|length, ns.jobs_bad),
+               ('wf', 'Workflows', workflow_rows|length, 0)] %}
+{% set active_tab = 'env' %}
+
+<div class="container-fluid dashboard-content mp-page">
+    {% set title = "Configuration" %}
+    {% set about = "Checks of ProcessingConfig.check_config: config sections, workflows and launchers." %}
     {% include 'include_header.html' %}
 
-    {% set badge_map = {'ok': 'success', 'warning': 'warning', 'error': 'danger'} %}
+    <div class="mp-tabs" role="tablist" aria-label="Configuration sections">
+        {% for key, label, total, nbad in tabs %}
+            <button type="button" class="cf-tab{{ ' active' if key == active_tab }}" data-pane="{{ key }}" role="tab"
+                    aria-selected="{{ 'true' if key == active_tab else 'false' }}"
+                    {% if nbad %}title="{{ nbad }} to check"{% endif %}>
+                {{ label }} <span class="mp-tab-n{{ ' mp-tab-bad' if nbad }}">{{ nbad if nbad else total }}</span>
+            </button>
+        {% endfor %}
+    </div>
 
-    <div class="row">
-        <div class="col-12">
-            <div class="card">
-                <div class="card-header">
-                    <h4 class="mb-0">Python Environment</h4>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table id="emwrap-python-env" class="table table-striped table-bordered" style="width:100%">
-                            <thead>
-                            <tr>
-                                <th>Option</th>
-                                <th>Value</th>
-                                <th>Status</th>
-                                <th>Details</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            {% for row in python_env_rows %}
-                            <tr>
-                                <td><strong>{{ row.label }}</strong></td>
-                                <td><code>{{ row.value }}</code></td>
-                                <td>
-                                    <span class="badge badge-{{ badge_map.get(row.status, 'secondary') }}">
-                                        {{ row.status }}
-                                    </span>
-                                </td>
-                                <td>{{ row.details }}</td>
-                            </tr>
-                            {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+    <div class="mp-bar">
+        <input type="search" id="cf-search" class="form-control" placeholder="Filter the rows" aria-label="Filter the rows">
+        <span class="mp-small">Rows to check come first.</span>
+        <span class="mp-spacer"></span>
+        {% for row in python_env_rows if row.label in ['emhub', 'emwrap', 'emtools'] and row.details %}
+            <span class="mp-chip"><b>{{ row.label }}</b> {{ row.details.split('|')[0]|replace('Version:', '')|trim }}</span>
+        {% endfor %}
+        <button type="button" class="btn btn-light" onclick="window.location.reload()"><i class="fas fa-sync-alt mr-1"></i>Check again</button>
+    </div>
+
+    {# Environment #}
+    <div class="mp-panel mp-flush cf-pane" id="cf-env" {{ 'hidden' if active_tab != 'env' }}>
+        <div class="mp-scroll cf-scroll">
+            <table class="mp-table">
+                <thead><tr><th style="width: 18%">Option</th><th>Value</th><th style="width: 9%">Status</th><th style="width: 32%">Details</th></tr></thead>
+                <tbody>
+                {% for rows in [env_bad, python_env_rows|rejectattr('status', 'in', bad)|list] %}{% for row in rows %}
+                    <tr class="{{ 'mp-warn' if row.status in bad }}">
+                        <td class="mp-strong">{{ row.label }}</td>
+                        <td class="mp-mono" style="word-break: break-all">{{ row.value }}</td>
+                        <td>{{ badge(row.status) }}</td>
+                        <td class="mp-small">{{ row.details }}</td>
+                    </tr>
+                {% endfor %}{% endfor %}
+                </tbody>
+            </table>
         </div>
     </div>
 
-    <div class="row">
-        <div class="col-12">
-            <div class="alert alert-info" role="alert">
-                This page mirrors the main checks from <code>ProcessingConfig.check_config</code>:
-                required config sections, workflows availability, and launcher executables.
-            </div>
+    {# Config summary #}
+    <div class="mp-panel mp-flush cf-pane" id="cf-cfg" {{ 'hidden' if active_tab != 'cfg' }}>
+        <div class="mp-scroll cf-scroll">
+            <table class="mp-table">
+                <thead><tr><th style="width: 13%">Option</th><th>Value</th><th style="width: 10%">Status</th><th style="width: 24%">Validation</th><th style="width: 24%">Details</th></tr></thead>
+                <tbody>
+                {% for rows in [cfg_bad, config_summary|rejectattr('status', 'in', bad)|list] %}{% for row in rows %}
+                    <tr class="{{ 'mp-warn' if row.status in bad }}">
+                        <td class="mp-strong">{{ row.label }}</td>
+                        <td class="mp-mono" style="word-break: break-all">{{ row.value }}</td>
+                        <td>{{ badge(row.status, row.status_label) }}</td>
+                        <td class="mp-small">{{ row.validation }}</td>
+                        <td class="mp-small">{{ row.details }}</td>
+                    </tr>
+                {% endfor %}{% endfor %}
+                </tbody>
+            </table>
         </div>
     </div>
 
-    <div class="row">
-        <div class="col-12">
-            <div class="card">
-                <div class="card-header">
-                    <h4 class="mb-0">Configuration Summary</h4>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table id="emwrap-config-summary" class="table table-striped table-bordered" style="width:100%">
-                            <thead>
-                            <tr>
-                                <th>Option</th>
-                                <th>Value</th>
-                                <th>Status</th>
-                                <th>Validation</th>
-                                <th>Details</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            {% for row in config_summary %}
-                            <tr>
-                                <td><strong>{{ row.label }}</strong></td>
-                                <td><code>{{ row.value }}</code></td>
-                                <td>
-                                    <span class="badge badge-{{ badge_map.get(row.status, 'secondary') }}">
-                                        {{ row.status_label }}
-                                    </span>
-                                </td>
-                                <td>{{ row.validation }}</td>
-                                <td>{{ row.details }}</td>
-                            </tr>
-                            {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+    {# Program launchers #}
+    <div class="mp-panel mp-flush cf-pane" id="cf-prog" {{ 'hidden' if active_tab != 'prog' }}>
+        <div class="mp-scroll cf-scroll">
+            <table class="mp-table">
+                <thead><tr><th style="width: 22%">Program</th><th>Launcher</th><th style="width: 18%">Status</th></tr></thead>
+                <tbody>
+                {% for rows in [prog_bad, program_rows|rejectattr('launcher_status', 'in', bad)|list] %}{% for row in rows %}
+                    <tr class="{{ 'mp-warn' if row.launcher_status in bad }}">
+                        <td class="mp-strong">{{ row.name }}</td>
+                        <td class="mp-mono">{{ row.launcher }}</td>
+                        <td>{{ badge(row.launcher_status, row.launcher_status_label) }}</td>
+                    </tr>
+                {% endfor %}{% endfor %}
+                </tbody>
+            </table>
         </div>
     </div>
 
-    <div class="row">
-
-        <div class="col-xl-6 col-lg-12 col-md-12 col-sm-12 col-12">
-            <div class="card">
-                <div class="card-header">
-                    <h4 class="mb-0">Program Launchers</h4>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table id="emwrap-programs" class="table table-striped table-bordered" style="width:100%">
-                            <thead>
-                            <tr>
-                                <th>Program</th>
-                                <th>Launcher</th>
-                                <th>Status</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            {% for row in program_rows %}
-                            <tr>
-                                <td><strong>{{ row.name }}</strong></td>
-                                <td><code>{{ row.launcher }}</code></td>
-                                <td>
-                                    <span class="badge badge-{{ badge_map.get(row.launcher_status, 'secondary') }}">
-                                        {{ row.launcher_status_label }}
-                                    </span>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-xl-6 col-lg-12 col-md-12 col-sm-12 col-12">
-            <div class="card">
-                <div class="card-header">
-                    <h4 class="mb-0">Workflow Files</h4>
-                </div>
-                <div class="card-body">
-                    {% if workflow_rows %}
-                    <div class="table-responsive">
-                        <table id="emwrap-workflows" class="table table-striped table-bordered" style="width:100%">
-                            <thead>
-                            <tr>
-                                <th>Workflow File</th>
-                                <th>Actions</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            {% for row in workflow_rows %}
-                            <tr>
-                                <td><code>{{ row.name }}</code></td>
-                                <td>
-                                    <button class="btn btn-sm btn-outline-light mr-1"
-                                            title="Edit JSON"
-                                            data-workflow-id="{{ row.workflow_id }}"
-                                            onclick="showWorkflowFile(this.dataset.workflowId)">
-                                        <i class="far fa-edit"></i>
-                                    </button>
-                                    <a href="{{ url_for_content('processing_tomo_workflows', workflow_id=row.workflow_id) }}" class="mr-2" title="Open workflow">
-                                        <i class="fas fa-external-link-alt"></i>
-                                    </a>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    {% else %}
-                    <p class="text-muted mb-0">No workflow files were found.</p>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-        
-    </div>
-
-    <div class="row">
-        <div class="col-12">
-            <div class="card">
-                <div class="card-header">
-                    <h4 class="mb-0">Job Launchers</h4>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table id="emwrap-jobs" class="table table-striped table-bordered" style="width:100%">
-                            <thead>
-                            <tr>
-                                <th>Job</th>
-                                <th>Launcher</th>
-                                <th>Launcher Status</th>
-                                <th>Form File</th>
-                                <th>Form Status</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            {% for row in job_rows %}
-                            <tr>
-                                <td><strong>{{ row.name }}</strong></td>
-                                <td><code>{{ row.launcher }}</code>
-                                    {# Programs the job also runs, e.g. Warp for a deselection step #}
-                                    {% for p in row.programs or [] %}
-                                        <br><small>{{ p.name }}: <code>{{ p.display }}</code></small>
-                                    {% endfor %}
-                                </td>
-                                <td>
-                                    <span class="badge badge-{{ badge_map.get(row.launcher_status, 'secondary') }}">
-                                        {{ row.launcher_status_label }}
-                                    </span>
-                                    {% for p in row.programs or [] %}
-                                        <br><span class="badge badge-{{ badge_map.get(p.status, 'secondary') }}">{{ p.name }}: {{ p.status_label }}</span>
-                                    {% endfor %}
-                                </td>
-                                <td><code>{{ row.form_file }}</code></td>
-                                <td>
-                                    <span class="badge badge-{{ badge_map.get(row.form_status, 'secondary') }}">
-                                        {{ row.form_status_label }}
-                                    </span>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+    {# Job launchers and forms #}
+    <div class="mp-panel mp-flush cf-pane" id="cf-jobs" {{ 'hidden' if active_tab != 'jobs' }}>
+        <div class="mp-scroll cf-scroll">
+            <table class="mp-table">
+                <thead><tr><th style="width: 20%">Job</th><th>Launcher</th><th style="width: 14%">Launcher status</th><th style="width: 22%">Form</th><th style="width: 10%">Form status</th></tr></thead>
+                <tbody>
+                {% for row in job_rows %}
+                    {% if row.launcher_status in bad or row.form_status in bad or (row.programs or [])|selectattr('status', 'in', bad)|list %}{{ job_row(row) }}{% endif %}
+                {% endfor %}
+                {% for row in job_rows %}
+                    {% if not (row.launcher_status in bad or row.form_status in bad or (row.programs or [])|selectattr('status', 'in', bad)|list) %}{{ job_row(row) }}{% endif %}
+                {% endfor %}
+                </tbody>
+            </table>
         </div>
     </div>
+
+    {# Workflow files #}
+    <div class="mp-panel mp-flush cf-pane" id="cf-wf" {{ 'hidden' if active_tab != 'wf' }}>
+        {% if workflow_rows %}
+        <div class="mp-scroll cf-scroll">
+            <table class="mp-table">
+                <thead><tr><th>Workflow file</th><th style="width: 90px"></th></tr></thead>
+                <tbody>
+                {% for row in workflow_rows %}
+                    <tr>
+                        <td class="mp-mono">{{ row.name }}</td>
+                        <td class="rw-actions">
+                            <button type="button" class="mp-ib" title="Edit the JSON" aria-label="Edit the JSON of {{ row.name }}"
+                                    data-workflow-id="{{ row.workflow_id }}" onclick="showWorkflowFile(this.dataset.workflowId)"><i class="far fa-edit"></i></button>
+                            <a class="mp-ib" title="Open the workflow" aria-label="Open the workflow {{ row.name }}"
+                               href="{{ url_for_content('processing_tomo_workflows', workflow_id=row.workflow_id) }}"><i class="fas fa-external-link-alt"></i></a>
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+            <div class="mp-empty">No workflow files were found in the WORKFLOWS folder.</div>
+        {% endif %}
+    </div>
+    <div class="mp-empty" id="cf-nomatch" hidden>Nothing matches the filter.</div>
 </div>
 
 <div class="modal fade" id="workflow-modal" tabindex="-1" role="dialog" aria-hidden="true" data-backdrop="static" data-keyboard="false">
 </div>
 
+<style>
+    .cf-scroll { max-height: calc(100vh - 290px); }
+</style>
+
 <script>
-    if ($('#emwrap-config-summary').length) {
-        $('#emwrap-config-summary').DataTable({
-            paging: false,
-            searching: false,
-            info: false,
-            ordering: false
+    function showConfigPane(key) {
+        $('.cf-tab').each(function () {
+            var on = this.dataset.pane === key;
+            $(this).toggleClass('active', on).attr('aria-selected', on ? 'true' : 'false');
         });
+        $('.cf-pane').prop('hidden', true);
+        $('#cf-' + key).prop('hidden', false);
+        filterConfigRows();
     }
 
-    if ($('#emwrap-workflows').length) {
-        $('#emwrap-workflows').DataTable({
-            paging: false,
-            searching: false,
-            info: false,
-            ordering: false
+    function filterConfigRows() {
+        var text = ($('#cf-search').val() || '').toLowerCase();
+        var pane = $('.cf-pane:not([hidden])');
+        var shown = 0;
+        pane.find('tbody tr').each(function () {
+            var match = !text || this.textContent.toLowerCase().indexOf(text) >= 0;
+            $(this).toggle(match);
+            if (match) shown++;
         });
+        $('#cf-nomatch').prop('hidden', shown > 0 || !pane.find('tbody tr').length);
     }
 
-    if ($('#emwrap-programs').length) {
-        $('#emwrap-programs').DataTable({
-            paging: false,
-            searching: false,
-            info: false
-        });
-    }
-
-    if ($('#emwrap-jobs').length) {
-        $('#emwrap-jobs').DataTable({
-            paging: false,
-            info: false
-        });
-    }
+    $('.cf-tab').on('click', function () { showConfigPane(this.dataset.pane); });
+    $('#cf-search').on('input', filterConfigRows);
 
     function showWorkflowFile(workflowId) {
         show_modal_from_ajax('workflow-modal',

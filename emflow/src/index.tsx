@@ -5,7 +5,7 @@
 // scoped under `.emflow-root` (see postcss.config.js).
 //
 //   EMFlow.mount(name, {container, props, ...})   any registered component
-//   EMFlow.mountProjectPage({container, service, projectName})
+//   EMFlow.mountProjectPage({container, service, projectName, header?})
 //   EMFlow.components                              names that can be mounted
 //   EMFlow.DataLoader                              data access (DataLoader.emhub())
 //   EMFlow.Plotly                                  the bundled plotly.js
@@ -22,12 +22,14 @@ import TableViewerContent from "./components/viewers/TableViewerContent";
 import TiltSeriesViewer from "./components/viewers/TiltSeriesViewer";
 import TableViewerGrid from "./components/viewers/TableViewerGrid";
 import ClusterJobDialog from "./components/protocol/ClusterJobDialog";
+import CreateTomoProjectDialog from "./components/projects/CreateTomoProjectDialog";
 import { mountComponent, type MountableComponent, type MountOptions, type Mounted } from "./widget/mount";
 import { ROOT_CLASS } from "./widget/constants";
 import { DataLoader } from "./data/DataLoader";
 import { Plotly } from "./lib/plot";
 import { APP_VERSION, WIDGET_BUILD_TIMESTAMP } from "./buildInfo";
 import type { ThemeMode } from "./context/ThemeContext";
+import type { ProjectHeaderInfo } from "./components/projects/ProjectHeader";
 
 export type { ProjectService } from "./services/ProjectService";
 export type { ThemeMode } from "./context/ThemeContext";
@@ -36,6 +38,13 @@ export type { DataLoaderOptions } from "./data/DataLoader";
 export type { VolumeViewerProps, VolumeViewerHandle } from "./components/viewers/VolumeViewer";
 export type { PlotProps } from "./components/viewers/Plot";
 export type { ClusterJobInspection, JobProfileRun } from "./services/ProjectService";
+export type { ProjectHeaderInfo, ProjectHeaderAction } from "./components/projects/ProjectHeader";
+export type {
+  CreateTomoProjectDialogProps,
+  TomoProjectValues,
+  ShareUser,
+  TomoLinkedJobsCheck,
+} from "./components/projects/CreateTomoProjectDialog";
 
 /** Components that hosts can mount by name with `mount()`. */
 const COMPONENTS: Record<string, MountableComponent> = {
@@ -70,6 +79,11 @@ const COMPONENTS: Record<string, MountableComponent> = {
    *  onClose, inspect: (protocolId) => Promise<ClusterJobInspection>}; e.g.
    *  the rows of the EMhub Computing Summary page. */
   JobInspector: { component: ClusterJobDialog },
+  /** The new tomography project dialog, props {open, onClose, create,
+   *  browseRoot, listDir, previewEntry, listUsers, defaults, onCreated} (see CreateTomoProjectDialog);
+   *  e.g. the "New project" button of the EMhub tomo projects page. With
+   *  props.jobs it is the "New Project from Selection" of the project page. */
+  CreateTomoProjectDialog: { component: CreateTomoProjectDialog },
 };
 
 export const components = Object.keys(COMPONENTS);
@@ -94,6 +108,9 @@ export type MountProjectPageOptions = Omit<MountOptions<never>, "props" | "fill"
   /** Alias of projectName. */
   projectId?: string | number;
   theme?: ThemeMode;
+  /** Project header: a two-row card (title, job counts, path, tags and
+   *  actions, then the toolbar) instead of the toolbar alone. */
+  header?: ProjectHeaderInfo;
 };
 
 /** The project page (graph, forms, viewers) of one project. */
@@ -102,7 +119,11 @@ export function mountProjectPage(options: MountProjectPageOptions) {
   if (!projectName) {
     throw new Error("emflow: missing projectName/projectId");
   }
-  return mount<{ projectName: string }>("ProjectPage", { ...options, props: { projectName } });
+  const { header, ...rest } = options;
+  return mount<{ projectName: string; header?: ProjectHeaderInfo }>("ProjectPage", {
+    ...rest,
+    props: header ? { projectName, header } : { projectName },
+  });
 }
 
 export { DataLoader, Plotly };

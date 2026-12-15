@@ -1,286 +1,237 @@
+{# Content of the Sessions Overview report (reloaded when the filters
+   change): summary tiles, sessions and data per month, images per session
+   (each bar opens its sessions), who ran the sessions (staff or users) and
+   users by year. Dialog contents are kept in <template>s. #}
 {% import "entry_macros.html" as macros %}
+{% import "sessions_dialog_macros.html" as sdl %}
 
-<div class="row col-12">
-        <!-- Plots -->
-        <div class="col-12">
-            <h3>Period: &nbsp; {{ period }} ({{ period_days }} days)  &nbsp;&nbsp;-&nbsp;&nbsp;  {{ resource_names }}</h3>
+{% macro images_label(n) -%}{{ '{:,}'.format(n) }} img{%- endmacro %}
+{% macro dot(color) -%}<span class="lb-dot" style="background: {{ color }}"></span>{%- endmacro %}
+
+{% set TB = 1024 ** 4 %}
+{% set size_div = TB if months_size_max >= TB else 1024 ** 3 %}
+{% set size_unit = 'TB' if months_size_max >= TB else 'GB' %}
+{% set few_months = months|length <= 12 %}
+{% set n_staff = runners_count['staff'] %}
+{% set n_users = runners_count['users'] %}
+
+<div class="sov-tiles">
+    {% for k, v, note in [
+        ('Sessions', '{:,}'.format(items_count), start_date.strftime('%b %-d, %Y') ~ ' – ' ~ end_date.strftime('%b %-d, %Y')),
+        ('Active users', active_users|length, none),
+        ('Data collected', total_size|pretty_size, (avg_size|pretty_size) ~ ' per session'),
+        ('Images per session', '{:,}'.format(avg_images), 'average'),
+        ('Largest dataset', '{:,}'.format(biggest.images) if biggest else 'n/a', ('images · ' ~ (biggest.size|pretty_size)) if biggest else ''),
+        ('Run by staff', '{:,}'.format(n_staff), ('{:.0f}% · '.format(100 * n_staff / items_count) if items_count else '') ~ '{:,}'.format(n_users) ~ ' run by users')
+    ] %}
+        <div class="lb-panel sov-tile">
+            <div class="sov-k">{{ k }}</div>
+            <div class="sov-value">{{ v }}</div>
+            {% if note is none %}
+                <a href="javascript:showSovDialog('sov-active-users', '760px')" class="sov-note sov-link d-block">Show the users →</a>
+            {% else %}
+                <div class="sov-k sov-note" title="{{ note }}">{{ note }}</div>
+            {% endif %}
         </div>
-
-     <div class="col-6">
-
-
-            <div class="card mt-3">
-                <div class="card-body">
-                    {% set nres = selected_resources|length %}
-                    <h3>Summary</h3>
-                    <div class="table-responsive">
-                        <table id="table-summary" class="table table-striped table-bordered" style="width:100%">
-                            <tbody>
-                            {% set n = sessions_images|length %}
-                                {{ macros.trow('Total Sessions', n, 'h3') }}
-
-                                <tr>
-                                    <td class="col-3"><label>Active Users</label></td>
-                                    <td class="col-9">
-                                        <div class="row col-12">
-                                            <h3 class="mr-5">{{ active_users|length }}</h3>
-                                            <button type="button" id="show-users-btn"  class="btn btn-primary" onclick="javascript:showUsers()" >Show Active Users</button>
-                                        </div>
-                                    </td>
-                                </tr>
-
-                                {{ macros.trow('Avg. Number of Images', avg_images) }}
-                                {{ macros.trow('Avg. Data Size', avg_size|pretty_size) }}
-                                {{ macros.trow('Largest Dataset', biggest) }}
-                            </tbody>
-                        </table>
-                    </div>
-
-                </div>
-            </div>
-        </div> <!-- Summary Table -->
-
-     <div class="col-6">
-
-            <div class="card mt-3">
-                <div class="card-body">
-                    {% set nres = selected_resources|length %}
-                    <h3>Sessions by Staff</h3>
-                    <div class="table-responsive">
-
-                            <table id="table-operators" class="table table-striped table-bordered" style="width:100%">
-                                <thead>
-                                <tr>
-                                    <th></th>
-                                    {% for sr in selected_resources %}
-                                        {% set r = resources_dict[sr] %}
-                                        <th>
-                                            <span class="badge" style="background: {{ r['color'] }}; color: #fff;">{{r['name']}}</span>
-                                        </th>
-                                    {% endfor %}
-                                    {% if nres > 1 %}
-                                        <th>total</th>
-                                    {% endif %}
-                                </tr>
-                                </thead>
-                                <tbody>
-                                    {% for entry in entries_operators %}
-                                        <tr>
-                                            <td>{{ entry['label'] }}</td>
-
-                                            {% for r in selected_resources %}
-                                                <th>
-                                                    {{ entry['days'][r] }}
-                                                </th>
-                                            {% endfor %}
-                                          {% if nres > 1 %}
-                                            <td>{{ entry['total_days'] }}</td>
-                                          {% endif %}
-                                        </tr>
-                                    {% endfor %}
-
-                                </tbody>
-                            </table>
-                    </div>
-
-                </div>
-            </div>
-        </div> <!-- Plots -->
-
-        <div class="col-8">
-            <div id="plot-div"></div>
-        </div>
-
-        <div class="col-4">
-            <div id="hist-div"></div>
-        </div>
-
-        <div class="col-8 mt-3">
-            <div id="users-over-time-plot-div"></div>
-        </div>
-
-        <div class="col-4">
-            <div class="card mt-3">
-                <div class="card-body">
-                    {% set nres = selected_resources|length %}
-                    <h3>Users by Year</h3>
-            <div class="table-responsive">
-
-                <table id="table-users-by-year" class="table table-striped table-bordered" style="width:100%">
-                    <thead>
-                    <tr>
-                        <th>Year</th>
-                        {% for sr in selected_resources %}
-                            {% set r = resources_dict[sr] %}
-                            <th>
-                                <span class="badge" style="background: {{ r['color'] }}; color: #fff;">{{r['name']}}</span>
-                            </th>
-                        {% endfor %}
-                        {% if nres > 1 %}
-                            <th>total</th>
-                        {% endif %}
-                    </tr>
-                    </thead>
-                    <tbody>
-                        {% for year, row in users_yearly|dictsort %}
-                            <tr>
-                                <td>{{ year }}</td>
-                                {% for r in selected_resources %}
-                                    <th>{{ row['by_resource'].get(r, 0) }}</th>
-                                {% endfor %}
-                                {% if nres > 1 %}
-                                    <td>{{ row['total'] }}</td>
-                                {% endif %}
-                            </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-        
-        </div>
-        </div>
-        </div>
-        </div>
-
+    {% endfor %}
 </div>
 
-<!-- ============================================================== -->
-<!-- Entries Modal -->
-<!-- ============================================================== -->
-<div class="modal" id="show-users-modal" tabindex="-1" role="dialog" aria-labelledby="dynamicModal" aria-hidden="true">
-
-<div class="modal-dialog modal-dialog-centered modal-xl" role="document">
-    <div class="modal-content" style="background-color: #f5f5f5">
-
-    <!-- Modal header -->
-        <div class="modal-header">
-            <h3 class="modal-title"> Active Users - Period: &nbsp; {{ period }}</h3>
-            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-              <span aria-hidden="true">&times;</span>
-            </button>
-        </div> <!-- End of Modal header -->
-
-    <div class="modal-body">
-        <table id="table-activeusers" class="table table-bordered" style="width:100%">
-                <thead>
-                <tr>
-                    <th>row</th>
-                    <th>user</th>
-                    <th>email</th>
-                </tr>
-                </thead>
-                <tbody>
-                {% for u in active_users.values() %}
-                    {% set piStr = '(PI)' if u.is_pi else '' %}
-                    {% set colorStr = '#D4D4D4' if u.is_pi else 'white' %}
-                    <tr style="background-color: {{colorStr}}">
-                        <td>{{ loop.index }}</td>
-                        <td>{{ u.name }} {{ piStr }}</td>
-                        <td>{{ u.email }} ({{ u.get_pi().email }})</td>
-                    </tr>
-                {% endfor %}
-                </tbody>
-            </table>
-
+<div class="sov-row" style="grid-template-columns: 1fr 1fr 1.3fr">
+    <div class="lb-panel sov-card">
+        <div class="sov-title">Sessions per month</div>
+        <div class="sov-sub sov-note" title="{{ resource_names }}">{{ resource_names or 'No instruments selected' }}</div>
+        <div class="sov-chart" role="img" aria-label="Sessions per month">
+            {% for m in months %}
+                <div class="sov-col" title="{{ m.label }}: {{ m.count }} sessions">
+                    {% if few_months %}<b>{{ m.count }}</b>{% endif %}
+                    <div class="sov-bar{{ ' sov-empty' if not m.count }}" style="height: calc((100% - {{ 16 if few_months else 0 }}px) * {{ (m.count / months_max) if months_max else 0 }})"></div>
+                </div>
+            {% endfor %}
+        </div>
+        <div class="sov-xlabels">{% for m in months %}<span>{{ m.label if m.show_label else '' }}</span>{% endfor %}</div>
     </div>
 
-        <div class="modal-footer">
-            <button type="button" id="dynamic-btn-cancel"  class="btn btn-outline-secondary" data-dismiss="modal">Close</button>
-        </div> <!-- End of Modal footer -->
+    <div class="lb-panel sov-card">
+        <div class="sov-title">Data per month ({{ size_unit }})</div>
+        <div class="sov-sub">{{ total_size|pretty_size }} in total</div>
+        <div class="sov-chart" role="img" aria-label="Data per month">
+            {% for m in months %}
+                <div class="sov-col" title="{{ m.label }}: {{ m.size|pretty_size }}">
+                    {% if few_months %}<b>{{ (m.size / size_div)|round|int }}</b>{% endif %}
+                    <div class="sov-bar{{ ' sov-empty' if not m.size }}" style="height: calc((100% - {{ 16 if few_months else 0 }}px) * {{ (m.size / months_size_max) if months_size_max else 0 }})"></div>
+                </div>
+            {% endfor %}
+        </div>
+        <div class="sov-xlabels">{% for m in months %}<span>{{ m.label if m.show_label else '' }}</span>{% endfor %}</div>
+    </div>
 
+    <div class="lb-panel sov-card">
+        <div class="sov-title">Images per session</div>
+        <div class="sov-sub">Click a bar to see its sessions</div>
+        <div class="sov-chart">
+            {% for b in image_bins %}
+                <button type="button" class="sov-col" {{ 'disabled' if not b.count }}
+                        onclick="showSovDialog('sov-bin-{{ loop.index0 }}', '{{ sdl.dialog_width }}')"
+                        title="{{ b.label }} images: {{ b.count }} sessions" aria-label="{{ b.label }} images: {{ b.count }} sessions">
+                    <b>{{ b.count }}</b>
+                    <div class="sov-bar{{ ' sov-empty' if not b.count }}" style="height: calc((100% - 16px) * {{ (b.count / image_bins_max) if image_bins_max else 0 }})"></div>
+                </button>
+            {% endfor %}
+        </div>
+        <div class="sov-xlabels">{% for b in image_bins %}<span>{{ b.label }}</span>{% endfor %}</div>
+    </div>
 </div>
 
-</div>
+<div class="sov-row" style="grid-template-columns: 1.45fr 1fr">
+    <div class="lb-panel sov-card">
+        <div class="d-flex flex-wrap align-items-center" style="gap: 6px 8px">
+            <div class="sov-title mr-1">Who ran the sessions</div>
+            <button type="button" class="lbe-chip active" data-view="staff" onclick="showSovRunners('staff')">Run by staff · {{ '{:,}'.format(n_staff) }}</button>
+            <button type="button" class="lbe-chip" data-view="users" onclick="showSovRunners('users')">Run by users · {{ '{:,}'.format(n_users) }}</button>
+            <div class="sov-legend ml-auto">
+                {% for rid in selected_resources %}{% set r = resources_dict[rid] %}<span>{{ dot(r['color']) }}{{ r['name'] }}</span>{% endfor %}
+            </div>
+        </div>
+        {% for kind, label, note in [('staff', 'staff', 'a staff operator was assigned, or a staff member booked it'),
+                                     ('users', 'users', 'no staff operator assigned and booked by a user')] %}
+            {% set rows = runners[kind] %}
+            <div class="sov-view" id="sov-view-{{ kind }}" {{ 'style="display: none"'|safe if kind == 'users' }}>
+                <div class="d-flex align-items-baseline mt-1" style="gap: 8px">
+                    <div class="sov-sub">{{ rows|length }} {{ label }} · {{ note }}</div>
+                    {% if rows|length > 8 %}
+                        <a href="javascript:showSovDialog('sov-runners-{{ kind }}', '{{ 380 + 86 * selected_resources|length }}px')" class="sov-link ml-auto" style="white-space: nowrap">All {{ rows|length }} →</a>
+                    {% endif %}
+                </div>
+                <div class="sov-runners">
+                    {% for e in rows[:8] %}
+                        <div class="sov-runner" title="{{ e.name }}: {% for rid in selected_resources if e.counts[rid] %}{{ resources_dict[rid]['name'] }} {{ e.counts[rid] }}{{ ', ' if not loop.last }}{% endfor %}">
+                            <span>{{ e.name }}</span>
+                            <div class="sov-segs">
+                                {% for rid in selected_resources if e.counts[rid] %}
+                                    {% set rname = resources_dict[rid]['name'] %}
+                                    <button type="button" class="sov-seg" style="width: {{ 100 * e.counts[rid] / runners_max }}%"
+                                            onclick="showSovRunnerSessions(this)" data-kind="{{ kind }}" data-runner="{{ e.id }}" data-rid="{{ rid }}" data-name="{{ e.name }}" data-res="{{ resources_dict[rid]['name'] }}"
+                                            title="{{ e.name }} · {{ rname }}: {{ e.counts[rid] }} sessions" aria-label="{{ e.name }} on {{ rname }}: {{ e.counts[rid] }} sessions">
+                                        <span style="background: {{ resources_dict[rid]['color'] }}"></span>
+                                    </button>
+                                {% endfor %}
+                            </div>
+                            <button type="button" class="sov-total" onclick="showSovRunnerSessions(this)" data-kind="{{ kind }}" data-runner="{{ e.id }}" data-rid="0" data-name="{{ e.name }}"
+                                    title="All {{ e.total }} sessions of {{ e.name }}">{{ e.total }}</button>
+                        </div>
+                    {% else %}
+                        <div class="lb-muted" style="font-size: 12.5px">No sessions in this period.</div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <template id="sov-runners-{{ kind }}">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title mb-0">Sessions run by {{ label }} · {{ runners_count[kind] }}</h5>
+                        <div class="lb-muted" style="font-size: 12px">{{ rows|length }} {{ label }} · {{ note }}</div>
+                    </div>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                </div>
+                <div class="modal-body sov-scroll pt-0">
+                    <table class="sov-table">
+                        <thead><tr>
+                            <th class="sov-caps">{{ 'Staff' if kind == 'staff' else 'User' }}</th>
+                            {% for rid in selected_resources %}{% set r = resources_dict[rid] %}<th class="num">{{ dot(r['color']) }}{{ r['name'] }}</th>{% endfor %}
+                            <th class="num sov-caps">Total</th>
+                        </tr></thead>
+                        <tbody>
+                            {% for e in rows %}
+                                <tr>
+                                    <td style="white-space: nowrap">{{ e.name }}</td>
+                                    {% for rid in selected_resources %}
+                                        {% if e.counts[rid] %}
+                                            <td class="num"><button type="button" class="sov-total sov-count" onclick="showSovRunnerSessions(this)" data-kind="{{ kind }}" data-runner="{{ e.id }}" data-rid="{{ rid }}" data-name="{{ e.name }}" data-res="{{ resources_dict[rid]['name'] }}">{{ e.counts[rid] }}</button></td>
+                                        {% else %}
+                                            <td class="num sov-zero">·</td>
+                                        {% endif %}
+                                    {% endfor %}
+                                    <td class="num"><button type="button" class="sov-total" onclick="showSovRunnerSessions(this)" data-kind="{{ kind }}" data-runner="{{ e.id }}" data-rid="0" data-name="{{ e.name }}">{{ e.total }}</button></td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </template>
+        {% endfor %}
+    </div>
+
+    <div class="lb-panel sov-card">
+        <div class="d-flex align-items-baseline" style="gap: 8px">
+            <div class="sov-title">Users by year</div>
+            <div class="sov-sub">distinct booking owners · all years</div>
+        </div>
+        <table class="sov-table mt-1">
+            <thead><tr>
+                <th class="sov-caps">Year</th>
+                {% for rid in users_yearly_resources %}{% set r = resources_dict[rid] %}<th class="num">{{ dot(r['color']) }}{{ r['name'] }}</th>{% endfor %}
+                <th class="num sov-caps">Total</th>
+            </tr></thead>
+            <tbody>
+                {% for year, row in users_yearly|dictsort %}
+                    <tr>
+                        <td>{{ year }}</td>
+                        {% for rid in users_yearly_resources %}<td class="num">{{ row['by_resource'].get(rid, 0) }}</td>{% endfor %}
+                        <td class="num"><b>{{ row['total'] }}</b></td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% set hidden = selected_resources|reject('in', users_yearly_resources)|list %}
+        {% if hidden %}
+            <div class="sov-sub mt-2">Not shown, no users in any year: {% for rid in hidden %}{{ resources_dict[rid]['name'] }}{{ ', ' if not loop.last }}{% endfor %}</div>
+        {% endif %}
+    </div>
 </div>
 
+{# Sessions of each bar of 'Images per session' #}
+{% for b in image_bins %}
+    <template id="sov-bin-{{ loop.index0 }}">
+        <div class="modal-header">
+            <div>
+                <h5 class="modal-title mb-0">{{ b.label }} images · {{ b.count }} session{{ 's' if b.count != 1 }}</h5>
+                <div class="lb-muted" style="font-size: 12px">{{ b.size|pretty_size }} · {{ start_date.strftime('%b %-d, %Y') }} – {{ end_date.strftime('%b %-d, %Y') }}</div>
+            </div>
+            <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+        </div>
+        <div class="modal-body sdl-body">
+            {{ sdl.rows(b.groups) }}
+        </div>
+    </template>
+{% endfor %}
+
+<template id="sov-active-users">
+    <div class="modal-header">
+        <div>
+            <h5 class="modal-title mb-0">Active users · {{ active_users|length }}</h5>
+            <div class="lb-muted" style="font-size: 12px">Booking owners and session users in the period, with their PIs</div>
+        </div>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+    </div>
+    <div class="modal-body sov-scroll pt-0">
+        <table class="sov-table">
+            <thead><tr><th class="sov-caps">User</th><th class="sov-caps">Email</th><th class="sov-caps">PI</th></tr></thead>
+            <tbody>
+                {% for u in active_users.values() %}
+                    {% set pi = u.get_pi() %}
+                    <tr>
+                        <td style="white-space: nowrap">{{ u.name }}{% if u.is_pi %} <span class="lb-new" style="font-size: 11px">PI</span>{% endif %}</td>
+                        <td>{{ u.email }}</td>
+                        <td class="lb-muted" style="white-space: nowrap">{{ pi.name if pi and pi != u else '' }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</template>
 
 <script>
-(function(window, document, $, undefined) {
-    "use strict";
-    $(function() {
-
-        var n = {{ selected_resources|length }};
-        var sessions_monthly = {{ sessions_monthly|tojson }};
-        var users_monthly = {{ users_monthly|tojson }};
-        var sessions_images = {{ sessions_images|tojson }};
-        var total_cols = n + 2;
-        var columnsDef = [
-            { orderable: false }
-        ];
-        // Add one null column specification for each resource + 2 extra columns
-        for (var i = 0; i < total_cols; ++i)
-            columnsDef.push(null)
-
-        create_hc_sessions_time('plot-div', sessions_monthly,
-                                {
-                                    title: 'Sessions over Time',
-                                    columnsColor: '#83e8f9',
-                                    yAxis: ['Sessions', 'Data'],
-                                    dataNames: ['Sessions', 'Data']
-                                });
-        create_hc_sessions_histogram('hist-div', sessions_images);
-
-        create_hc_sessions_time('users-over-time-plot-div', users_monthly,
-                                {
-                                    title: 'Users over Time',
-                                    columnsColor: '#0004C9',
-                                    yAxis: ['Users'],
-                                    dataNames: ['Users']
-                                });
-
-    $('#table-activeusers').DataTable({
-        sDom: 'Brtip',
-        //sDom: 'lrtip',
-        paging: false,
-        info: false,
-        ordering: false,
-        buttons: [
-            {
-                extend: 'copy',
-                text: 'Copy to clipboard'
-            },
-            {
-                extend: 'csv',
-                title: '{{ table_file_prefix }}'
-            },
-            {
-                extend: 'excel',
-                title: '{{ table_file_prefix }}'
-            },
-            {
-                extend: 'pdf',
-                title: '{{ table_file_prefix }}'
-            },
-            'print'
-        ]
-        //ordering: false,
-    });
-
-        $('#table-users-by-year').DataTable({
-            sDom: 'Brtip',
-            paging: false,
-            info: false,
-            ordering: true,
-            buttons: [
-                {
-                    extend: 'csv',
-                    title: '{{ table_file_prefix }}_users_by_year'
-                },
-                {
-                    extend: 'excel',
-                    title: '{{ table_file_prefix }}_users_by_year'
-                },
-                {
-                    extend: 'pdf',
-                    title: '{{ table_file_prefix }}_users_by_year'
-                }
-            ]
-        });
-
-    });
-
-})(window, document, window.jQuery);
-
-function showUsers(){
-    $('#show-users-modal').modal('show');
-}
+    $('#report-content').css('opacity', 1);
+    // Defined in the report page (not yet on the first page load, which calls it after)
+    if (window.sovFitLabels) sovFitLabels();
 </script>

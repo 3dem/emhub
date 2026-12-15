@@ -1,11 +1,49 @@
+{# Raw transactions table (Data tables > Transactions), read-only.
+   Transactions are created and edited in the invoice period pages
+   (transactions_list.html needs an invoice period, so it is not used here). #}
+{% import "raw_macros.html" as raw %}
 
-<div class="container-fluid dashboard-content">
-    <!-- Header -->
-    {% set title = "Transactions List" %}
-    {% set navigation = [('Admin', ''), ('Transactions', '')] %}
+<div class="container-fluid dashboard-content mp-page">
+    {% set title = "Transactions" %}
     {% include 'include_header.html' %}
 
-    {% include 'transactions_list.html' %}
+    {% if transactions %}
+    <div class="mp-bar">
+        <input type="search" id="rw-search" class="form-control" placeholder="Search user or comment" aria-label="Search the transactions">
+        <span class="mp-muted" id="rw-count"></span>
+    </div>
+    {% endif %}
 
+    <div class="mp-panel mp-flush">
+        {% if transactions %}
+        <table id="rw-table" class="mp-table">
+            <thead>
+            <tr><th>Id</th><th>Date</th><th>User</th><th class="num">Amount</th><th>Comment</th><th>Extra</th></tr>
+            </thead>
+            <tbody>
+            {% for t in transactions %}
+                <tr>
+                    <td class="num">{{ t.id }}</td>
+                    <td data-order="{{ t.date.isoformat() if t.date else '' }}">{{ t.date|pretty_date }}</td>
+                    <td>{{ t.user.name if t.user else '' }}</td>
+                    <td class="num">{{ t.amount }}</td>
+                    <td>{{ t.comment or '' }}</td>
+                    <td>{{ raw.json_cell(t.extra, 'Transaction %s' % t.id) }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+            <div class="mp-empty">There are no transactions. They're added from the invoice periods.</div>
+        {% endif %}
+    </div>
 </div>
 
+{{ raw.json_dialog() }}
+
+{% if transactions %}
+<script>
+    mpDataTable('#rw-table', {search: '#rw-search', count: '#rw-count', noun: 'transactions',
+                              dt: {order: [[0, 'desc']], columnDefs: [{targets: 5, orderable: false}]}});
+</script>
+{% endif %}

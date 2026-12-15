@@ -1,0 +1,282 @@
+{# Dialog to log a stock change of an inventory item (content
+   'inventory_stock_dialog' in dc_base.py, opened with showInventoryStock or
+   showEntryDialog): an 'inventory_add' or 'inventory_remove' entry with the
+   item, quantity, cost (additions) and comments. Same look as the Logbooks
+   pages and the Instrument Help dialog. #}
+{% from 'logbooks_macros.html' import style as lb_style %}
+{% set is_new = not entry %}
+{% set is_add = op == 'inventory_add' %}
+
+<div class="modal-dialog modal-dialog-centered" role="document" style="max-width: 640px">
+<div class="modal-content inv-stock lb-page">
+{{ lb_style() }}
+<style>
+.inv-stock .modal-header { padding: 14px 20px; }
+.inv-stock .modal-body { padding: 16px 20px; max-height: calc(100vh - 170px); overflow-y: auto; }
+.inv-stock .modal-footer { padding: 10px 20px; }
+.inv-stock .ivs-ops { display: inline-flex; border: 1px solid #d5d8e3; border-radius: 8px; overflow: hidden; background: #fff; }
+.inv-stock .ivs-op { border: 0; background: #fff; color: #3d405c; font-size: 13px; padding: 6px 14px; cursor: pointer; }
+.inv-stock .ivs-op + .ivs-op { border-left: 1px solid #d5d8e3; }
+.inv-stock .ivs-op:disabled { cursor: default; color: #b9bdd0; }
+.inv-stock .ivs-op.active[data-op="inventory_add"] { background: #eef0ff; color: #3f4fe0; font-weight: 600; }
+.inv-stock .ivs-op.active[data-op="inventory_remove"] { background: #fdecee; color: #c21b29; font-weight: 600; }
+.inv-stock .ivs-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    margin-bottom: 4px; display: block; }
+.inv-stock .ivs-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.inv-stock .ivs-item .lb-thumb, .inv-stock .ivs-item .lb-icon { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 8px; }
+.inv-stock .ivs-qty { display: flex; }
+.inv-stock .ivs-qty input { text-align: center; border-radius: 0; }
+.inv-stock .ivs-qty .btn { border-color: #ced4da; color: #3d405c; background: #fff; }
+.inv-stock .ivs-qty .btn:first-child { border-radius: 6px 0 0 6px; border-right: 0; }
+.inv-stock .ivs-qty .btn:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.inv-stock .ivs-balance { display: flex; align-items: center; gap: 10px; font-size: 13px; padding: 10px 12px;
+    background: #fafbfd; border: 1px solid #e4e6ef; border-radius: 8px; }
+.inv-stock .ivs-balance b { font-size: 16px; color: #3d405c; }
+.inv-stock .ivs-warn { color: #c21b29; }
+.inv-stock .bootstrap-select .dropdown-toggle { background: #fff; border: 1px solid #ced4da; }
+</style>
+
+    <div class="modal-header align-items-center">
+        <div style="min-width: 0">
+            <h4 class="modal-title mb-0" id="ivs-title">{{ 'Log stock change' if is_new else ('Edit stock change #' ~ entry.id) }}</h4>
+            <div class="lb-muted" style="font-size: 13px"><i class="fas fa-warehouse mr-1"></i>{{ inventory.title }}</div>
+        </div>
+        <button type="button" class="close ml-auto" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+    </div>
+
+    <div class="modal-body">
+        {% if not items %}
+            <p class="lb-muted mb-0">This inventory has no items yet.</p>
+        {% else %}
+        <form id="ivs-form" novalidate onsubmit="return false;">
+            <!-- Operation -->
+            <div class="d-flex align-items-center mb-3" style="gap: 12px">
+                <span class="ivs-ops" role="group" aria-label="Operation">
+                    {% for o, icon, label in [('inventory_add', 'fa-plus', 'Add stock'), ('inventory_remove', 'fa-minus', 'Take out')] %}
+                        <button type="button" class="ivs-op{{ ' active' if o == op }}" data-op="{{ o }}"
+                                aria-pressed="{{ 'true' if o == op else 'false' }}"{% if not is_new and o != op %} disabled title="The operation of a logged change can not be changed"{% endif %}>
+                            <i class="fas {{ icon }} mr-1"></i>{{ label }}</button>
+                    {% endfor %}
+                </span>
+                <span class="lb-muted" style="font-size: 12px" id="ivs-op-help"></span>
+            </div>
+
+            <!-- Item -->
+            <label class="ivs-label" for="ivs-item">Item</label>
+            <select id="ivs-item" class="selectpicker show-tick" data-width="100%" data-live-search="true"
+                    data-size="8" title="Select an item">
+                {% for i in items %}
+                    <option value="{{ i.id }}"{% if i.id == item_id %} selected{% endif %}
+                            data-subtext="{{ i.info|join(' · ')|truncate(60) if i.info and i.info[0] != i.title else '' }}">{{ i.title }}</option>
+                {% endfor %}
+            </select>
+            <div class="lb-panel ivs-item mt-2 mb-3" id="ivs-item-card"></div>
+
+            <!-- Quantity, cost and date -->
+            <div class="form-row">
+                <div class="col-sm-4 mb-3">
+                    <label class="ivs-label" for="ivs-quantity" id="ivs-quantity-label">Quantity</label>
+                    <div class="ivs-qty">
+                        <button type="button" class="btn btn-sm" data-step="-1" aria-label="Less"><i class="fas fa-minus"></i></button>
+                        <input type="number" min="1" step="1" class="form-control form-control-sm" id="ivs-quantity"
+                               value="{{ data.quantity or 1 }}" required>
+                        <button type="button" class="btn btn-sm" data-step="1" aria-label="More"><i class="fas fa-plus"></i></button>
+                    </div>
+                </div>
+                <div class="col-sm-4 mb-3" id="ivs-cost-group">
+                    <label class="ivs-label" for="ivs-cost">Total cost{% if currency %} ({{ currency }}){% endif %}</label>
+                    <input type="number" min="0" step="0.01" class="form-control form-control-sm" id="ivs-cost"
+                           value="{{ data.total_cost or '' }}" placeholder="0.00">
+                </div>
+                <div class="col-sm-4 mb-3">
+                    <label class="ivs-label" for="ivs-date">Date</label>
+                    <input type="date" class="form-control form-control-sm" id="ivs-date"{% if not current_user.is_manager %} readonly{% endif %}>
+                </div>
+            </div>
+
+            <!-- Comments -->
+            <label class="ivs-label" for="ivs-comments">Comments</label>
+            <textarea class="form-control form-control-sm mb-3" id="ivs-comments" rows="2"
+                      placeholder="">{{ data.comments or '' }}</textarea>
+
+            <!-- New balance -->
+            <div class="ivs-balance" id="ivs-balance"></div>
+        </form>
+        {% endif %}
+    </div>
+
+    <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Cancel</button>
+        {% if items %}
+            <button type="button" class="btn btn-primary btn-sm" id="ivs-save" onclick="saveInventoryStock()"></button>
+        {% endif %}
+    </div>
+</div>
+</div>
+
+<script>
+(function (window, $) {
+    "use strict";
+
+    var ITEMS = {{ items|tojson }};
+    var OWN = {{ own|tojson }};
+    var DATE_ISO = {{ date_iso|tojson }};
+    var CURRENCY = {{ currency|tojson }};
+    var state = {
+        op: {{ op|tojson }},
+        entryId: {{ (entry.id if entry else 0)|tojson }},
+        projectId: {{ inventory.id }},
+        data: {{ data|tojson }}
+    };
+    if (!ITEMS.length) return;
+
+    function esc(s) { return $('<div>').text(s == null ? '' : String(s)).html(); }
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    function item() {
+        var id = parseInt($('#ivs-item').val(), 10);
+        return ITEMS.find(function (i) { return i.id === id; }) || null;
+    }
+    function quantity() { return parseInt($('#ivs-quantity').val(), 10) || 0; }
+    function isAdd() { return state.op === 'inventory_add'; }
+
+    // Stock of an item before this change (when editing, without it)
+    function stockBefore(it) {
+        var q = it.quantity;
+        if (OWN && OWN.item === it.id) q -= OWN.quantity;
+        return q;
+    }
+    function status(q, it) {
+        var low = parseInt(it.low, 10), medium = parseInt(it.medium, 10);
+        if (isNaN(low) && isNaN(medium)) return '';
+        if (!isNaN(low) && q < low) return 'low';
+        if (!isNaN(medium) && q < medium) return 'medium';
+        return 'in stock';
+    }
+    function statusDot(s) {
+        if (!s) return '';
+        var cls = s === 'low' ? 'lb-critical' : (s === 'medium' ? 'lb-medium' : 'lb-solved');
+        return '<span class="lb-dot ' + cls + '"></span>' + s;
+    }
+
+    function renderItem() {
+        var it = item(), card = $('#ivs-item-card');
+        if (!it) { card.html('<span class="lb-muted">Select an item.</span>'); return; }
+        var thumb = it.icon_url ? '<img class="lb-thumb" src="' + esc(it.icon_url) + '" alt="">'
+                                : '<span class="lb-icon"><i class="fas fa-box"></i></span>';
+        var info = it.info.filter(function (v) { return v !== it.title; }).join(' · ');
+        var before = stockBefore(it);
+        card.html(thumb +
+            '<div style="flex: 1; min-width: 0"><div class="lb-name" style="font-size: 14px">' + esc(it.title) + '</div>' +
+            (info ? '<div class="lb-sub">' + esc(info) + '</div>' : '') + '</div>' +
+            '<div class="text-right" style="font-size: 13px"><div class="lb-muted" style="font-size: 11px">IN STOCK</div>' +
+            '<b style="font-size: 16px">' + before + '</b> ' +
+            '<span class="lb-muted ml-1">' + statusDot(status(before, it)) + '</span></div>');
+    }
+
+    function render() {
+        var add = isAdd(), it = item(), q = quantity();
+        $('.ivs-op').each(function () {
+            var on = $(this).data('op') === state.op;
+            $(this).toggleClass('active', on).attr('aria-pressed', on ? 'true' : 'false');
+        });
+        $('#ivs-cost-group').toggle(add);
+        $('#ivs-quantity-label').text(add ? 'Quantity to add' : 'Quantity to take out');
+        $('#ivs-op-help').text(add ? 'New stock received' : 'Stock used or taken away');
+        $('#ivs-comments').attr('placeholder', add ? 'Order number, lot, received by…' : 'Who, what for…');
+        renderItem();
+
+        var bal = $('#ivs-balance');
+        if (!it) { bal.html(''); }
+        else {
+            var before = stockBefore(it), after = before + (add ? q : -q), s = status(after, it);
+            bal.html('<span class="lb-muted">Balance</span><b>' + before + '</b><i class="fas fa-arrow-right lb-muted"></i>' +
+                '<b class="' + (after < 0 ? 'ivs-warn' : '') + '">' + after + '</b>' +
+                '<span class="lb-muted">' + statusDot(s) + '</span>' +
+                (after < 0 ? '<span class="ivs-warn ml-auto"><i class="fas fa-exclamation-triangle mr-1"></i>More than in stock</span>' : ''));
+        }
+        var label = state.entryId ? 'Save' : ((add ? 'Add ' : 'Take out ') + (q > 0 ? q : ''));
+        $('#ivs-save').html('<i class="fas ' + (state.entryId ? 'fa-check' : (add ? 'fa-plus' : 'fa-minus')) + ' mr-1"></i>' + esc(label))
+            .toggleClass('btn-primary', add).toggleClass('btn-danger', !add);
+    }
+
+    // Initial date: the one of the change, shown in local time
+    var initialDate = ymd(new Date(DATE_ISO));
+    $('#ivs-date').val(initialDate);
+
+    function dateIso() {
+        var v = $('#ivs-date').val();
+        if (!v || v === initialDate) return DATE_ISO;
+        var p = v.split('-'), now = new Date();
+        return new Date(+p[0], +p[1] - 1, +p[2], now.getHours(), now.getMinutes()).toISOString();
+    }
+
+    window.saveInventoryStock = function () {
+        var it = item(), q = quantity();
+        if (!it) { showError('Please select an item.'); return; }
+        if (q <= 0) { showError('The quantity must be a whole number greater than zero.'); return; }
+        var data = $.extend({}, state.data, {
+            item: String(it.id),
+            quantity: String(q),
+            comments: $('#ivs-comments').val().trim()
+        });
+        delete data.item_index;
+        if (isAdd()) data.total_cost = $('#ivs-cost').val().trim();
+        else delete data.total_cost;
+
+        var entry = {
+            type: state.op,
+            project_id: state.projectId,
+            date: dateIso(),
+            extra: {data: data}
+        };
+        if (state.entryId) entry.id = state.entryId;
+        else { entry.title = ''; entry.description = ''; }
+
+        var formData = new FormData();
+        formData.append('attrs', JSON.stringify(entry));
+        $('#ivs-save').prop('disabled', true);
+        send_ajax_form(Api.get('entry', state.entryId || null), formData, function (response) {
+            $('#ivs-save').prop('disabled', false);
+            if (response.entry) {
+                $('#entry-modal').modal('hide');
+                inventoryStockSaved();
+            } else {
+                showError(response.error || 'Unexpected response from the server.');
+            }
+        }, function (xhr, status) {
+            $('#ivs-save').prop('disabled', false);
+            ajax_request_failed(xhr, status);
+        });
+    };
+
+    // Reload the page the dialog was opened from
+    function inventoryStockSaved() {
+        var ctx = window.inventoryHistoryContext;
+        if (ctx) {
+            var params = {item_id: ctx.item_id};
+            if (ctx.inventory_id) params.inventory = ctx.inventory_id;
+            load_main_content('inventory_item_history', params);
+        } else if (typeof updateInventoryView === 'function' && document.getElementById('inventory-table')) {
+            updateInventoryView();
+        } else {
+            location.reload();
+        }
+    }
+
+    $('.ivs-op').on('click', function () {
+        if ($(this).prop('disabled')) return;
+        state.op = $(this).data('op');
+        render();
+    });
+    $('.ivs-qty .btn').on('click', function () {
+        $('#ivs-quantity').val(Math.max(1, quantity() + parseInt($(this).data('step'), 10)));
+        render();
+    });
+    $('#ivs-quantity').on('input', render);
+    $('#ivs-item').on('changed.bs.select change', render);
+    $('#ivs-item').selectpicker();
+    render();
+    setTimeout(function () { $('#ivs-quantity').trigger('focus').select(); }, 400);
+})(window, window.jQuery);
+</script>

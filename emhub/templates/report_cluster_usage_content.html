@@ -1,0 +1,156 @@
+{# Content of the Cluster Usage report (reloaded when the filters change):
+   tiles, the metric (GPU-hours or core-hours) over time stacked by lab,
+   the labs with their usage and the utilization of each group of nodes.
+   Hours are the sum over the snapshots of the resources in use times the
+   time each snapshot accounts for. #}
+
+{% macro sq(color) -%}<span class="cu-sq" style="background: {{ color }}"></span>{%- endmacro %}
+{% macro hours(v) -%}{{ '{:,.0f}'.format(v) if v >= 100 else ('{:,.1f}'.format(v) if v else '–') }}{%- endmacro %}
+{% macro pct(v) -%}{{ '–' if v is none else ('{:.0f}%'.format(v) if v >= 10 or v == 0 else '{:.1f}%'.format(v)) }}{%- endmacro %}
+
+<span id="cu-info" hidden data-gran="{{ gran }}" data-grans='{{ grans|tojson }}'></span>
+
+{% if not has_data %}
+    <div class="lb-panel cu-card cu-empty">
+        <b>No usage stored for {{ cluster or 'any cluster' }} yet.</b><br>
+        The usage is stored by snapshots of the cluster data, taken periodically on the EMhub server, e.g. every 10 minutes from cron:<br>
+        <code>python -m emhub.data.cluster_snapshot{{ ' -c ' ~ cluster if cluster }}</code>
+    </div>
+{% else %}
+{% set t = total %}
+{% set mlabel = metrics[metric] %}
+{% set mkey = 'gpu_hours' if metric == 'gpus' else 'core_hours' %}
+{% set period_str = start_date.strftime('%b %-d, %Y') ~ ' – ' ~ end_date.strftime('%b %-d, %Y') %}
+
+<div class="cu-tiles">
+    <div class="lb-panel cu-tile">
+        <div class="cu-k">GPU-hours</div>
+        <div class="cu-v">{{ hours(t.gpu_hours) }}</div>
+        <div class="cu-note">{{ '{:.1f}'.format(t.gpu_hours / t.covered_hours) if t.covered_hours else 0 }} GPUs busy on average</div>
+    </div>
+    <div class="lb-panel cu-tile">
+        <div class="cu-k">Core-hours</div>
+        <div class="cu-v">{{ hours(t.core_hours) }}</div>
+        <div class="cu-note">{{ '{:.0f}'.format(t.core_hours / t.covered_hours) if t.covered_hours else 0 }} cores busy on average</div>
+    </div>
+    <div class="lb-panel cu-tile">
+        <div class="cu-k">GPUs used</div>
+        <div class="cu-v">{{ pct(t.gpus_pct) }}</div>
+        <div class="cu-meter"><span style="width: {{ t.gpus_pct or 0 }}%"></span></div>
+    </div>
+    <div class="lb-panel cu-tile">
+        <div class="cu-k">Cores used</div>
+        <div class="cu-v">{{ pct(t.cores_pct) }}</div>
+        <div class="cu-meter"><span style="width: {{ t.cores_pct or 0 }}%"></span></div>
+    </div>
+    <div class="lb-panel cu-tile">
+        <div class="cu-k">Labs</div>
+        <div class="cu-v">{{ active_labs }}</div>
+        <div class="cu-note" title="Average jobs at a time">{{ '{:.0f}'.format(t.jobs_avg) }} running · {{ '{:.0f}'.format(t.pending_avg) }} pending</div>
+    </div>
+    <div class="lb-panel cu-tile" title="{{ '{:,.0f}'.format(t.covered_hours) }} hours with snapshots of the {{ '{:,.0f}'.format(t.period_hours) }} hours of the period (up to now), {{ '{:,}'.format(samples) }} snapshots in all">
+        <div class="cu-k">Data coverage</div>
+        <div class="cu-v">{{ pct(t.coverage) }}</div>
+        <div class="cu-note">{% if last_sample %}last snapshot {{ local(last_sample).strftime('%b %-d, %H:%M') }}{% endif %}</div>
+    </div>
+</div>
+
+<div class="lb-panel cu-card">
+    <div class="cu-head">
+        <span class="cu-title">{{ mlabel }} by lab</span>
+        <span class="cu-sub">{{ period_str }} · per {{ gran }}{{ ' · ' ~ group if group }}</span>
+        <div class="cu-legend">
+            {% for s in series %}<span>{{ sq(s.color) }}{{ s.lab }}</span>{% endfor %}
+        </div>
+    </div>
+    <div class="cu-chart">
+        {% for tk in ticks %}
+            <div class="cu-grid {{ 'cu-base' if loop.first }}" style="bottom: {{ tk.pct }}%"><span>{{ tk.label }}</span></div>
+        {% endfor %}
+        <div class="cu-bars">
+            {% for c in columns %}
+                <div class="cu-col {{ 'cu-nodata' if not c.covered }}"
+                     title="{{ c.label }}: {{ 'no snapshots' if not c.covered else hours(c.total) ~ ' ' ~ mlabel ~ ' (' ~ '{:.0f}'.format(c.covered) ~ ' h of data)' }}">
+                    {% for s in c.segments %}
+                        <button type="button" class="cu-seg-bar {{ 'cu-top' if loop.last }}" {{ 'disabled' if s.lab == 'Others' }}
+                                style="height: {{ s.pct }}%; background: {{ colors[s.lab] }}"
+                                title="{{ c.label }} · {{ s.lab }}: {{ hours(s.value) }} {{ mlabel }}"
+                                {% if s.lab != 'Others' %}onclick="cuLab({{ s.lab|tojson|forceescape }})"{% endif %}></button>
+                    {% endfor %}
+                    {% if c.total %}<b>{{ hours(c.total) }}</b>{% endif %}
+                </div>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="cu-xlabels">
+        {% for c in columns %}<span>{{ c.label if c.show_label }}</span>{% endfor %}
+    </div>
+</div>
+
+<div class="cu-row">
+    <div class="lb-panel cu-card">
+        <div class="cu-head">
+            <span class="cu-title">Labs</span>
+            <span class="cu-sub">sorted by {{ mlabel }} · jobs are the average running or pending at a time</span>
+        </div>
+        <div class="cu-scroll">
+            <table class="cu-table">
+                <thead><tr>
+                    <th>Lab</th><th class="cu-left">Share</th><th>GPU-hours</th><th>Core-hours</th><th>Running</th><th>Pending</th>
+                    <th class="cu-left">Nodes</th>
+                </tr></thead>
+                <tbody>
+                {% for r in labs %}
+                    <tr>
+                        <td>{{ sq(colors.get(r.lab, colors['Others'])) }}<button type="button" class="cu-btn" onclick="cuLab({{ r.lab|tojson|forceescape }})" title="{{ r.lab }}: usage of its accounts">{{ r.lab }}</button></td>
+                        <td class="cu-left"><span class="cu-share"><span style="width: {{ r.share }}%; background: {{ colors.get(r.lab, colors['Others']) }}"></span></span>{{ pct(r.share) }}</td>
+                        <td>{{ hours(r.gpu_hours) }}</td>
+                        <td>{{ hours(r.core_hours) }}</td>
+                        <td>{{ '{:.1f}'.format(r.jobs_avg) }}</td>
+                        <td class="{{ 'cu-red' if r.pending_avg >= 1 }}">{{ '{:.1f}'.format(r.pending_avg) if r.pending_avg else '–' }}</td>
+                        <td class="cu-left cu-sub">{{ r.groups|join(', ') }}</td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="7" class="cu-sub">No usage in this period.</td></tr>
+                {% endfor %}
+                {% if labs %}
+                    <tr class="cu-all">
+                        <td>All labs</td><td></td>
+                        <td>{{ hours(t.gpu_hours) }}</td><td>{{ hours(t.core_hours) }}</td>
+                        <td>{{ '{:.1f}'.format(t.jobs_avg) }}</td><td>{{ '{:.1f}'.format(t.pending_avg) }}</td><td></td>
+                    </tr>
+                {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="lb-panel cu-card">
+        <div class="cu-head">
+            <span class="cu-title">Nodes utilization</span>
+            <span class="cu-sub">used of available ({{ 'GPUs' if metric == 'gpus' else 'cores' }} per {{ gran }} below)</span>
+        </div>
+        <div class="cu-scroll">
+        {% for g in group_rows %}
+            <div class="cu-group">
+                <div class="cu-group-head">
+                    <span class="cu-group-name">{{ g.group }}</span>
+                    <span class="cu-sub">{{ '{:.0f}'.format(g.nodes) }} nodes{% if g.nodes_down >= 0.05 %} · {{ '{:.1f}'.format(g.nodes_down) }} down{% endif %}
+                        · {{ '{:.1f}'.format(g.pending_avg) }} pending</span>
+                    <span class="cu-pct"><b>{{ pct(g.pct) }}</b> {{ 'GPUs' if g.resource == 'gpus' else 'cores' }}</span>
+                </div>
+                <div class="cu-sub">
+                    {% if g.gpu_hours_total %}GPUs {{ pct(g.gpus_pct) }} · {{ hours(g.gpu_hours_used) }} of {{ hours(g.gpu_hours_total) }} h &nbsp;·&nbsp; {% endif %}
+                    cores {{ pct(g.cores_pct) }} · {{ hours(g.core_hours_used) }} of {{ hours(g.core_hours_total) }} h
+                </div>
+                <div class="cu-steps">
+                    {% for s in g.steps %}
+                        <span class="{{ 'cu-none' if s.pct is none }}" style="height: {{ s.pct or 0 }}%" title="{{ s.label }}: {{ pct(s.pct) if s.pct is not none else 'no data' }}"></span>
+                    {% endfor %}
+                </div>
+            </div>
+        {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}

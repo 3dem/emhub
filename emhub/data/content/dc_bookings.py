@@ -33,13 +33,64 @@ from emtools.utils import Timer
 from emhub.utils import datetime_from_isoformat
 
 
+EXPERIMENT_DISPLAYS = ('embedded', 'modal')
+
+
+def experiment_forms_config(bconfig):
+    """ Experiment form of each resource (by name) from config:bookings.
+
+    'experiment_forms' values are either the form name, shown with the
+    global 'display.show_experiment' mode ('embedded' or 'modal'), or a dict
+    {"form": <name>, "display": "embedded" | "modal"} to set the mode of
+    that resource. Resources with no form or with an unknown mode are left out.
+
+    Returns:
+         {resource_name: {'form': <form name>, 'display': <mode>}}
+    """
+    default = (bconfig.get('display') or {}).get('show_experiment', None)
+    result = {}
+    for name, value in (bconfig.get('experiment_forms') or {}).items():
+        if isinstance(value, dict):
+            form = value.get('form', None)
+            display = value.get('display', default)
+        else:
+            form, display = value, default
+        if form and display in EXPERIMENT_DISPLAYS:
+            result[name.strip()] = {'form': form, 'display': display}
+    return result
+
+
 def register_content(dc):
 
     @dc.content
     def resources_list(**kwargs):
+        """ Resources grouped by category (cards or list view). """
+        from emhub.data.resource_categories import (get_categories,
+                                                    group_by_category)
+        from .dc_issues import resource_type
         kwargs['all'] = True  # show all resources despite status
         kwargs['image'] = True  # load resource image
-        return dc.get_resources(**kwargs)
+        data = dc.get_resources(**kwargs)
+        resources = data['resources']
+        issues = dc.app.dm.get_config('issues', default={}) or {}
+        type_labels = issues.get('instrument_types') or {}
+        for r in resources:
+            r['type_label'] = type_labels.get(resource_type(issues, r), '')
+        categories = get_categories(dc.app.dm, resources)
+        data.update({
+            'groups': group_by_category(categories, resources),
+            'categories': categories,
+            'dashboards': [],
+            'roles': [],
+            'currency': dc.app.dm.get_config('resources').get('currency', '$'),
+        })
+        if dc.app.user.is_manager:  # For the Dashboards dialog
+            from emhub.data.resource_dashboards import get_dashboards
+            dashboards = get_dashboards(dc.app.dm, resources)
+            roles = {r for u in dc.app.dm.get_users() for r in u.roles}
+            roles.update(r for d in dashboards for r in d['roles'])
+            data.update(dashboards=dashboards, roles=sorted(roles))
+        return data
 
     @dc.content
     def resource_form(**kwargs):
@@ -84,8 +135,16 @@ def register_content(dc):
         _add('requires_slot', 'Requires Slot', type='bool')
         _add('requires_application', 'Requires Application', type='bool')
 
+        # Thumbnail of the current image (not for new resources or copies)
+        image_url = None
+        if r.id and r.image:
+            found = dc.get_resources(resource_id=r.id, image=True,
+                                     all=True)['resources']
+            image_url = found[0]['image'] if found else None
+
         return {
-            'resource': r, 'params': params
+            'resource': r, 'params': params, 'image_url': image_url,
+            'currency': dc.app.dm.get_config('resources').get('currency', '$')
         }
 
     @dc.content
@@ -93,10 +152,22 @@ def register_content(dc):
         dm = dc.app.dm  # shortcut
         data = dc.get_resources()
         selected = [int(v) for v in kwargs['r'].split(',')] if 'r' in kwargs else []
+        if not selected and kwargs.get('resource_id'):  # e.g. from the dashboard
+            selected = [int(kwargs['resource_id'])]
         data['selected_resources'] = selected
         data['applications'] = [{'id': a.id, 'code': a.code, 'alias': a.alias}
                                 for a in dm.get_applications() if a.is_active]
         data['slots'] = bool(int(kwargs.get('slots', 1)))  # 0 to disable
+
+        # Instrument groups of the filter select, from the resource tags
+        def _group(r):
+            tags = (r['tags'] or '').split()
+            if 'microscope' in tags:
+                return 'TEM'
+            return 'FIB-SEM' if 'fibsem' in tags else 'Prep'
+
+        for r in data['resources']:
+            r['group'] = _group(r)
         return data
 
     @dc.content
@@ -106,6 +177,10 @@ def register_content(dc):
         select_resource = int(kwargs.pop('select_resource', 1))
         read_only = bool(int(kwargs.pop('read_only', 0)))
         entry_resources = []
+        # New booking from the calendar filtered by instruments: only those
+        # instruments are offered (the first one is selected via resource_id)
+        resource_ids = [int(v) for v in str(kwargs.pop('resource_ids', '') or '').split(',')
+                        if v.strip()]
 
         if 'start' in kwargs and 'end' in kwargs:
             dates = {
@@ -148,15 +223,25 @@ def register_content(dc):
                 args['extra'] = json.loads(kwargs['extra'])
             booking = dm.create_basic_booking(args)
 
-        display = dm.get_config('bookings')['display']
+        bconfig = dm.get_config('bookings')
         applications = [a for a in dm.get_visible_applications() if a.is_active]
+
+        # Experiment display mode by resource id: 'embedded', 'modal' or
+        # missing (no experiment form for that resource)
+        exp_forms = experiment_forms_config(bconfig)
+        experiment_modes = {r.id: exp_forms[r.name.strip()]['display']
+                            for r in dm.get_resources()
+                            if (r.name or '').strip() in exp_forms}
 
         data = {'booking': booking,
                 'applications': applications,
-                'show_experiment': display['show_experiment'],
+                'experiment_modes': experiment_modes,
                 'read_only': read_only,
                 'select_resource': select_resource
                 }
+        if resource_ids and 'booking_id' not in kwargs and 'entry_id' not in kwargs:
+            data['resources'] = [r for r in dc.get_resources(image=True)['resources']
+                                 if r['id'] in resource_ids]
 
         data.update(dc.get_user_projects(user, status='active'))
         return data
@@ -175,11 +260,8 @@ def register_content(dc):
         if 'form_values' not in kwargs and booking:
             kwargs['form_values'] = json.dumps(booking.experiment)
 
-        bconfig = dm.get_config('bookings')
-        if experiments := bconfig.get('experiment_forms', None):
-            formName = experiments.get(resource.name, None)
-        else:
-            formName = None
+        exp_forms = experiment_forms_config(dm.get_config('bookings'))
+        formName = exp_forms.get((resource.name or '').strip(), {}).get('form', None)
 
         if not formName:
             raise Exception("There is no Experiment form defined for this Instrument.")

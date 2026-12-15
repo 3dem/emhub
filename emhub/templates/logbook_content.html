@@ -1,68 +1,82 @@
-<div class="container-fluid dashboard-content">
+<!-- ============================================================== -->
+<!-- Logbook entries page: logbooks and dates on the left, the entries  -->
+<!-- panel (logbooks_entries_content.html) on the right, reloaded by -->
+<!-- the Update button. -->
+<!-- ============================================================== -->
+
+{% from 'logbooks_macros.html' import style as lb_style, thumb %}
+{{ lb_style() }}
+
+<style>
+.lbf-panel { padding: 14px 12px; }
+.lbf-group { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    margin: 10px 8px 4px; }
+.lbf-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; margin: 0;
+    font-size: 13px; cursor: pointer; }
+.lbf-item:hover { background: #f5f6fa; }
+.lbf-item input { margin: 0; }
+.lbf-item .lb-thumb, .lbf-item .lb-icon { width: 26px; height: 26px; flex: 0 0 26px; font-size: 12px; border-radius: 6px; }
+.lbf-item .lb-new { padding: 0 7px; font-size: 12px; }
+.lbf-links a { font-size: 12px; color: #5969ff; }
+</style>
+
+{% set selected = logbooks|map(attribute='id')|list %}
+
+<div class="container-fluid dashboard-content lb-page">
     <!-- Header -->
-    {% set title = logtitle %}
+    {% set title = "Logbook entries" %}
     {% set navigation = [('Logbooks', url_for_content('logbooks')), ('Entries', '')] %}
     {% include 'include_header.html' %}
-    {%  set is_admin = current_user.is_admin %}
-    {% set is_manager = current_user.is_manager %}
 
-    <!-- table row -->
-    <div class="row">
-        <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-            <div class="card">
-                <div class="card-header">
-                    <!-- Calendar selection header row -->
-                    <div class="row" style="margin-bottom: 20px;">
-                        <div class="col col-auto">
-                            <h3> Entries </h3>
-                        </div>
-                        <div class="col nopadding">
-
-                        </div>
-                        
-                        <div class="col col-auto">
-
-                            <div class="row align-items-center">
-                                <div class="col text-right pt-3">
-                                    <h5> Logbooks </h5>
-                                </div>
-                                <select id="selectpicker-logbook-entries" class="selectpicker show-tick" multiple data-width="auto" data-selected-text-format="count > 2" title="Select Resource to display..."  data-actions-box="true">
-                                {% for logbook in all_logbooks.values() %}
-                                    {% if logbook.resource %}
-                                        {% set r = logbook.resource %}
-                                        <option value="{{logbook.id}}" class="badge" style="background: {{ r['color'] }}; color: #fff;">{{ r['name'] }}</option>
-                                    {% else %}
-                                        <option value="{{logbook.id}}" class="badge">{{ logbook.title }}</option>
-                                    {% endif %}
-                                {% endfor %}
-                                </select>
-                                <div class="form-check form-check-inline ml-2 align-middle">
-                                    <input class="form-check-input" type="checkbox" id="logbook-show-bookings"{% if 'b' in show %} checked{% endif %}>
-                                    <label class="form-check-label" for="logbook-show-bookings">Bookings and Sessions</label>
-                                </div>
-                                
-                                <a href="javascript:updateEntries()" class="btn btn-primary ml-3 mr-3"> Update </a>
-                            </div>
-
-                        </div>
+    <div class="d-flex flex-wrap align-items-start" style="gap: 20px">
+        <!-- Left panel: what to show -->
+        <div class="mb-4" style="flex: 0 0 260px; max-width: 100%">
+            <div class="lb-panel lbf-panel">
+                <div class="px-2 pb-3 mb-2 border-bottom">
+                    <h5 class="lb-section">Dates</h5>
+                    <input class="form-control form-control-sm" type="text" id="lb-daterange" autocomplete="off"
+                           placeholder="All dates" value="{{ start ~ ' - ' ~ end if start and end else '' }}">
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" id="logbook-show-bookings"{% if 'b' in show %} checked{% endif %}>
+                        <label class="form-check-label" for="logbook-show-bookings">Bookings and sessions</label>
                     </div>
-
-
-<!--                    <h5 class="mb-0">Entries</h5>-->
-                     
+                    <a href="javascript:updateEntries()" class="btn btn-primary btn-block btn-sm mt-3">Update</a>
+                </div>
+                <div class="d-flex align-items-center justify-content-between px-2">
+                    <h5 class="lb-section mb-0">Logbooks</h5>
+                    <span class="lbf-links"><a href="javascript:selectLogbooks(true)">All</a> · <a href="javascript:selectLogbooks(false)">None</a></span>
                 </div>
 
-                <div class="card-body">
-                    <div id="logbooks-entries-content">
-                        {% include 'logbooks_entries_content.html' %}
-                    </div>
-                </div>
+                {% macro logbook_option(lb) -%}
+                    <label class="lbf-item">
+                        <input type="checkbox" class="lbf-check" value="{{ lb.id }}"{% if lb.id in selected %} checked{% endif %}>
+                        {{ thumb(lb) }}
+                        <span class="flex-grow-1">{{ lb.name }}</span>
+                        {% if lb.count.new %}<span class="lb-new">{{ lb.count.new }}</span>{% endif %}
+                        <span class="lb-muted" style="font-size: 12px">{{ lb.count.total }}</span>
+                    </label>
+                {%- endmacro %}
+
+                {% for g in overview.instrument_groups %}
+                    <div class="lbf-group">{{ g.label }}</div>
+                    {% for lb in g['items'] %}{{ logbook_option(lb) }}{% endfor %}
+                {% endfor %}
+                {% set general = overview.general_logbooks|rejectattr('id', 'equalto', 0)|list %}
+                {% if general %}
+                    <div class="lbf-group">General</div>
+                    {% for lb in general %}{{ logbook_option(lb) }}{% endfor %}
+                {% endif %}
 
             </div>
         </div>
-    </div>
-    <!-- end table row -->
 
+        <!-- Right panel: the entries -->
+        <div style="flex: 1 1 600px; min-width: 0">
+            <div id="logbooks-entries-content">
+                {% include 'logbooks_entries_content.html' %}
+            </div>
+        </div>
+    </div>
 </div>
 
 
@@ -70,41 +84,68 @@
     (function(window, document, $, undefined) {
     "use strict";
 
-        $('select').selectpicker();
-
-        $('#selectpicker-logbook-entries').selectpicker('val', {{ logbooks|map(attribute='id')|list|tojson }});
+        $('#lb-daterange').daterangepicker({
+            autoUpdateInput: false,
+            opens: 'right',
+            locale: {format: 'YYYY/MM/DD', firstDay: 1, cancelLabel: 'All dates'},
+            ranges: {
+                'Last 30 Days': [moment().subtract(29, 'days'), moment()],
+                'Last 6 Months': [moment().subtract(6, 'months'), moment()],
+                'This Year': [moment().startOf('year'), moment().endOf('year')],
+                'Last Year': [moment().subtract(1, 'year').startOf('year'), moment().subtract(1, 'year').endOf('year')]
+            }
+        }).on('apply.daterangepicker', function (ev, picker) {
+            $(this).val(picker.startDate.format('YYYY/MM/DD') + ' - ' + picker.endDate.format('YYYY/MM/DD'));
+        }).on('cancel.daterangepicker', function () {
+            $(this).val('');
+        });
 
     })(window, document, window.jQuery);
 
-    function getLogbookShowParam() {
-        var show = '';
-        if ($('#logbook-show-bookings').prop('checked')) {
-            show += 'bs';
-        }
-        return show;
+    // View of the right panel: 'entries' (table) or 'insights'
+    var lbView = {{ view|tojson }};
+
+    function setLogbookView(view) {
+        lbView = view;
+        updateEntries();
     }
 
-    function syncLogbookUrl(logbookParam, show) {
+    function selectLogbooks(checked) {
+        $('.lbf-check').prop('checked', checked);
+    }
+
+    /* Request arguments from the left panel: logbook ids ('0' for all),
+       date range and whether to show bookings and sessions. */
+    function getEntriesArgs() {
+        var checks = $('.lbf-check'), ids = checks.filter(':checked').map(function () {
+            return this.value;
+        }).get();
+        var range = ($('#lb-daterange').val() || '').split(' - ');
+        return {
+            logbook: (!ids.length || ids.length === checks.length) ? '0' : ids.join(','),
+            start: range.length === 2 ? range[0] : '',
+            end: range.length === 2 ? range[1] : '',
+            show: $('#logbook-show-bookings').prop('checked') ? 'bs' : '',
+            view: lbView === 'insights' ? 'insights' : ''
+        };
+    }
+
+    function syncLogbookUrl(args) {
         var url = new URL(window.location.href);
         url.searchParams.set('content_id', 'logbook_content');
-        url.searchParams.set('logbook', logbookParam);
-        if (show) {
-            url.searchParams.set('show', show);
-        } else {
-            url.searchParams.delete('show');
-        }
+        ['logbook', 'start', 'end', 'show', 'view'].forEach(function (key) {
+            if (args[key]) url.searchParams.set(key, args[key]);
+            else url.searchParams.delete(key);
+        });
         window.history.replaceState({}, '', url);
     }
 
     function updateEntries() {
-        var ids = $('#selectpicker-logbook-entries').selectpicker('val');
-        var logbookParam = (ids && ids.length) ? ids.join(',') : '0';
-        var show = getLogbookShowParam();
-        syncLogbookUrl(logbookParam, show);
+        var args = getEntriesArgs();
+        syncLogbookUrl(args);
         setLoading('logbooks-entries-content');
         load_html_from_ajax('logbooks-entries-content',
-            get_ajax_content('logbooks_entries_content', { logbook: logbookParam, show: show }),
-            null);
+            get_ajax_content('logbooks_entries_content', args), null);
     }
 
 </script>

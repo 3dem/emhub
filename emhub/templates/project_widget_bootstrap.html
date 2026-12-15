@@ -88,6 +88,9 @@
       // Data the viewers load themselves (e.g. the density of a volume)
       loader: EMFlow.DataLoader.emhub(),
       projectName: String(project_id),
+      // Header card of the page (title, job counts, actions), when the page
+      // defines one (tomo_session.html)
+      header: window.project_header || undefined,
     });
 
     // Inside a modal (workflow editor), stop the viewer when it is closed.

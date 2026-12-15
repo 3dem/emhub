@@ -1,60 +1,46 @@
+{% import 'pucks_macros.html' as pk %}
 {# slot: {position, puck}; d, c: dewar/cane ids #}
-<tr id="puck-row-{% if slot.puck %}{{ slot.puck.id }}{% else %}empty-{{ slot.position }}{% endif %}"
-    class="pucks-cane-sync-row puck-row{% if not slot.puck %} puck-row-empty{% endif %}">
-    <td class="text-center">{{ slot.position }}</td>
-    <td class="puck-slot-cell">
-        {% if slot.puck and storage.can_view(slot.puck) %}
-            {% set cane_puck = slot.puck %}
-            {% set usage = cane_puck.gridboxes_usage() %}
-            <div class="row no-gutters align-items-center">
-                <div class="col-1 pr-1">
-                    {% if cane_puck.can_edit_label(current_user) %}
-                    <a href="javascript:editPuck({{ cane_puck.id }})">
-                        <i class="far fa-edit"></i>
-                    </a>
-                    {% endif %}
-                </div>
-                <div class="col-11">
-                    <button type="button"
-                            id="puck-btn-{{ cane_puck.id }}"
-                            class="btn btn-sm btn-block puck-select-btn{% if puck and puck.id == cane_puck.id %} puck-selected{% endif %}"
-                            style="background-color: {{ cane_puck.color }}; color: white;"
-                            onclick="loadPucksDetails({{ cane_puck.id }})">
-                        {{ cane_puck.label }}
-                    </button>
-                </div>
-            </div>
-        {% elif slot.puck %}
-            {# Puck not assigned to the user's lab: only show occupancy #}
-            <div class="row no-gutters align-items-center">
-                <div class="col-1 pr-1"></div>
-                <div class="col-11">
-                    <button type="button" class="btn btn-sm btn-block btn-light puck-select-btn text-muted"
-                            title="Puck not assigned to your lab" disabled>
-                        <i class="fas fa-lock"></i> Other lab
-                    </button>
-                </div>
-            </div>
-        {% elif current_user.is_manager %}
-            <div class="row no-gutters align-items-center">
-                <div class="col-1 pr-1"></div>
-                <div class="col-11">
-                    <button type="button"
-                            class="btn btn-outline-primary btn-block puck-add-btn"
-                            onclick="addPuck({{ d }}, {{ c }}, {{ slot.position }})">
-                        <i class="fas fa-plus-circle"></i> Add Puck
-                    </button>
-                </div>
-            </div>
-        {% endif %}
-    </td>
-    <td class="text-center puck-used-col">
-        {% if slot.puck %}{{ slot.puck.gridboxes()|length }}{% endif %}
-    </td>
-    <td class="text-center puck-pct-col">
-        {% if slot.puck %}
-            {% set usage = slot.puck.gridboxes_usage() %}
-            {{ usage.percentage if usage.percentage > 0 else '' }}
-        {% endif %}
-    </td>
+{% set row_puck = slot.puck %}
+{% set row_view = row_puck and storage.can_view(row_puck) %}
+{# Clicking the row of a visible puck selects it (shows its map) #}
+<tr id="puck-row-{{ row_puck.id if row_puck else ('empty-' ~ slot.position) }}"
+    class="puck-row{% if not row_puck %} pk-empty-row{% endif %}{% if row_view %} pk-clickable{% endif %}{% if row_puck and puck and puck.id == row_puck.id %} pk-selected{% endif %}"
+    {% if row_view %}onclick="loadPucksDetails({{ row_puck.id }})"{% endif %}>
+    <td class="pk-muted">{{ slot.position }}</td>
+    {% if row_view %}
+        {% set usage = row_puck.gridboxes_usage() %}
+        <td class="pk-puckcell">
+            <button type="button" id="puck-btn-{{ row_puck.id }}" class="pk-puck puck-select-btn"
+                    title="{{ row_puck.label }} · show puck map">
+                <span class="pk-swatch-round" style="background: {{ row_puck.color or '#adb5bd' }}"></span><span class="pk-name">{{ row_puck.label }}</span>
+            </button>
+            {% if row_puck.can_edit_label(current_user) %}
+                <button type="button" class="pk-iconbtn" title="Edit puck" onclick="event.stopPropagation(); editPuck({{ row_puck.id }})">{{ pk.edit_icon() }}</button>
+            {% endif %}
+        </td>
+        <td class="pk-muted" style="max-width: 100px; white-space: nowrap">
+            {% set labs = storage.puck_labs(row_puck) %}
+            {% if labs %}
+                <span class="d-inline-block text-truncate" style="max-width: 100%; vertical-align: middle"
+                      title="{% for pi, level in labs %}{{ pi.name }} ({{ level }}){{ ', ' if not loop.last }}{% endfor %}">
+                    {{ labs[0][0].name }}{% if labs|length > 1 %} +{{ labs|length - 1 }}{% endif %}</span>
+            {% else %}—{% endif %}
+        </td>
+        <td><div class="pk-dots">{% for i in range(1, row_puck.max_gridboxes() + 1) %}{{ pk.gridbox_dot(row_puck, i, true) }}{% endfor %}</div></td>
+        <td class="text-right puck-used-col">{{ usage.used }}/{{ usage.max }}</td>
+    {% elif row_puck %}
+        {# Puck not assigned to the user's lab: only show occupancy #}
+        {% set usage = row_puck.gridboxes_usage() %}
+        <td><span class="pk-other" title="Puck not assigned to your lab"><i class="fas fa-lock"></i> Other lab</span></td>
+        <td></td>
+        <td><div class="pk-dots">{% for i in range(1, row_puck.max_gridboxes() + 1) %}{{ pk.gridbox_dot(row_puck, i, false) }}{% endfor %}</div></td>
+        <td class="text-right">{{ usage.used }}/{{ usage.max }}</td>
+    {% else %}
+        <td colspan="4">
+            {% if current_user.is_manager %}
+                <button type="button" class="pk-addpuck" onclick="addPuck({{ d }}, {{ c }}, {{ slot.position }})">
+                    <i class="fas fa-plus mr-1"></i>Add puck</button>
+            {% else %}<span class="pk-muted">Empty</span>{% endif %}
+        </td>
+    {% endif %}
 </tr>

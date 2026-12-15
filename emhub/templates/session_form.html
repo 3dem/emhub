@@ -1,109 +1,115 @@
-<!-- ============================================================== -->
-<!-- Project Form Modal Content -->
-<!-- ============================================================== -->
+{# Session dialog (content 'session_form'), opened in #session-modal.
+   General information: name (without the internal prefix, added back on
+   save), owner, staff and data path. Session data: the session form of the
+   instrument (dynamic form, stored in extra['data']) and, for admins or
+   instruments without a form, the whole 'extra' as JSON. #}
 {% set is_manager = current_user.is_manager %}
+{% set is_admin = current_user.is_admin %}
 {% set can_edit = is_manager %}
 {% set readonly = '' if can_edit else 'readonly' %}
-{% set disabled = '' if can_edit else 'disabled' %}
-{% set form_title = 'New Session' if new_session else "Session (Id = %d)"|format(1) %}
+{% set has_form = (definition and true) or false %}
+{% set show_json = ((use_editor or is_admin) and true) or false %}
+{% set owner_pi = booking.owner.get_pi() if booking.owner else None %}
 
-  <div class="modal-dialog modal-dialog-centered modal-xl" role="document" style="max-width: 80%">
+  <div class="modal-dialog modal-dialog-centered modal-lg dl-form sf-form" role="document" style="max-width: 800px">
     <div class="modal-content">
+      <style>
+      .sf-form #sf-json-editor { height: min(300px, calc(100vh - 540px)); min-height: 160px; border: 1px solid #e6e6f2; border-radius: 6px; font-size: 12px; }
+      .sf-form .sf-data { max-height: min(420px, calc(100vh - 420px)); overflow-y: auto; overflow-x: hidden; }
+      </style>
+
       <div class="modal-header">
-        <h3 class="modal-title" id="session-modal-title"> {{ form_title }}</h3>
+        <h3 class="modal-title" id="session-modal-title">
+            <span>{{ 'New session' if new_session else 'Session (Id = %s)'|format(session['id']) }}{{ ' READ-ONLY' if not can_edit else '' }}
+                <div class="dl-sub"><span class="dl-dot" style="background: {{ booking.resource.color }}"></span>{{ booking.resource.name }}
+                    · booking {{ booking.id }} · {{ booking.start|pretty_datetime }} – {{ booking.end|pretty_datetime }}</div>
+            </span>
+        </h3>
         <button type="button" class="close" data-dismiss="modal" aria-label="Close">
           <span aria-hidden="true">&times;</span>
         </button>
       </div>
+
       <div class="modal-body">
-        <div class="row">
 
-            <!-- Session Form -->
-            <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <form id="session-form" data-parsley-validate="" novalidate="">
-                    <input type="hidden" id="session-id" data-key="id" value="{{ session['id'] or '' }}">
-                    <input type="hidden" id="booking-id" data-key="booking_id" value="{{ booking.id }}">
+        <section class="dl-panel" aria-label="General information">
+            <h4 class="dl-panel-title">General information</h4>
+            <form id="session-form" data-parsley-validate="" novalidate="">
+                <input type="hidden" id="session-id" data-key="id" value="{{ session['id'] or '' }}">
+                <input type="hidden" id="booking-id" data-key="booking_id" value="{{ booking.id }}">
+                <input type="hidden" id="operator-id" name="operator-id" value="{{ booking.operator.id if booking.operator else '' }}">
 
-                        <!-- Session Name Row -->
-                        <div class="form-group row">
-                            <label class="col-12 col-sm-3 col-form-label text-sm-right">Name</label>
-                            <div class="col-12 col-sm-8 col-lg-6">
-                                <input type="text" required="" id="session-name" data-key="name" class="form-control" value="{{ session['name'] or ''  }}">
-                            </div>
+                <div class="dl-grid">
+                    <div class="dl-span2">
+                        <label class="dl-label" for="session-name">Name <span class="dl-hint">the prefix is added on save</span></label>
+                        <div class="d-flex">
+                            <span class="dl-prefix" title="Internal prefix to keep session names unique">{{ session_name_prefix }}</span>
+                            <input type="text" required="" id="session-name" data-key="name" class="form-control" value="{{ session['name'] or '' }}" {{ readonly }}>
                         </div>
-
-                        <!-- Owner Row -->
-                        <div class="form-group row">
-                            <label class="col-12 col-sm-3 col-form-label text-sm-right">Owner</label>
-                            <div class="col-12 col-sm-8 col-lg-6">
-                                <h4 class="col-12 text-sm-left">{{ booking.owner.name }}</h4>
-                            </div>
-                        </div>
-
-                        <!-- Operator Row -->
-                        <div class="form-group row">
-                            <label class="col-12 col-sm-3 col-form-label text-sm-right">Staff</label>
-                            <div class="col-12 col-sm-8 col-lg-6">
-                                <label class="col-12 col-sm-3 col-form-label text-sm-left">{{ booking.operator.name }}</label>
-                                <input type="hidden" id="operator-id" name="operator-id" value="{{ booking.operator.id }}">
-                            </div>
-                        </div>
-
-                    <!-- Data Path Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Data Path</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <input type="text" required="" id="session-datapath" data-key="data_path" class="form-control" value="{{ session['data_path'] }}">
+                        <div class="dl-invalid" id="session-name-invalid"></div>
+                    </div>
+                    <div>
+                        <span class="dl-label">Owner</span>
+                        <div class="dl-ro">{{ booking.owner.name if booking.owner else '' }}
+                            {% if owner_pi and owner_pi.id != booking.owner.id %}<span class="dl-badge dl-badge-muted ml-2">{{ owner_pi.name }} lab</span>{% endif %}
                         </div>
                     </div>
-
-                </form>
-                    <!-- Extra JSON Row -->
-                    <div class="form-group row">
-                        {% if definition %}
-                            <div class="simple-outline-card col-11 ml-4">
-
-                            {% include "dynamic_form.html" %}
-
-                            </div>
-                        {% else %}
-                            <label class="col-12 col-sm-3 col-form-label text-sm-right">Extra (JSON) </label>
-                            <div class="col-12 col-sm-8 col-lg-6">
-                                <div id="editor" class="editor-json-black"></div>
-                            </div>
-                        {% endif %}
+                    <div>
+                        <span class="dl-label">Staff</span>
+                        <div class="dl-ro">{{ booking.operator.name if booking.operator else 'Not set' }}</div>
                     </div>
+                    <div class="dl-span2">
+                        <label class="dl-label" for="session-datapath">Data path</label>
+                        <input type="text" id="session-datapath" data-key="data_path" class="form-control dl-mono" value="{{ session['data_path'] or '' }}" {{ readonly }}>
+                    </div>
+                </div>
+            </form>
+        </section>
+
+        {% if has_form or show_json %}
+        <section class="dl-panel dl-muted-bg" aria-label="Session data">
+            <h4 class="dl-panel-title">Session data
+                {% if has_form and show_json %}
+                <span class="dl-seg" id="sf-mode">
+                    <button type="button" class="active" data-mode="form">Form</button>
+                    <button type="button" data-mode="json">JSON</button>
+                </span>
+                {% endif %}
+            </h4>
+
+            {% if has_form %}
+            <div id="sf-form-view" class="sf-data dl-dynform">
+                {% include "dynamic_form.html" %}
             </div>
+            {% endif %}
 
-
-            <!-- end Session Form -->
-        </div>
+            {% if show_json %}
+            <div id="sf-json-view" {% if has_form %}style="display: none"{% endif %}>
+                <div id="sf-json-editor"></div>
+                <div class="dl-invalid" id="sf-json-invalid"></div>
+                <div class="dl-sub" style="margin-top: 6px">The whole <code>session.extra</code>{{ ': the instrument has no session form' if not has_form else ', saved instead of the form' }}.</div>
+            </div>
+            {% endif %}
+        </section>
+        {% endif %}
 
       </div>
 
       <div class="modal-footer">
-
-        {% set btnCancelText = "Cancel" if can_edit else "Close" %}
-          <button type="button" id="session-btn-cancel"  class="btn btn-outline-secondary" data-dismiss="modal">{{ btnCancelText }}</button>
-
+          <span class="dl-note" id="sf-note"></span>
+          <button type="button" id="session-btn-cancel" class="btn btn-light border" data-dismiss="modal">{{ 'Cancel' if can_edit else 'Close' }}</button>
           {% if can_edit %}
-              {% set btnOkText = "Update" if session.id else "Create" %}
-               <button class="btn btn-outline-dark" onclick="onSessionOk()">{{ btnOkText }}</button>
-          {% else %}
-
+              <button type="button" class="btn btn-primary" onclick="onSessionOk()">{{ 'Update' if session['id'] else 'Create' }}</button>
           {% endif %}
-
       </div>
     </div>
   </div>
-<!-- ============================================================== -->
-<!-- End of Application Modal Content -->
-<!-- ============================================================== -->
 
 <script>
     var session = {{ session|tojson }};
     var editor = null;
-    var use_editor = {{ use_editor|tojson }};
+    var sf_has_form = {{ has_form|tojson }};
+    var sf_show_json = {{ show_json|tojson }};
 
     // Internal unique prefix to make the session unique
     // and avoid name clashes
@@ -115,25 +121,59 @@
     // Remove unique internal prefix from session name for displaying
     let sessionName = $('#session-name').val();
     $('#session-name').val(sessionName.replace(session_name_prefix, ''));
+    $('#session-name').on('input', function () { $('#session-name-invalid').text(''); });
 
-    if (use_editor) {
-        editor = ace.edit("editor");
-        //editor.renderer.setShowGutter(false);
-        editor.setTheme("ace/theme/monokai");
+    if (sf_show_json) {
+        editor = ace.edit("sf-json-editor");
+        editor.setTheme("ace/theme/textmate");  // built into ace.js
         editor.session.setMode("ace/mode/json");
+        editor.setShowPrintMargin(false);
+        editor.setReadOnly({{ (not can_edit)|tojson }});
         let jsonValue = nonEmpty(session.extra) ? JSON.stringify(session.extra, null, 4) : "{}";
-        editor.setValue(jsonValue);
-
+        editor.setValue(jsonValue, -1);
+        editor.session.on('change', function () { $('#sf-json-invalid').text(''); });
     }
 
+    $('#sf-mode button').on('click', function () {
+        let json = $(this).data('mode') === 'json';
+        $('#sf-mode button').removeClass('active');
+        $(this).addClass('active');
+        $('#sf-form-view').toggle(!json);
+        $('#sf-json-view').toggle(json);
+        if (json) {
+            // Show the form values in the JSON, as they would be saved
+            let extra = sfParseJson(true) || {};
+            if (sf_has_form)
+                extra.data = getFormAsJson('dynamic-form', true);
+            editor.setValue(JSON.stringify(extra, null, 4), -1);
+            editor.resize();
+        }
+    });
+
 })(window, document, window.jQuery);
+
+/* Extra from the JSON editor, null (and the error shown) when invalid */
+function sfParseJson(quiet) {
+    try {
+        return JSON.parse(editor.getValue());
+    } catch (error) {
+        if (!quiet)
+            $('#sf-json-invalid').text('Invalid JSON: ' + error.message);
+        return null;
+    }
+}
+
+function sfJsonMode() {
+    return sf_show_json && (!sf_has_form || $('#sf-mode button.active').data('mode') === 'json');
+}
 
 function onSessionOk() {
     params = getFormAsJson('session-form');
 
     // Validate that the name is not empty
     if (!nonEmpty(params.name)) {
-        showError("Session Name can not be empty.");
+        $('#session-name-invalid').text('Enter a session name');
+        $('#session-name').focus();
         return;
     }
     // We are not checking about raw data path
@@ -141,26 +181,19 @@ function onSessionOk() {
 
     // Add the unique prefix to avoid naming conflicts
     params.name = session_name_prefix + params.name;
-    params.extra = nonEmpty(session.extra) ? session.extra : {};
-    params.extra.data = getFormAsJson('dynamic-form', true);
 
-    //alert(JSON.stringify(params, null, 4));
-    //return;
-
-    if (use_editor) {
-        try {
-          // Code that might throw an error
-          params.extra = JSON.parse(editor.getValue())
-        } catch (error) {
-          // Code to handle the error
-            showError("Parsing JSON, error: " + error.message);
+    if (sfJsonMode()) {
+        let extra = sfParseJson(false);
+        if (extra === null)
             return;
-        }
+        params.extra = extra;
     }
-
+    else {
+        params.extra = nonEmpty(session.extra) ? session.extra : {};
+        if (sf_has_form)
+            params.extra.data = getFormAsJson('dynamic-form', true);
+    }
 
     createOrUpdateSession(params);
 }
-
-
 </script>

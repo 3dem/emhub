@@ -1,0 +1,499 @@
+{# Instrument Help: dialog to report a problem on an instrument (content
+   'issue_report_dialog' in dc_issues.py, opened with showIssueReport).
+   The report is an 'issue_report' entry in the logbook of the instrument.
+   Opened for a booking or session, its instrument is fixed. #}
+{% import "entry_macros.html" as macros %}
+
+<div class="modal-dialog modal-dialog-centered modal-xl" role="document" style="max-width: 95%">
+<div class="modal-content issue-report">
+
+<style>
+.issue-report .ir-tile { border: 1px solid #dee2e6; border-radius: .5rem; background: #fff; padding: .5rem .75rem;
+    margin: 0 .5rem .5rem 0; text-align: left; min-width: 170px; cursor: pointer; }
+.issue-report .ir-tile:hover { border-color: #adb5bd; }
+.issue-report .ir-tile.active { border-color: #5969ff; background: #f3f4ff; box-shadow: 0 0 0 2px rgba(89, 105, 255, .25); }
+.issue-report .ir-tile img { width: 40px; height: 40px; object-fit: contain; margin-right: .6rem; }
+.issue-report .ir-chip { border: 1px solid #ced4da; border-radius: 999px; padding: .25rem .8rem; margin: 0 .4rem .4rem 0;
+    display: inline-block; cursor: pointer; font-size: .875rem; background: #fff; }
+.issue-report .ir-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+/* Cards have no border in the theme: set it here, the color comes from border-<color> */
+.issue-report .ir-sev { border: 1px solid #dee2e6; border-left-width: 6px; border-radius: .5rem; cursor: pointer; }
+.issue-report .ir-sev:hover { background: #f8f9fa; }
+.issue-report .ir-sev.active { background: #eef0ff; box-shadow: 0 0 0 3px rgba(89, 105, 255, .55); }
+.issue-report .ir-sev .ir-sev-mark { display: none; }
+.issue-report .ir-sev.active .ir-sev-mark { display: inline; }
+.issue-report .ir-num { width: 28px; height: 28px; font-weight: 600; flex: 0 0 28px; }
+.issue-report .ir-avatar { width: 44px; height: 44px; font-weight: 600; flex: 0 0 44px; }
+/* Only the body scrolls: the title and the buttons stay visible */
+.issue-report > .modal-body { max-height: calc(100vh - 170px); overflow-y: auto; }
+.issue-report .ir-side { position: sticky; top: 0; }
+.issue-report .ir-tile.ir-fixed { cursor: default; }
+.issue-report .ir-card.ir-missing { box-shadow: 0 0 0 2px #ef172c; }
+.issue-report .ir-for dt { font-weight: normal; color: #71748d; font-size: 12px; }
+.issue-report .ir-for dd { margin-bottom: 0; font-weight: 600; }
+.issue-report .card-header h4 { margin: 0; }
+</style>
+
+    {% macro step_header(num, title, subtitle) -%}
+        <div class="card-header d-flex align-items-center bg-white">
+            <span class="ir-num rounded-circle bg-light d-inline-flex align-items-center justify-content-center mr-3">{{ num }}</span>
+            <div><h4>{{ title }}</h4><small class="text-muted">{{ subtitle }}</small></div>
+        </div>
+    {%- endmacro %}
+
+    <div class="modal-header align-items-center">
+        <h3 class="modal-title mb-0"><i class="fas fa-exclamation-triangle text-warning mr-2"></i>Report an instrument problem</h3>
+        <div class="ml-auto d-flex align-items-center">
+            {% if staff_phone %}
+                <span class="badge badge-light border p-2 mr-2"><i class="fas fa-phone text-danger"></i>
+                    Urgent? Call staff on <b>{{ staff_phone }}</b></span>
+            {% endif %}
+            <button type="button" class="close ml-2" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+        </div>
+    </div>
+
+    <div class="modal-body">
+    <div class="row">
+        <div class="col-lg-8">
+            <form id="ir-form" novalidate onsubmit="return false;">
+            {% if report_for %}
+            {# The booking/session it is reported for, with its (fixed) instrument #}
+            {% set inst = instruments|selectattr('id', 'equalto', report_for.resource_id)|first %}
+            <div class="card mb-3" id="ir-for"><div class="card-body">
+                <div class="d-flex flex-wrap align-items-center ir-for" style="gap: 12px 28px">
+                    <div class="ir-tile ir-fixed active d-inline-flex align-items-center m-0">
+                        {% if inst.image %}<img src="{{ inst.image }}" alt="">{% endif %}
+                        <span><b>{{ inst.name }}</b><br><small class="text-muted">{{ inst.type_label }}</small></span>
+                    </div>
+                    <dl class="d-flex flex-wrap mb-0" style="gap: 6px 28px">
+                        <div><dt>Booking</dt><dd>#{{ report_for.booking_id }}{% if report_for.booking_title %} {{ report_for.booking_title }}{% endif %}</dd></div>
+                        <div><dt>Session</dt><dd>{% if report_for.session_id %}#{{ report_for.session_id }} {{ report_for.session_name }}{% else %}None{% endif %}</dd></div>
+                        <div><dt>When</dt><dd>{{ report_for.start }} – {{ report_for.end }}</dd></div>
+                        {% if report_for.owner %}<div><dt>Owner</dt><dd>{{ report_for.owner }}</dd></div>{% endif %}
+                    </dl>
+                </div>
+                <div id="ir-open"></div>
+            </div></div>
+            {% set step = 0 %}
+            {% else %}
+            {# Step 1: instrument #}
+            <div class="card mb-3 ir-card" id="ir-step-1">
+                {{ step_header(1, 'Which instrument?', 'Pick the instrument you are using.') }}
+                <div class="card-body">
+                    <div id="ir-instruments"></div>
+                    <div id="ir-open"></div>
+                    {% if no_logbook %}
+                        <div class="alert alert-light border small mt-2 mb-0">
+                            <i class="fas fa-info-circle"></i> Only instruments with a logbook accept reports.
+                            Without one: {{ no_logbook|join(', ') }}.
+                            <a href="{{ url_for_content('logbooks') }}">Create Instrument Logbook</a> (only staff see this).
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+            {% set step = 1 %}
+            {% endif %}
+
+            {# Step 2: problem #}
+            <div class="card mb-3 ir-card" id="ir-step-2">
+                {{ step_header(step + 1, 'What is wrong?', 'Choose the closest area, then tick what you see.') }}
+                <div class="card-body">
+                    <div id="ir-areas"><p class="text-muted">Pick an instrument first.</p></div>
+                    <div id="ir-symptoms-box" class="mt-2" style="display: none">
+                        <h5>What do you see? <small class="text-muted">Tick all that apply</small></h5>
+                        <div id="ir-symptoms"></div>
+                    </div>
+                    <div class="form-group mt-3">
+                        <label for="ir-description">Anything else staff should know? <small class="text-muted">optional</small></label>
+                        <textarea id="ir-description" class="form-control" rows="3" maxlength="10000"
+                                  placeholder="For example the exact error message, or what you were doing when it happened."></textarea>
+                    </div>
+                    <div class="form-group mb-0">
+                        <label for="ir-photos"><i class="fas fa-camera"></i> Photos or screenshots
+                            <small class="text-muted">optional, up to 3 images</small></label>
+                        <input type="file" id="ir-photos" class="form-control-file" accept="image/*" multiple>
+                        <small id="ir-photos-error" class="text-danger" style="display: none">Please select at most 3 images.</small>
+                    </div>
+                </div>
+            </div>
+
+            {# Step 3: urgency #}
+            <div class="card mb-3 ir-card" id="ir-step-3">
+                {{ step_header(step + 2, 'How urgent is it?', 'Staff use this to decide how fast to come.') }}
+                <div class="card-body">
+                    <div class="row" id="ir-severities"></div>
+                    <p class="text-muted small mb-1" id="ir-sev-note" style="display: none"><i class="fas fa-magic"></i>
+                        Suggested for this problem. Pick another if it is more or less urgent.</p>
+                    <p class="text-warning small mb-1" id="ir-bump" style="display: none"></p>
+                    <div class="form-group mt-3 mb-0">
+                        <label for="ir-contact">Where can staff find you? <small class="text-muted">optional</small></label>
+                        <input type="text" id="ir-contact" class="form-control" maxlength="256"
+                               placeholder="Room number, or your Teams name or phone if you are remote">
+                    </div>
+                </div>
+            </div>
+
+            </form>
+        </div>
+
+        <div class="col-lg-4"><div class="ir-side">
+            <div class="card mb-3">
+                <div class="card-header bg-white"><h4 class="mb-0">Your report</h4></div>
+                <ul class="list-group list-group-flush" id="ir-summary"></ul>
+            </div>
+
+            <div class="card mb-3" id="ir-next">
+                <div class="card-header bg-white"><h4 class="mb-0">What happens next</h4></div>
+                <div class="card-body"><ol class="pl-3 mb-2">
+                    <li>Staff get your report straight away.</li>
+                    <li>They aim to respond within minutes for urgent problems.</li>
+                    <li>You get an email when they follow it up, and when it is solved.</li>
+                </ol><small class="text-muted">Once you choose a problem area, safe checks you can do while you wait appear here.</small></div>
+            </div>
+
+            <div class="card mb-3" id="ir-panel" style="display: none">
+                <div class="card-header bg-white"><h4 class="mb-0">While you wait for staff</h4></div>
+                <div class="card-body" id="ir-panel-body"></div>
+            </div>
+
+            {% if my_reports %}
+            <div class="card mb-3">
+                <div class="card-header bg-white"><h4 class="mb-0">Your recent reports</h4></div>
+                <ul class="list-group list-group-flush">
+                    {% for r in my_reports %}
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <a href="javascript:showEntryReport({{ r.id }})">#{{ r.id }} {{ r.title }}</a>
+                            <span class="text-nowrap ml-2">{{ macros.logbook_entry_status(r.status) }}
+                                {% if r.pending %}<span class="badge-pill badge-primary">new</span>{% endif %}</span>
+                        </li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+        </div></div>
+    </div>
+    </div> <!-- modal-body -->
+
+    <div class="modal-footer">
+        <span class="text-danger mr-auto" id="ir-missing" style="display: none"></span>
+        <button type="button" class="btn btn-primary ir-send"><i class="fas fa-paper-plane"></i> Send to staff</button>
+        <button type="button" class="btn btn-outline-secondary ir-clear">Clear form</button>
+        <button type="button" class="btn btn-outline-dark" data-dismiss="modal">Cancel</button>
+    </div>
+</div> <!-- modal-content -->
+</div> <!-- modal-dialog -->
+
+<script>
+(function (window, document, $) {
+    "use strict";
+
+    var CFG = {{ issues_config|tojson }};
+    var INSTRUMENTS = {{ instruments|tojson }};
+    var REPORT_FOR = {{ report_for|tojson }};
+    var ARGS = {{ report_args|tojson }};
+    var OPEN = {{ open_issues|tojson }};
+    var STAFF_PHONE = {{ staff_phone|tojson }};
+    var MAX_PHOTOS = 3;
+
+    var sevById = {};
+    CFG.severities.forEach(function (s) { sevById[s.id] = s; });
+    var state = {inst: null, area: null, symptoms: [], severity: null, sevPicked: false, ticked: {},
+                 tried: false};  // tried to send: show what is missing
+
+    function esc(s) { return $('<div>').text(s == null ? '' : String(s)).html(); }
+    function rank(id) { return sevById[id] ? (sevById[id].rank || 0) : -1; }
+    function applies(item, type) {
+        return (!item.only_types || item.only_types.indexOf(type) >= 0) &&
+               (!item.not_types || item.not_types.indexOf(type) < 0);
+    }
+    function instById(id) { return INSTRUMENTS.find(function (i) { return i.id === id; }) || null; }
+    function areas() {
+        if (!state.inst) return [];
+        return CFG.problem_areas.filter(function (a) { return applies(a, state.inst.type); });
+    }
+    function symptoms() {
+        if (!state.area) return [];
+        return (state.area.symptoms || []).filter(function (s) { return applies(s, state.inst.type); });
+    }
+    function chosenSymptoms() {
+        return symptoms().filter(function (s) { return state.symptoms.indexOf(s.id) >= 0; });
+    }
+
+    // Minimum urgency for the chosen area and symptoms, and the suggestion
+    function minimumSeverity() {
+        var best = null;
+        if (!state.area) return null;
+        [state.area.min_severity].concat(chosenSymptoms().map(function (s) { return s.min_severity; }))
+            .forEach(function (m) { if (sevById[m] && (best === null || rank(m) > rank(best))) best = m; });
+        return best;
+    }
+    function effectiveSeverity() {
+        var min = minimumSeverity(), chosen = state.severity;
+        if (!chosen) return min;
+        return (min && rank(min) > rank(chosen)) ? min : chosen;
+    }
+
+    // ---------------- Step 1: instruments ----------------
+    function tile(id, html, active, cls) {
+        return $('<button type="button">').addClass('ir-tile d-inline-flex align-items-center ' + (cls || ''))
+            .toggleClass('active', !!active).attr('data-id', id).html(html);
+    }
+
+    function renderInstruments() {
+        var box = $('#ir-instruments').empty(), used = {};
+        var groups = (CFG.instrument_groups || []).concat([{id: '_other', label: 'Other', resources: null}]);
+        groups.forEach(function (g) {
+            var items = INSTRUMENTS.filter(function (i) {
+                return !used[i.id] && (!g.resources || g.resources.indexOf(i.id) >= 0);
+            });
+            if (!items.length) return;
+            var row = $('<div class="d-flex flex-wrap">');
+            items.forEach(function (i) {
+                used[i.id] = true;
+                var img = i.image ? '<img src="' + esc(i.image) + '" alt="">' : '';
+                row.append(tile(i.id, img + '<span><b>' + esc(i.name) + '</b><br><small class="text-muted">' +
+                                esc(i.type_label) + '</small></span>', state.inst && state.inst.id === i.id, 'ir-inst'));
+            });
+            box.append($('<h6 class="text-muted mt-1">').html((g.icon ? '<i class="fas ' + esc(g.icon) + '"></i> ' : '') +
+                                                           esc(g.label)), row);
+        });
+        if (!INSTRUMENTS.length) box.html('<p class="text-muted">No instrument accepts reports yet.</p>');
+    }
+
+    function renderOpenIssues() {
+        var box = $('#ir-open').empty(), issues = state.inst ? (OPEN[state.inst.id] || []) : [];
+        if (!issues.length) return;
+        var list = $('<ul class="mb-0 pl-3">');
+        issues.forEach(function (i) {
+            list.append($('<li>').text(i.title + ' (' + (i.severity.label || i.status) + ', ' +
+                                       new Date(i.date).toLocaleString() + ')'));
+        });
+        box.append($('<div class="alert alert-info mt-2 mb-0">').append(
+            $('<b>').text('Already reported on ' + state.inst.name + ':'), list,
+            $('<small class="d-block mt-1">').text('If it is the same problem, staff are already on it. ' +
+                                                    'You can still report it to add your details.')));
+    }
+
+    function selectInstrument(id) {
+        var inst = instById(id);
+        if (state.inst && inst && state.inst.id === inst.id) return;
+        state.inst = inst;
+        state.area = null;
+        state.symptoms = [];
+        renderInstruments();
+        renderOpenIssues();
+        renderAreas();
+        refresh();
+    }
+
+    // ---------------- Step 2: problem area and symptoms ----------------
+    function renderAreas() {
+        var box = $('#ir-areas').empty();
+        if (!state.inst) { box.html('<p class="text-muted">Pick an instrument first.</p>'); }
+        var row = $('<div class="d-flex flex-wrap">');
+        areas().forEach(function (a) {
+            row.append(tile(a.id, esc(a.label), state.area && state.area.id === a.id, 'ir-area'));
+        });
+        box.append(row);
+        var syms = symptoms(), sbox = $('#ir-symptoms').empty();
+        syms.forEach(function (s) {
+            sbox.append($('<span class="ir-chip">').attr('data-id', s.id).text(s.label)
+                .toggleClass('active', state.symptoms.indexOf(s.id) >= 0));
+        });
+        $('#ir-symptoms-box').toggle(syms.length > 0);
+    }
+
+    // ---------------- Step 3: urgency ----------------
+    function renderSeverities() {
+        var box = $('#ir-severities').empty();
+        CFG.severities.forEach(function (s) {
+            var card = $('<div class="card ir-sev mb-2 h-100">').addClass('border-' + (s.color || 'secondary'))
+                .attr('data-id', s.id).html('<div class="card-body p-2">' +
+                    '<i class="fas fa-check-circle text-primary float-right ir-sev-mark"></i><b class="text-' + esc(s.color || 'secondary') +
+                    '">' + esc(s.label) + '</b><br><small class="text-muted">' + esc(s.desc) + '</small></div>');
+            box.append($('<div class="col-sm-6 col-xl-3 mb-2">').append(card));
+        });
+    }
+
+    // ---------------- Side: summary and safe checks ----------------
+    function renderSummary() {
+        var sev = effectiveSeverity(), syms = chosenSymptoms().map(function (s) { return s.label; });
+        var details = $('#ir-description').val().trim();
+        var items = [
+            ['Instrument', state.inst ? state.inst.name : 'Not chosen yet', !!state.inst],
+            ['Problem', state.area ? state.area.label + (syms.length ? ': ' + syms.join(', ') : '') : 'Not chosen yet', !!state.area],
+            ['Urgency', sev ? sevById[sev].label : 'Not chosen yet', !!sev],
+            ['Details', details ? (details.length > 70 ? details.slice(0, 70) + '...' : details) : 'Optional, but helps staff', !!details]
+        ];
+        var ul = $('#ir-summary').empty();
+        items.forEach(function (it) {
+            ul.append($('<li class="list-group-item py-2">').append(
+                $('<i class="mr-2">').addClass(it[2] ? 'fas fa-check-circle text-success' : 'far fa-circle text-muted'),
+                $('<b>').text(it[0] + ': '), $('<span>').text(it[1])));
+        });
+        var steps = [[!!state.inst, 'the instrument'], [!!state.area, 'what is wrong'], [!!sev, 'how urgent it is']];
+        steps.forEach(function (st, i) {
+            $('#ir-step-' + (i + 1)).toggleClass('ir-missing', state.tried && !st[0])
+                .find('.ir-num').toggleClass('bg-primary text-white', st[0]).toggleClass('bg-light', !st[0]);
+        });
+        var missing = steps.filter(function (st) { return !st[0]; }).map(function (st) { return st[1]; });
+        $('#ir-missing').toggle(state.tried && missing.length > 0).html('<i class="fas fa-exclamation-circle"></i> ' +
+            'Please choose ' + missing.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' before sending.');
+        return missing;
+    }
+
+    function list(title, items, cls) {
+        if (!items || !items.length) return '';
+        return '<h5 class="mt-2 ' + (cls || '') + '">' + esc(title) + '</h5><ul class="pl-3">' +
+            items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+    }
+
+    function renderPanel() {
+        var area = state.area, sev = effectiveSeverity();
+        $('#ir-next').toggle(!area);
+        $('#ir-panel').toggle(!!area);
+        if (!area) return;
+        var html = '';
+        if (sev === 'stop') {
+            html += '<div class="alert alert-danger"><b>Stop the run and call staff now.</b>' +
+                (STAFF_PHONE ? ' Phone: <b>' + esc(STAFF_PHONE) + '</b>.' : '') + ' Only do the holding actions below.</div>';
+        }
+        if (area.staff_only) {
+            html += '<div class="alert alert-warning"><b>Staff action only.</b> Please do not try to fix this yourself.</div>';
+            html += list('Holding actions', area.hold) + list('Write down for staff', area.record);
+        } else {
+            var groups = [];
+            chosenSymptoms().forEach(function (s) {
+                if (s.steps && s.steps.length) groups.push({title: s.label, id: area.id + ':' + s.id, steps: s.steps});
+            });
+            if (area.general && area.general.length)
+                groups.push({title: groups.length ? 'General checks' : 'Start here', id: area.id + ':gen', steps: area.general});
+            groups.forEach(function (g) {
+                html += '<h5 class="mt-2">' + esc(g.title) + '</h5>';
+                g.steps.forEach(function (step, i) {
+                    var id = g.id + ':' + i;
+                    html += '<div class="custom-control custom-checkbox mb-1"><input type="checkbox" class="custom-control-input ir-step" ' +
+                        'id="ir-step-' + esc(id.replace(/[^\w-]/g, '_')) + '" data-step="' + esc(id) + '" data-text="' + esc(step) + '"' +
+                        (state.ticked[id] ? ' checked' : '') + '><label class="custom-control-label" for="ir-step-' +
+                        esc(id.replace(/[^\w-]/g, '_')) + '">' + esc(step) + '</label></div>';
+                });
+            });
+            html += list('Please do not', area.avoid, 'text-danger') + list('Write down for staff', area.record);
+        }
+        html += '<small class="text-muted">If a check changes what you see, tell staff what changed.</small>';
+        $('#ir-panel-body').html(html);
+    }
+
+    function refresh() {
+        if (!state.sevPicked) {
+            // Suggest the area urgency, raised to its minimum
+            var best = minimumSeverity(), s = state.area ? state.area.suggest_severity : null;
+            if (sevById[s] && (!best || rank(s) > rank(best))) best = s;
+            state.severity = best;
+            $('#ir-sev-note').toggle(!!best);
+        } else {
+            $('#ir-sev-note').hide();
+        }
+        var min = minimumSeverity(), eff = effectiveSeverity();
+        $('#ir-bump').toggle(!!(min && state.severity && rank(min) > rank(state.severity)))
+            .html(min ? '<i class="fas fa-info-circle"></i> This problem is always treated as at least <b>' +
+                        esc(sevById[min].label) + '</b>, so it will be sent with that urgency.' : '');
+        $('.ir-sev').each(function () { $(this).toggleClass('active', $(this).data('id') === eff); });
+        renderSummary();
+        renderPanel();
+    }
+
+    // ---------------- Sending ----------------
+    function send() {
+        var photos = $('#ir-photos')[0].files;
+        if (photos.length > MAX_PHOTOS) { $('#ir-photos-error').show(); return; }
+        var session = REPORT_FOR;
+        var tried = $('.ir-step:checked').map(function () { return $(this).data('text'); }).get();
+        var entry = {
+            type: 'issue_report',
+            project_id: state.inst.logbook_id,
+            title: '',
+            description: $('#ir-description').val().trim(),
+            extra: {data: {
+                severity: effectiveSeverity(),
+                problem_area: state.area.id,
+                symptoms: state.symptoms.join(','),
+                session_id: session && session.session_id ? String(session.session_id) : '',
+                booking_id: session && session.booking_id ? String(session.booking_id) : '',
+                contact: $('#ir-contact').val().trim(),
+                tried: tried.join('\n')
+            }}
+        };
+        var formData = new FormData();
+        formData.append('attrs', JSON.stringify(entry));
+        // Entry files are stored by name, so give each photo its own name
+        Array.prototype.forEach.call(photos, function (f, i) {
+            var ext = (f.name.split('.').pop() || 'jpg').toLowerCase();
+            formData.append('photo' + (i + 1) + '_file', f, 'photo' + (i + 1) + '.' + ext);
+        });
+        $('.ir-send').prop('disabled', true);
+        send_ajax_form(Api.urls.entry.create, formData, function (response) {
+            if (response.entry) {
+                $('#issue-report-modal').modal('hide');
+                showMessage('Report sent', '<i class="fas fa-check-circle text-success"></i> <b>Report #' +
+                    response.entry.id + '</b> ' + esc(response.entry.title || '') + '<br>Staff have been ' +
+                    'notified, you will get an email when they follow it up.');
+            } else {
+                $('.ir-send').prop('disabled', false);
+                showError(response.error || 'Unexpected response from the server.');
+            }
+        }, function (xhr) {
+            $('.ir-send').prop('disabled', false);
+            ajax_request_failed(xhr);
+        });
+    }
+
+    // ---------------- Events ----------------
+    $('#ir-instruments').on('click', '.ir-inst', function () { selectInstrument($(this).data('id')); });
+    $('#ir-areas').on('click', '.ir-area', function () {
+        var id = $(this).data('id');
+        state.area = areas().find(function (a) { return a.id === id; }) || null;
+        state.symptoms = [];
+        renderAreas();
+        refresh();
+    });
+    $('#ir-symptoms').on('click', '.ir-chip', function () {
+        var id = $(this).data('id'), i = state.symptoms.indexOf(id);
+        if (i >= 0) state.symptoms.splice(i, 1); else state.symptoms.push(id);
+        $(this).toggleClass('active', i < 0);
+        refresh();
+    });
+    $('#ir-severities').on('click', '.ir-sev', function () {
+        state.severity = $(this).data('id');
+        state.sevPicked = true;
+        refresh();
+    });
+    $('#ir-panel-body').on('change', '.ir-step', function () {
+        state.ticked[$(this).data('step')] = this.checked;
+    });
+    $('#ir-description').on('input', renderSummary);
+    $('#ir-photos').on('change', function () { $('#ir-photos-error').toggle(this.files.length > MAX_PHOTOS); });
+    // Clear form: load the dialog again, for the same booking/session
+    $('.issue-report .ir-clear').on('click', function () { showIssueReport(ARGS); });
+    $('.issue-report .ir-send').on('click', function () {
+        if ($(this).prop('disabled')) return;  // sending
+        state.tried = true;
+        if (renderSummary().length) {
+            // Not complete: say what is missing and show the first step to do
+            var first = $('.issue-report .ir-card.ir-missing').first();
+            if (first.length) first[0].scrollIntoView({behavior: 'smooth', block: 'start'});
+        } else {
+            send();
+        }
+    });
+
+    renderSeverities();
+    var selected = {{ selected_instrument_id|tojson }};
+    if (selected) {
+        selectInstrument(selected);
+    } else {
+        renderInstruments();
+        refresh();
+    }
+})(window, document, window.jQuery);
+</script>

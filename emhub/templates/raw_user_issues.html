@@ -1,110 +1,63 @@
+{# User issues (Data tables > User issues): users with no roles, no active
+   application, or not active. #}
+{% import "raw_macros.html" as raw %}
 
-<div class="container-fluid dashboard-content">
-    <!-- Header -->
-    {% set title = "User Issues " %}
-    {% set navigation = [('Admin', ''), ('Users', '')] %}
+<div class="container-fluid dashboard-content mp-page">
+    {% set title = "User issues" %}
     {% include 'include_header.html' %}
 
-    <!-- table row -->
-    <div class="row">
-
-
-        <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-            <div class="card">
-                <div class="card-header">
-                    <div class="row">
-                        <a href="{{ url_for_content('raw_user_issues', filter='noroles') }}" class="btn btn-primary ml-2 mb-5"></i> Users with NO ROLES</a>
-                        <a href="{{ url_for_content('raw_user_issues', filter='noapp') }}" class="btn btn-primary ml-2 mb-5"></i> Users with NO APPLICATION</a>
-                        <a href="{{ url_for_content('raw_user_issues', filter='noactive') }}" class="btn btn-primary ml-2 mb-5"></i> Users NO ACTIVE</a>
-                    </div>
-                    <h3 class="mb-0">Current Filter: <label style="color: red; font-size: medium">{{ filterDesc }}</label> Total: {{ users|length }}</h3>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table id="users-table" class="table table-striped table-bordered" style="width:100%">
-                            <thead>
-                            <tr>
-                                <th>id</th>
-                                <th>image</th>
-                                <th>status</th>
-                                <th>username</th>
-                                <th>email</th>
-                                <th>name</th>
-                                <th>roles
-                                <th>pi_id</th>
-                                <th>applications</th>
-                                <th>extra</th>
-                                <th>actions</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            {% for user in users %}
-                            <tr>
-                                <td>{{ user.id }}</td>
-                                <td><a href="javascript:showUser({{ user.id }})"><img width="50px" src="{{ user.image }}"></a></td>
-                                <td>{{ user.status }}</td>
-                                <td>{{ user.username }}</td>
-                                <td>{{ user.email }}</td>
-                                <td>{{ user.name }}</td>
-                                <td>{{ user.roles }}</td>
-                                <td>{{ user.pi_id}}</td>
-                                <td>{{ user.project_codes}}</td>
-                                <td>{{ user.extra }}</td>
-                                <td>
-                                    <button class="btn btn-sm btn-outline-light" onclick="showUser({{ user.id }})"><i class="far fa-edit"></i></button>
-                                    {% if current_user.is_admin %}
-                                        <button class="btn btn-sm btn-outline-light"
-                                                onclick="switchUser('{{ user.username }}', '{{ user.name }}')">
-                                            <i class="fas fa-user-secret"></i>
-                                        </button>
-                                    {% endif %}
-                                </td>
-                            </tr>
-                            {% endfor %}
-
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+    <div class="mp-bar">
+        <div class="dl-seg" role="group" aria-label="Issue">
+            {% for key, label in [('noroles', 'No roles'), ('noapp', 'No application'), ('noactive', 'Inactive')] %}
+                <a href="{{ url_for_content('raw_user_issues', filter=key) }}" class="{{ 'active' if key == filterKey }}">{{ label }}&nbsp;<span class="mp-muted">{{ counts[key] }}</span></a>
+            {% endfor %}
         </div>
+        <span class="mp-small">{{ filterDesc }}</span>
+        <input type="search" id="rw-search" class="form-control" placeholder="Search name, username or email" aria-label="Search the users">
+        <span class="mp-muted" id="rw-count"></span>
     </div>
-    <!-- end table row -->
 
+    <div class="mp-panel mp-flush">
+        <table id="rw-table" class="mp-table">
+            <thead>
+            <tr><th style="width: 60px">Id</th><th>User</th><th>Status</th><th>Roles</th><th>PI</th><th>Projects</th><th>Extra</th><th style="width: 80px"></th></tr>
+            </thead>
+            <tbody>
+            {% for user in users %}
+                {% set pi = user.get_pi() %}
+                <tr>
+                    <td class="num">{{ user.id }}</td>
+                    <td><div class="rw-user"><img src="{{ user.image }}" alt="">
+                        <div><div class="mp-strong">{{ user.name }}</div><div class="mp-small">{{ user.username }} · {{ user.email }}</div></div></div></td>
+                    <td><span class="mp-badge {{ 'mp-ok' if user.status == 'active' else 'mp-neutral' }}">{{ user.status }}</span></td>
+                    <td><div class="mp-chips">{% for r in user.roles %}<span class="mp-chip">{{ r }}</span>{% endfor %}</div></td>
+                    <td>{{ pi.name if pi and pi.id != user.id else '' }}</td>
+                    <td><div class="mp-chips">{% for c in user.project_codes %}<span class="mp-chip">{{ c }}</span>{% endfor %}</div></td>
+                    <td>{{ raw.json_cell(user.extra, user.name) }}</td>
+                    <td class="rw-actions">
+                        <button type="button" class="mp-ib" title="Edit the user" aria-label="Edit {{ user.name }}" onclick="showUser({{ user.id }})"><i class="far fa-edit"></i></button>
+                        {% if current_user.is_admin %}
+                            <button type="button" class="mp-ib" title="Switch to this user" aria-label="Switch to {{ user.name }}"
+                                    data-username="{{ user.username }}" data-name="{{ user.name }}"
+                                    onclick="switchUser(this.dataset.username, this.dataset.name)"><i class="fas fa-user-secret"></i></button>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
 </div>
 
-<!-- Modal -->
-<div class="modal" id="deleteModal" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered" role="document">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3 class="modal-title" id="exampleModalLongTitle">Delete User</h3>
-        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-          <span aria-hidden="true">&times;</span>
-        </button>
-      </div>
-      <div class="modal-body">
-
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
-        <button type="button" class="btn btn-primary">Delete</button>
-      </div>
-    </div>
-  </div>
-</div>
-
+{{ raw.json_dialog() }}
 
 <script>
-    $('#users-table').DataTable({
-        dom: 'frtip',
-        paging: false
-    });
+    mpDataTable('#rw-table', {search: '#rw-search', count: '#rw-count', noun: 'users',
+                              dt: {order: [[0, 'desc']], columnDefs: [{targets: [6, 7], orderable: false}]}});
 
     function switchUser(username, name) {
-        confirm("Switch User", "Do you want to switch as user: " + name + " ?",
-            "No", "Yes",
-            function () { doSwitch(username); })
+        confirm('Switch user', 'Switch to the user <b>' + escapeHtml(name) + '</b>?', 'Cancel', 'Switch',
+            function () { doSwitch(username); });
     }
 
     function doSwitch(username) {
@@ -126,10 +79,7 @@
         });
 
         ajaxContent.fail(function(jqXHR, textStatus) {
-            showError(textStatus );
+            showError(textStatus);
         });
-
     }
-
-
 </script>

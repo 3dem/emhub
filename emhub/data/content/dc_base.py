@@ -47,6 +47,10 @@ from emtools.utils import Pretty, Timer
 from emtools.image import Thumbnail
 from emtools.metadata import Bins, TsBins, EPU
 
+from .report_sessions import session_people
+from .project_activity import (project_activity, group_sessions_by_month,
+                               split_days)
+
 # Colors for non-regular booking types (shown in calendar and dashboard)
 BOOKING_TYPES_COLORS = {
     'downtime': 'rgba(181,4,0,1.0)',
@@ -253,11 +257,14 @@ class DataContent:
         application_label = 'None'
 
         types_colors = BOOKING_TYPES_COLORS
+        # Short text for the calendar, shown after the resource name
+        label = b_title or ''
 
         if booking.type in types_colors:
             color = types_colors[booking.type]
             title = f"{resource.name} ({booking.type.upper()}): {b_title}"
         elif booking.type == 'slot':
+            label = ''
             color = color.replace('1.0', '0.5')  # transparency for slots
             title = "%s (SLOT): %s" % (resource.name,
                                        booking.slot_auth.get('applications', ''))
@@ -274,8 +281,14 @@ class DataContent:
             opStr = '' if emptyOp else ' -> ' + shortname(operator)
 
             extra = "%s%s%s%s" % (piStr, shortname(owner), appStr, opStr)
+            # Label: the operator only when it is not the owner
+            sameOp = emptyOp or (owner is not None and operator.id == owner.id)
+            label = "%s%s%s%s" % (piStr, shortname(owner), appStr,
+                                  '' if sameOp else ' → ' + shortname(operator))
             if user_can_view:
                 title = "%s (%s) %s" % (resource.name, extra, b_title)
+                if b_title:
+                    label += ' · ' + b_title
                 if a:
                     application_label = a.code
                     if a.alias:
@@ -294,8 +307,11 @@ class DataContent:
             'color': color,
             'textColor': 'white',
             'booking_title': b_title,
-            'type': booking.type
+            'type': booking.type,
+            'label': label
         }
+        if booking.type == 'slot':  # slot -> booking keeps the slot's operator
+            bd['operator_id'] = operator.id if operator else None
 
         if kwargs.get('prettyDate', False):
             bd['pretty_start'] = pretty_datetime(booking.start)
@@ -381,11 +397,21 @@ class DataContent:
         def _local(dt):
             return dm.dt_as_local(dt).date()
 
-        return _local(b.start) <= now <= _local(b.end) or dm.now() - dm.dt_as_local(b.end) < grace
+        # Started (today or before) and not ended, or ended within the grace
+        # time; future bookings are not active
+        started = _local(b.start) <= now
+        return started and (now <= _local(b.end) or dm.now() - dm.dt_as_local(b.end) < grace)
 
     def user_profile_image(self, user):
-        if getattr(user, 'profile_image', None):
-            return flask.url_for('images.user_profile', user_id=user.id)
+        if image := getattr(user, 'profile_image', None):
+            # The file name is the same after a new upload: add its
+            # modification time so browsers do not show a cached one
+            try:
+                path = os.path.join(self.app.config['USER_IMAGES'], image)
+                version = int(os.path.getmtime(path))
+            except (KeyError, OSError):
+                version = 0
+            return flask.url_for('images.user_profile', user_id=user.id, v=version)
         else:
             return flask.url_for('images.static', filename='user-icon.png')
 
@@ -400,6 +426,8 @@ class DataContent:
                 u.project_codes = [p.code for p in u.get_applications()]
                 u.independent_names = [resources[rid] for rid in u.independent_resources
                                        if rid in resources]
+                u.restricted_names = [resources[rid] for rid in u.restricted_resources
+                                      if rid in resources]
                 users.append(u)
 
         return {'users': users}
@@ -597,7 +625,10 @@ class DataContent:
              'latest_cancellation': r.latest_cancellation,
              'color': r.color,
              'image': _image(r),
-             'user_can_book': dm.check_resource_access(r, 'create_booking'),
+             # Restricted users can only book (or request) some instruments
+             'user_allowed': user.is_manager or user.can_book_resource(r.id),
+             'user_can_book': (dm.check_resource_access(r, 'create_booking')
+                               and (user.is_manager or user.can_book_resource(r.id))),
              'is_microscope': r.is_microscope,
              'is_active': r.is_active,
              'min_booking': r.min_booking,
@@ -694,45 +725,108 @@ class DataContent:
             # per item (that was thousands of queries for all projects)
             resources = {r.id: r for r in dm.get_resources()}
             bookings_by_project = defaultdict(list)
+            bookings_by_id = {}
             for b in dm.get_bookings():
+                bookings_by_id[b.id] = b
                 if b.project_id in projects:
                     bookings_by_project[b.project_id].append(b)
 
             sessions = dm.get_sessions()
             session_projects = dm.get_session_project_ids(sessions)
-            sessions_by_booking = defaultdict(list)
             for s in sessions:
-                if s.booking_id:
-                    sessions_by_booking[s.booking_id].append(s)
                 if (s_pid := session_projects[s.id]) in projects:
                     projects[s_pid].sessions.append(s)
 
+            # Dates of the project entries for the activity span (one query)
+            entry_dates = defaultdict(list)
+            for e in dm.get_entries(condition="project_id IS NOT NULL"):
+                if e.project_id in projects:
+                    entry_dates[e.project_id].append(e.date)
+
+            def _microscope_days(b):
+                r = resources.get(b.resource_id)
+                # Only count days for microscopes
+                if r is None or resource_days_tag not in r.tags:
+                    return 0
+                return b.units(hours=24)
+
+            # Microscope days of each project: a booking counts for the
+            # projects of its sessions (each session belongs to a single
+            # project), split by number of sessions in half-day units, or
+            # for the booking's project when it has no sessions
+            booking_session_projects = defaultdict(lambda: defaultdict(int))
+            for s in sessions:
+                if s.booking_id and (s_pid := session_projects[s.id]):
+                    booking_session_projects[s.booking_id][s_pid] += 1
+            project_days = defaultdict(float)
+            for b in bookings_by_id.values():
+                owners = (booking_session_projects.get(b.id)
+                          or ({b.project_id: 1} if b.project_id else {}))
+                if not owners or not (b_days := _microscope_days(b)):
+                    continue
+                for prj_id, d in split_days(b_days, owners).items():
+                    if prj_id in projects:
+                        project_days[prj_id] += d
+
+            now = dm.now()
+
+            def _session_date(s):
+                if s.start:
+                    return s.start
+                b = bookings_by_id.get(s.booking_id)
+                return b.start if b else None
+
             # Update Sessions stats
             for p in projects.values():
-                days = sessions = images = size = 0
-                for b in bookings_by_project[p.id]:
-                    # Only count days for microscopes
-                    r = resources.get(b.resource_id)
-                    if r is None or resource_days_tag not in r.tags:
-                        continue
-                    days += b.units(hours=24)
-                    for s in sessions_by_booking[b.id]:
-                        sessions += 1
-                        images += s.images
-                        size += s.size
+                days = project_days[p.id]
+                days = int(days) if days == int(days) else days
 
+                # Images and size from all sessions of the project, the
+                # same ones listed in the sessions dialog
+                session_items = []
+                for s in p.sessions:
+                    r = resources.get(s.resource_id)
+                    owner, staff = session_people(bookings_by_id.get(s.booking_id))
+                    session_items.append({
+                        'session': s,
+                        'owner': owner,
+                        'staff': staff,
+                        'date': _session_date(s),
+                        'resource': r.name if r else '',
+                        'images': s.images or 0,
+                        'size': s.size or 0
+                    })
+                images = sum(si['images'] for si in session_items)
+                size = sum(si['size'] for si in session_items)
+
+                # Activity: project entries plus bookings and sessions
+                # that already started (upcoming bookings are not counted)
+                events = [(d, False) for d in entry_dates[p.id]]
+                events.extend((b.start, False)
+                              for b in bookings_by_project[p.id]
+                              if b.start and b.start <= now)
+                events.extend((si['date'], True) for si in session_items
+                              if si['date'] and si['date'] <= now)
+
+                p.session_groups = group_sessions_by_month(session_items)
+                p.activity = project_activity(events)
                 p.stats = {
                     'days': days,
-                    'sessions': sessions,
+                    'sessions': len(session_items),
                     'images': images,
-                    'size': Pretty.size(size)
+                    'size': Pretty.size(size),
+                    'size_bytes': size
                 }
                 p.user_can_edit = user.can_edit_project(p)
                 p.display_title = 'Hidden title' if (p.is_confidential and not p.user_can_edit) else p.title
 
 
         can_create = self.app.dm.user_can_create_projects(self.app.user)
+        # Local creation date of each project (month bars of the header)
+        created = {p.id: dm.dt_as_local(p.date).isoformat()
+                   for p in projects.values() if p.date}
         return {'projects': projects.values(),
+                'created': created,
                 'user_can_create_projects': can_create,
                 'show_extra': extra and user.is_admin,
                 'pi_select': pi_select,
@@ -741,7 +835,8 @@ class DataContent:
                 'scope': scope,
                 'resource_days_tag': resource_days_tag,
                 'extra_columns': extra_columns,
-                'show_samples': show_samples
+                'show_samples': show_samples,
+                'stats': stats
                 }
 
     @staticmethod
@@ -886,13 +981,20 @@ class DataContent:
                 data = e.extra['data']
                 active = data.get('active', False)
                 i = 0 if active else 1
+                updated = dm.dt_as_local(e.last_update_date or e.date)
                 news[i].append({
                     'id': e.id,
                     'title': e.title,
                     'text': e.description,
                     'html': Markup(e.description),
+                    # Plain text of the HTML, for one line excerpts
+                    'excerpt': Markup(e.description or '').striptags(),
                     'active': active,
-                    'type': data['type']
+                    'type': data['type'],
+                    'updated': updated.strftime('%b %d, %Y'),
+                    'updated_iso': updated.isoformat(),
+                    'updated_by': shortname(e.last_update_user),
+                    'data': data
                 })
 
         return {
@@ -1170,16 +1272,16 @@ class DataContent:
                 for g in all_groups]
 
     def get_inventories(self, **kwargs):
-        """Return the inventories organized by group (one tab per group).
-        The ``group`` argument is the group whose tab is displayed by default."""
+        """Return the inventories organized by group (one section per group).
+        The ``group`` argument is the group shown by default ('' for all)."""
         sections = self.get_inventories_by_group()
         all_groups = [s['group'] for s in sections]
 
-        # Group whose tab is active by default (first one if not given)
+        # Group shown by default (all of them if not given or unknown)
         all_ids = [g['id'] for g in all_groups]
         active_group = kwargs.get('group', '')
         if active_group not in all_ids:
-            active_group = all_ids[0] if all_ids else ''
+            active_group = ''
 
         return {
             'groups': all_groups,
@@ -1346,6 +1448,10 @@ def _pucks_range_condition(kwargs):
     return '%d-%d' % (min_id, max_id), 'id>=%d and id<=%d' % (min_id, max_id)
 
 
+# Inventory operations: entry type -> sign of the quantity change
+INVENTORY_OPS = {'inventory_add': 1, 'inventory_remove': -1}
+
+
 def register_content(dc):
 
     def _check_pucks_manager():
@@ -1364,6 +1470,8 @@ def register_content(dc):
     @dc.content
     def pucks(**kwargs):
         dc.check_user_access('pucks')
+        # The page opens with the first cane selected (not the ajax parts)
+        kwargs.setdefault('default_cane', True)
 
         dm = app.dm  # shortcut
         dewar = cane = puck = None
@@ -1380,6 +1488,12 @@ def register_content(dc):
             dewar = storage.get_dewar(dewar_id)
             if cane_id := int(kwargs.get('cane', 0) or 0):
                 cane = storage.get_cane(dewar_id, cane_id)
+        elif kwargs.get('default_cane'):
+            # Open the page with the first visible cane selected
+            for d in storage.visible_dewars():
+                if d['canes']:
+                    dewar, cane = storage.get_dewar(d['id']), d['canes'][0]
+                    break
         if puck_id := int(kwargs.get('puck', 0) or 0):
             puck = storage.get_puck(puck_id)
             if not storage.can_view(puck):
@@ -1390,30 +1504,60 @@ def register_content(dc):
             'dewar': dewar,
             'cane': cane,
             'puck': puck,
-            'pucks_range': pucks_range
+            'pucks_range': pucks_range,
+            'dewars_form': dm.get_form_by_name('config:dewars'),
         }
 
     @dc.content
-    def pucks_cane(**kwargs): 
-        return pucks(**kwargs)
+    def pucks_cane(**kwargs):
+        return pucks(default_cane=False, **kwargs)
 
     @dc.content
     def pucks_cane_details(**kwargs):
-        return pucks(**kwargs)
+        return pucks(default_cane=False, **kwargs)
 
     @dc.content
     def pucks_all_table(**kwargs):
-        return pucks(**kwargs)
+        return pucks(default_cane=False, **kwargs)
 
     @dc.content
     def puck_details(**kwargs):
-        return pucks(**kwargs)
+        return pucks(default_cane=False, **kwargs)
 
     def _cane_role_options(cane):
         """ Roles that can be granted access to a cane's pucks (managers
         and admins already have full access), plus the ones already set. """
         roles = [r for r in app.dm.USER_ROLES if r not in ('admin', 'manager')]
         return roles + [r for r in cane.get('roles') or [] if r not in roles]
+
+    @dc.content
+    def dewar_form(**kwargs):
+        """ Add (dewar_id=0) or edit a dewar of config:dewars, managers only. """
+        dc.check_user_access('pucks')
+        _check_pucks_manager()
+
+        dm = app.dm
+        config_form = dm.get_form_by_name('config:dewars')
+        if config_form is None:
+            raise Exception("Missing config:dewars form")
+
+        pucks_range, condStr = _pucks_range_condition(kwargs)
+        storage = dm.PuckStorage(dm.get_pucks(condition=condStr, orderBy='id'))
+        dewar_id = int(kwargs.get('dewar_id', 0) or 0)
+        is_new = dewar_id <= 0
+        if is_new:
+            dewar = {'id': storage.next_dewar_id(), 'label': '', 'canes': []}
+        else:
+            dewar = storage.get_dewar(dewar_id)
+
+        return {
+            'dewar': dewar,
+            'is_new': is_new,
+            'form_id': config_form.id,
+            'canes_count': len(dewar.get('canes', [])),
+            'pucks_count': len(list(storage.pucks(dewar['id']))) if not is_new else 0,
+            'storage': storage,
+        }
 
     @dc.content
     def cane_form(**kwargs):
@@ -1467,6 +1611,7 @@ def register_content(dc):
             'roles_level': cane.get('roles_level') or dm.Puck.ACCESS_READ,
             'role_options': _cane_role_options(cane),
             'access_levels': dm.Puck.ACCESS_LEVELS,
+            'storage': storage,
         }
         if not is_new:
             result['location_value'] = location_value
@@ -1499,7 +1644,7 @@ def register_content(dc):
             dewar = storage.get_dewar(dewar_id)
             dewar_label = storage.dewar_display_label(dewar)
             cane = storage.get_cane(dewar_id, cane_id)
-            cane_label = cane.get('label') or ('cane %s' % cane_id)
+            cane_label = storage.cane_display_label(cane)
             location_value = storage.location_value(dewar_id, cane_id, position)
             location_options = [{
                 'value': location_value,
@@ -1579,6 +1724,8 @@ def register_content(dc):
             'modified_date': _gridbox_modified_date(gridbox),
             'gridboxes_snapshot': gridboxes_snapshot,
             'can_edit': puck.can_edit_occupancy(app.user),
+            'puck': puck,
+            'storage': dm.PuckStorage([puck]),
         })
         return data
 
@@ -1635,9 +1782,25 @@ def register_content(dc):
 
     @dc.content
     def dashboard(**kwargs):
+        from emhub.data.resource_dashboards import (resolve_dashboard, dashboard_resources,
+                                                    dashboard_tabs, week_info, resource_ids,
+                                                    status_today)
         dm = app.dm  # shortcut
         user = app.user  # shortcut
         dataDict = dc.get_resources(image=True)
+        # Instruments of the selected dashboard (config:resources 'dashboards'),
+        # in its order; all resources when no dashboards are configured
+        all_resources = dataDict['resources']
+        dashboard, dashboards = resolve_dashboard(dm, user, kwargs.get('dashboard_id'),
+                                                  dm.get_resources())
+        if dashboard:
+            dataDict['resources'] = dashboard_resources(dashboard, all_resources)
+            status_resources = dashboard_resources(dashboard, all_resources, key='status')
+        elif status := (dm.get_config('resources') or {}).get('status'):
+            status_resources = dashboard_resources(
+                {'status': resource_ids(status, all_resources)}, all_resources, key='status')
+        else:
+            status_resources = dataDict['resources']
         resource_bookings = {}
 
         # Provide upcoming bookings sorted by proximity
@@ -1745,6 +1908,14 @@ def register_content(dc):
                 bookingValues.sort(key=lambda b: b.start)
 
         dataDict.update({'bookings': bookings,
+                         'dashboard': dashboard,
+                         'dashboard_id': dashboard['id'] if dashboard else None,
+                         'dashboard_tabs': dashboard_tabs(dashboards, all_resources),
+                         'week_info': week_info(this_week, week_start(dm.now())),
+                         'status_resources': status_resources,
+                         'resource_status': status_today(dm, [r['id'] for r in status_resources]),
+                         'view_issue_report': (dm.check_user_access('issue_report') and
+                                               dm.get_form_by(name='config:issues') is not None),
                          'resource_bookings': resource_bookings,
                          'resource_create_session': resource_create_session,
                          'local_resources': local_scopes,
@@ -1757,8 +1928,65 @@ def register_content(dc):
     def news(**kwargs):
         if not app.user.is_manager:
             raise Exception("You are not authorized to access this page")
-            
+
         return dc.get_news(**kwargs)
+
+    # News types, when the 'entry_form:news' form does not list them
+    NEWS_TYPES = ['info', 'warning', 'danger', 'success']
+
+    @dc.content
+    def news_dialog(**kwargs):
+        """ Dialog to create or update a news (see showEntryDialog): the HTML
+        text with a live preview, as the Dashboard shows it. Arguments:
+        entry_id (to edit a news, or to copy it with copy_entry=1), or none
+        for a new news. """
+        if not app.user.is_manager:
+            raise Exception("You are not authorized to edit news")
+
+        dm = app.dm
+        entry = None
+        if entry_id := int(kwargs.get('entry_id') or 0):
+            entry = dm.get_entry_by(id=entry_id)
+            if entry is None or entry.type != 'news':
+                raise Exception(f"Invalid news id: {entry_id}")
+            project = entry.project
+        else:
+            project = dm.get_project_by(status='special:news')
+            if project is None:
+                raise Exception("There is no News project (status 'special:news').")
+
+        is_copy = bool(int(kwargs.get('copy_entry') or 0)) and entry is not None
+        data = dict((entry.extra or {}).get('data', {})) if entry else {}
+        if is_copy:
+            data['active'] = False
+
+        types = NEWS_TYPES
+        for p in dm.get_form_definition('news').get('params', []):
+            if p.get('id') == 'type':
+                types = p.get('enum', {}).get('choices') or types
+
+        date = entry.date if entry and not is_copy else dm.now()
+        return {
+            'entry': entry,
+            'copy': is_copy,
+            'news_project_id': project.id,
+            'title': ('Copy of ' if is_copy else '') + (entry.title if entry else ''),
+            'text': entry.description if entry else '',
+            'data': data,
+            'news_type': data.get('type') or types[0],
+            'news_types': types,
+            'active': bool(data.get('active', False)),
+            'date': dm.dt_as_local(date).strftime('%Y-%m-%d'),
+            'created_by': shortname(entry.creation_user) if entry else '',
+            'created': (dm.dt_as_local(entry.creation_date).strftime('%b %d, %Y')
+                        if entry else ''),
+            'updated': (dm.dt_as_local(entry.last_update_date).strftime('%b %d, %Y')
+                        if entry else ''),
+        }
+
+    # News open in their own dialog (see entry_dialog)
+    dc.entry_dialogs = getattr(dc, 'entry_dialogs', {})
+    dc.entry_dialogs['news'] = 'news_dialog'
 
     @dc.content
     def inventories(**kwargs):
@@ -1796,6 +2024,72 @@ def register_content(dc):
         return {
             'inventory_items': dc.get_inventory_items_with_operations(project)
         }
+
+    @dc.content
+    def inventory_stock_dialog(**kwargs):
+        """ Dialog to log a stock change of an inventory item: an
+        'inventory_add' or 'inventory_remove' entry. Arguments: entry_id (to
+        edit an operation), or entry_project_id (the inventory), entry_type
+        and item_id (the item preselected) for a new one. """
+        dc.check_user_access('inventories')
+
+        dm = dc.app.dm
+        entry = None
+        if entry_id := int(kwargs.get('entry_id') or 0):
+            entry = dm.get_entry_by(id=entry_id)
+            if entry is None or entry.type not in INVENTORY_OPS:
+                raise Exception(f"Invalid inventory operation id: {entry_id}")
+            project = dc.get_inventory_project(entry.project_id)
+            op = entry.type
+            data = entry.extra.get('data', {})
+        else:
+            project = dc.get_inventory_project(kwargs.get('entry_project_id')
+                                               or kwargs.get('inventory'))
+            op = kwargs.get('entry_type') or 'inventory_add'
+            if op not in INVENTORY_OPS:
+                raise Exception(f"Invalid inventory operation: {op}")
+            data = {}
+
+        items = dc.get_inventory_items_with_operations(project)
+        item_id = dc._inventory_operation_item_id(data, items) if entry else None
+        if item_id is None and kwargs.get('item_id'):
+            item_id = int(kwargs['item_id'])
+        if item_id is None and items:
+            item_id = items[0]['id']
+
+        # Quantity already counted for this operation, to preview the new
+        # balance of its item when it is edited
+        own = None
+        if entry:
+            sign = INVENTORY_OPS[op]
+            own = {'item': item_id,
+                   'quantity': sign * int(data.get('quantity') or 0)}
+
+        date = entry.date if entry else dm.now()
+        return {
+            'entry': entry,
+            'op': op,
+            'inventory': project,
+            'items': [{'id': i['id'],
+                       'title': i['title'],
+                       'info': [v for v in i['info'] if v not in (None, '')],
+                       'quantity': i['quantity'],
+                       'low': i['data'].get('low', ''),
+                       'medium': i['data'].get('medium', ''),
+                       'availability': i['availability'],
+                       'icon_url': i['icon_url']} for i in items],
+            'item_id': item_id,
+            'data': data,
+            'own': own,
+            'date_iso': (date if date.tzinfo else date.replace(tzinfo=dt.timezone.utc)
+                         ).astimezone(dt.timezone.utc).isoformat().replace('+00:00', 'Z'),
+            'currency': dm.get_config('resources').get('currency', ''),
+        }
+
+    # Stock changes open in their own dialog (see entry_dialog)
+    dc.entry_dialogs = getattr(dc, 'entry_dialogs', {})
+    for op in INVENTORY_OPS:
+        dc.entry_dialogs[op] = 'inventory_stock_dialog'
 
     @dc.content
     def inventory_form(**kwargs):

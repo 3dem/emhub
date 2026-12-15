@@ -59,16 +59,17 @@ def to_utc_iso(value):
     return d.astimezone(dt.timezone.utc).isoformat().replace('+00:00', 'Z')
 
 
-# Keys never returned to the MCP client
-HIDDEN_KEYS = {'password_hash'}
+# Keys never returned to the MCP client, at any level (e.g. a user's
+# extra.reset_token), even if an older EMhub server sends them
+HIDDEN_KEYS = {'password_hash', 'reset_token'}
 
 
 def clean(item):
-    """ Remove hidden keys from a dict or list of dicts. """
+    """ Remove hidden keys from a dict or list of dicts, recursively. """
     if isinstance(item, list):
         return [clean(i) for i in item]
     if isinstance(item, dict):
-        return {k: v for k, v in item.items() if k not in HIDDEN_KEYS}
+        return {k: clean(v) for k, v in item.items() if k not in HIDDEN_KEYS}
     return item
 
 

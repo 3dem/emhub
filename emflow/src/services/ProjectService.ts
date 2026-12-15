@@ -1,5 +1,12 @@
 // src/services/ProjectService.ts
 
+import type { RemoteEntry, RemotePreview } from "@/components/files/RemoteFileDialog";
+import type {
+  ShareUser,
+  ProjectBrowserRoot,
+  TomoAcquisition,
+  TomoShareRow,
+} from "@/components/projects/CreateTomoProjectDialog";
 export interface loadWorkflowPayload {
   workflowId: string;
   /** Category of the workflow (default "builtin"). */
@@ -1110,6 +1117,42 @@ export type ProtocolTagIdsResult = {
 // UI policies (project-level)
 // ─────────────────────────────────────────────────────────────────────────────
 
+// ─────────────────────────────────────────────────────────────────────────────
+// New project from some protocols (linked, read-only there)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type NewProjectFromProtocolsCheck = {
+  // Protocols needed by the selected ones (also indirectly) not selected
+  missing: string[];
+  // Selected protocols that did not succeed (only succeeded ones can be used)
+  notSucceeded: string[];
+  // Default folder of the new project (it must not exist)
+  suggestedPath?: string;
+  // Values of this project to start the new one from: its title, the folder
+  // of its 'data' link (the new project gets the same) and acquisition
+  sourceTitle?: string;
+  sourcePath?: string;
+  sourceDataPath?: string;
+  acquisition?: TomoAcquisition;
+};
+
+export type NewProjectFromProtocolsPayload = {
+  protocolIds: string[];
+  path: string;
+  title?: string;
+  description?: string;
+  acquisition?: TomoAcquisition;
+  shareTable?: TomoShareRow[];
+};
+
+export type NewProjectFromProtocolsResult = {
+  // Page of the new project
+  url?: string | null;
+  title?: string;
+  // Refreshed protocols of this project (now locked), as the other actions
+  workflow?: any;
+};
+
 export type ContextMenuVisibilityPolicy = {
   delete: boolean;
   nextSteps: boolean;
@@ -1128,6 +1171,10 @@ export type ContextMenuVisibilityPolicy = {
   selectTo: boolean,
   // Collapse a subtree into a group node (shown unless false)
   collapse?: boolean,
+  // Workflow > Computing Summary / New Project from Selection (shown
+  // unless false, when the service implements their methods)
+  computingSummary?: boolean,
+  newProject?: boolean,
   stop: boolean,
   upload: boolean,
 };
@@ -1712,6 +1759,30 @@ export interface ProjectService<
   // computing resources (node, queue, CPUs, GPUs, memory) used by the given
   // protocols, opened from the node menu "Workflow > Computing Summary".
   getComputingSummaryUrl?(projectId: Id, protocolIds: Id[]): Promise<string>;
+
+  // Optional (without them the menu item is hidden): a new project from the
+  // selected protocols, linked to them (read-only there, they can not be
+  // changed here while it uses them), from the node menu
+  // "Workflow > New Project from Selection". check: what is missing to
+  // create it (protocols they need, not succeeded ones), nothing is written.
+  checkNewProjectFromProtocols?(projectId: Id, protocolIds: Id[]): Promise<NewProjectFromProtocolsCheck>;
+  createProjectFromProtocols?(projectId: Id, payload: NewProjectFromProtocolsPayload): Promise<NewProjectFromProtocolsResult>;
+
+  // Optional: the folder browser of the new project dialog (RemoteFileDialog
+  // of "New Project from Selection"; without them no browse buttons): its
+  // root (projects_root or the home folder), the entries of a folder and
+  // the preview of a file, paths relative to the root.
+  getProjectBrowserRoot?(): Promise<ProjectBrowserRoot>;
+  listProjectBrowserDir?(path: string): Promise<RemoteEntry[]>;
+  previewProjectBrowserEntry?(path: string): Promise<RemotePreview | null>;
+  // Optional: active users to share the new project with (Share with box
+  // searches them by name or email; without it the email is typed).
+  listShareUsers?(): Promise<ShareUser[]>;
+
+  // Optional: release an export (ProtocolExportInfo.id) of protocols used by
+  // another project, so they can be changed or deleted here again. Returns
+  // the refreshed protocols, as the other workflow actions.
+  releaseProtocolExport?(projectId: Id, exportId: string): Promise<any>;
 
   writeRemoteFile(
     projectId: Id,

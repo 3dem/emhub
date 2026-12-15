@@ -59,6 +59,8 @@ def index():
 
     if app.user.is_authenticated:
         app.user.image = app.dc.user_profile_image(app.user)
+        # Same sidebar links as in the main pages
+        kwargs.update(app.sidebar_access())
 
     return flask.render_template("main.html",
                                  content_id='pages',

@@ -41,11 +41,12 @@
                         {% endif %}
                         <td class="col-1">
                             {% if b.type in types_colors %}
-                                <a href="javascript:showBookingFromDashboard({{ b.id }})"><i class="far fa-calendar-alt"></i></a>
+                                <a href="javascript:showBookingFromDashboard({{ b.resource_id }}, {{ b.id }})"><i class="far fa-calendar-alt"></i></a>
 
                             {% elif b.type == 'request' %}
                                 <a href="javascript:createBookingFromEntry({{ b.id }})"><i class="far fa-calendar" style="color: red"></i></a>
                             {% endif %}
+                            {% if b|can_report_issue %}<a href="javascript:showIssueReport({booking_id: {{ b.id }}})" title="Report an instrument problem"><i class="fas fa-exclamation-triangle text-warning ml-1"></i></a>{% endif %}
                         </td>
                     </tr>
                     {% if not compact %}
@@ -83,14 +84,15 @@
 <div class="col-xl-12 col-lg-12 col-md-7 col-sm-12 col-12">
     <div class="influence-profile-content pills-regular">
 
-        {% include 'dashboard_news.html' %}
+        {% include 'dashboard_top.html' %}
 
-        <h3 class="col-12">Instruments</h3>
-        <div class="row">
+        <div class="dn-panel mb-4">
+        {% include 'dashboard_tabs.html' %}
+        <div class="dn-instrument-grid{{ ' dn-single' if resources|length == 1 }}">
             {% for r in resources %}
 
-                <div class="col-auto mb-4" style="min-width: 700px; max-width: 700px;">
-                    <div class="card h-100">
+                <div id="instrument_card_{{ r['id'] }}">
+                    <div class="card h-100 mb-0">
                         <div class="card-header">
                             <div class="row align-items-left justify-content-start">
                                 <div class="col-2 mr-0 pr-0">
@@ -119,7 +121,10 @@
                         </div>
                     </div>
                 </div>
+            {% else %}
+                <p class="text-muted mb-0">No instruments in this dashboard.</p>
             {% endfor %}
+        </div>
         </div>
 
 </div>
@@ -131,7 +136,7 @@
 
 <script>
 
-    function showBookingFromDashboard(booking_id){
+    function showBookingFromDashboard(resource_id, booking_id){
         showBookingForm({booking_id: booking_id });
     }
 
@@ -146,7 +151,6 @@
         makeSameHeight('this_week_container');
         makeSameHeight('next_week_container');
 
-        makeSameHeight('news-card');
 
     })(window, document, window.jQuery);
 

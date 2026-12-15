@@ -130,6 +130,21 @@ class TestMcpServer(unittest.TestCase):
         self.assertEqual(c['data'], {'start': '2026-10-20',
                                      'end': '2026-10-26'})
 
+    def test_list_bookings_owner(self):
+        bookings = [{'id': 1, 'owner_id': 7, 'resource_id': 3},
+                    {'id': 2, 'owner_id': 7, 'resource_id': 4},
+                    {'id': 3, 'owner_id': 8, 'resource_id': 4}]
+        mcp, client = self._server(['booking'],
+                                   results={'get_bookings_range': bookings})
+        result = _call_tool(mcp, 'booking_list_bookings', start='2026-10-20',
+                            end='2026-10-26', owner_id=7, resource_id=4)
+        c = client.calls[-1]
+        self.assertEqual(c['data'], {'start': '2026-10-20', 'end': '2026-10-26',
+                                     'func': 'to_json'})
+        content = result[0] if isinstance(result, tuple) else result
+        content = content if isinstance(content, list) else content.content
+        self.assertEqual([json.loads(c.text)['id'] for c in content], [2])
+
     def test_launch_job(self):
         mcp, client = self._server(['processing'])
         _call_tool(mcp, 'processing_launch_job', session_id=12,
@@ -152,6 +167,30 @@ class TestMcpServer(unittest.TestCase):
         self.assertEqual(c['key'], 'entry')
         self.assertEqual(c['attrs'], {'processing_path': '/data/tomo/p1',
                                       'data_path': '/data/raw'})
+
+    def test_project_from_jobs(self):
+        mcp, client = self._server(['processing'], roles=['user'], results={
+            'create_project_from_jobs': {'entry': {'id': 7}, 'protocols': {}},
+            'release_export': {'released': 'abc', 'protocols': {}}})
+        r = _tool_result(mcp, 'processing_create_project_from_jobs',
+                         entry_id=5, run_ids=['External/job001'],
+                         processing_path='/data/tomo/p2', title='P2')
+        c = client.calls[-1]
+        self.assertEqual(c['method'], 'create_project_from_jobs')
+        self.assertEqual(c['key'], 'workflow')
+        self.assertEqual(c['attrs'], {'entry_id': 5,
+                                      'run_ids': ['External/job001'],
+                                      'processing_path': '/data/tomo/p2',
+                                      'title': 'P2'})
+        self.assertEqual(r, {'entry': {'id': 7}})
+
+        _call_tool(mcp, 'processing_get_job_links', entry_id=5)
+        self.assertEqual(client.calls[-1]['method'], 'get_job_links')
+        r = _tool_result(mcp, 'processing_release_export', entry_id=5,
+                         export_id='abc')
+        self.assertEqual(client.calls[-1]['attrs'],
+                         {'entry_id': 5, 'export_id': 'abc'})
+        self.assertEqual(r, {'released': 'abc'})
 
     def test_duplicate_and_copy_jobs(self):
         dup = {'protocols': {}, 'duplicated': [
@@ -400,6 +439,10 @@ class TestMcpClientUtils(unittest.TestCase):
     def test_clean(self):
         self.assertEqual(clean([{'id': 1, 'password_hash': 'x'}]),
                          [{'id': 1}])
+        # Nested secrets too, e.g. a user's pending password reset token
+        self.assertEqual(
+            clean({'id': 1, 'extra': {'reset_token': 't', 'a': [1]}}),
+            {'id': 1, 'extra': {'a': [1]}})
 
     def test_short_error(self):
         self.assertEqual(
