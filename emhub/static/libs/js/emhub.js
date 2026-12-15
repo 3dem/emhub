@@ -1309,8 +1309,8 @@ function escapeHtml(value) {
 /* ---------------- Page theme (light / dark content) ------------------
  * The switch of the top bar (#emh-theme-switch) toggles the class
  * .emh-theme-dark on <html>: emhub-dark.css darkens the content area with it
- * (the top bar and the sidebar stay light). main.html sets that class from
- * the stored choice before the first paint. Pages with their own dark styles
+ * (the top bar and the sidebar stay light). main_stylesheet.html sets that
+ * class from the stored choice before the first paint. Pages with their own dark styles
  * mark their root with .emh-theme-page and get .emh-dark too (Tomography
  * pages). The choice is shared with the emflow widgets through their
  * localStorage key: they tell their changes with the 'emflow:themechange'
@@ -1358,3 +1358,56 @@ window.addEventListener('emflow:themechange', function (e) {
 
 // The state of the top bar switch
 $(function () { emhSetPageTheme(emhStoredTheme(), false); });
+
+/* ---------- Collapsible left sidebar ----------
+ * The button at the right of the first section label (main_sidebar_toggle.html)
+ * toggles the class .emh-sidebar-collapsed on <html>: the sidebar only shows
+ * the icons (emhub.css, from 992px wide). The choice is remembered in
+ * localStorage and set before the first paint by main_stylesheet.html.
+ */
+var EMH_SIDEBAR_KEY = 'emhub:sidebar';
+
+function emhSidebarCollapsed() {
+    return document.documentElement.classList.contains('emh-sidebar-collapsed');
+}
+
+/** Collapse or expand the sidebar (and remember it if store). */
+function emhSetSidebar(collapsed, store) {
+    var changed = collapsed !== emhSidebarCollapsed();
+    document.documentElement.classList.toggle('emh-sidebar-collapsed', collapsed);
+    var label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    $('#emh-sb-toggle').attr({'aria-expanded': !collapsed, 'aria-label': label, title: label});
+    // Names of the links as tooltips, only when collapsed
+    $('#sidebar-sections .nav-link[data-emh-label]').each(function () {
+        if (collapsed) this.title = this.getAttribute('data-emh-label');
+        else this.removeAttribute('title');
+    });
+    if (store) {
+        try { localStorage.setItem(EMH_SIDEBAR_KEY, collapsed ? 'collapsed' : 'expanded'); } catch (e) {}
+    }
+    // Plots and calendars follow the new width once the sidebar has moved
+    if (changed)
+        setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 350);
+}
+
+function emhToggleSidebar() {
+    emhSetSidebar(!emhSidebarCollapsed(), true);
+}
+
+$(function () {
+    var sections = $('#sidebar-sections');
+    sections.find('.nav-link:not([title])').each(function () {
+        this.setAttribute('data-emh-label', $(this).text().trim());
+    });
+    emhSetSidebar(emhSidebarCollapsed(), false);
+    // A group (Reports...) clicked in the collapsed sidebar: expand it, and
+    // open the group (if it is already open, keep it so)
+    sections.on('click', '.nav-link[data-toggle="collapse"]', function (e) {
+        if (!emhSidebarCollapsed() || window.innerWidth < 992) return;
+        emhSetSidebar(false, true);
+        if ($($(this).attr('data-target')).hasClass('show')) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    });
+});

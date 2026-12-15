@@ -281,6 +281,49 @@ html.emh-theme-dark .emh-theme-switch > .fa-sun { color: #b4b7c6; }
     background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); transition: transform .15s; }
 html.emh-theme-dark .emh-theme-knob { transform: translateX(24px); }
 
+/* ---------- Left sidebar (main_left_sidebar.html, also the instances' own) ----------
+   Section labels and icons 10px inside the section boxes; the pages of a group (Reports...) under the label of the group. The
+   button at the right of the first label (main_sidebar_toggle.html,
+   emhToggleSidebar in emhub.js) collapses it to the icons (from 992px wide). */
+.nav-left-sidebar .nav-divider { padding-left: 10px; padding-right: 0; }
+.nav-left-sidebar .navbar-nav > .submenu { padding-left: 4px; padding-right: 4px; }
+.nav-left-sidebar .navbar-nav .nav-link,
+.nav-left-sidebar .submenu .nav .nav-item .nav-link { padding-left: 6px; padding-right: 6px; }
+.nav-left-sidebar .nav-link i { width: 16px; }
+.nav-left-sidebar .submenu .submenu { padding-left: 25px; padding-right: 0; }
+.emh-sb-head { display: flex; align-items: center; justify-content: space-between; }
+.emh-sb-toggle { flex: none; width: 24px; height: 20px; margin-right: 4px; padding: 0; border: 0; border-radius: 4px;
+    background: transparent; color: #7a80b4; font-size: 13px; line-height: 20px; cursor: pointer; }
+.emh-sb-toggle:hover { color: #fff; background: #242849; }
+.emh-sb-toggle:focus { outline: none; }
+.emh-sb-toggle:focus-visible { box-shadow: 0 0 0 2px #7a80b4; }
+.emh-sb-toggle .fa-angle-double-right { display: none; }
+@media (max-width: 991.98px) { .emh-sb-toggle { display: none; } }
+@media (min-width: 992px) {
+    .dashboard-wrapper { transition: margin-left .3s ease; }
+    html.emh-sidebar-collapsed .nav-left-sidebar { width: 64px; overflow-x: hidden; }
+    html.emh-sidebar-collapsed .nav-left-sidebar :is(.navbar-collapse, #sidebar-sections) { min-width: 0; }
+    html.emh-sidebar-collapsed .dashboard-wrapper { margin-left: 64px; }
+    html.emh-sidebar-collapsed .emh-sb-toggle { margin: 0 auto; }
+    html.emh-sidebar-collapsed .emh-sb-toggle .fa-angle-double-left { display: none; }
+    html.emh-sidebar-collapsed .emh-sb-toggle .fa-angle-double-right { display: inline; }
+    /* Labels: hidden (a line between the sections), same height */
+    html.emh-sidebar-collapsed #sidebar-sections .nav-divider { position: relative; padding-left: 0; color: transparent;
+        white-space: nowrap; overflow: hidden; }
+    html.emh-sidebar-collapsed #sidebar-sections .nav-divider:not(.emh-sb-head)::before { content: ''; position: absolute;
+        left: 4px; right: 4px; top: 50%; border-top: 1px solid rgba(164, 170, 219, .25); }
+    html.emh-sidebar-collapsed #sidebar-sections .emh-sb-head { justify-content: center; font-size: 0; letter-spacing: 0; }
+    /* Links: only the icons (names as tooltips, emhSetSidebar) */
+    html.emh-sidebar-collapsed #sidebar-sections .nav-link { font-size: 0; white-space: nowrap; overflow: hidden; }
+    html.emh-sidebar-collapsed #sidebar-sections .nav-link i { font-size: 14px; margin-right: 0; }
+    html.emh-sidebar-collapsed #sidebar-sections .nav-link[data-toggle="collapse"]::after { display: none; }
+    /* The pages of the groups are hidden: a group with the current page is
+       highlighted, clicking a group expands the sidebar */
+    html.emh-sidebar-collapsed #sidebar-sections .submenu .submenu { display: none; }
+    html.emh-sidebar-collapsed #sidebar-sections .nav-link:has(+ .submenu .nav-link.active) { background-color: #242849; color: #fff; }
+    html.emh-sidebar-collapsed #sidebar-sections .nav-link:has(+ .submenu .nav-link.active) i { color: #fff; }
+}
+
 /* ---------- Compact dialogs (dl-*) ----------
    Shared look of the small dialogs restyled after the Booking dialog: error and
    message dialogs (emhub.js showMessage / showError / confirm), login page,
