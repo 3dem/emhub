@@ -412,12 +412,6 @@ export default function PickZoom(props: Props) {
             </button>
           ))}
         </span>
-        {/* Only where it fits (the tooltip of the view says it too) */}
-        {side >= 200 && (
-          <span className={styles.pickZoomInfo} title={what}>
-            {sel ? `pick ${selected + 1}` : "position"} · {axis.toUpperCase()} {index} · {width}
-          </span>
-        )}
       </div>
       <figure className={styles.fig} style={{ width: side, height: side }} title={hint ? `${what}. ${hint}` : what}>
         <canvas ref={imgRef} className={styles.img}
