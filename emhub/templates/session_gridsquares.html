@@ -1,28 +1,59 @@
+{# GridSquares dialog of the SPA session page (showGridSquares): one card per
+   GridSquare, loaded a few at a time (each request reads the micrographs of
+   the session). #}
 {% import "entry_macros.html" as macros %}
 
-<div class="col-12 row">
-        {% for gs in gridsquares %}
-            <div class="col-2">
-                {% set card_id = 'gs_card%d'|format(loop.index) %}
-                {% include 'gridsquare_card.html' %}
-            </div>
+{% set gs_total = gridsquares|length %}
+{% if not gs_total %}
+    <div class="sv-empty">No GridSquares found for this session (no EPU data yet).</div>
+{% else %}
+<div class="sv-toolbar">
+    <span><span class="sv-num">{{ gs_total }}</span> <span class="sv-muted">GridSquare{{ 's' if gs_total != 1 }} ·</span>
+        <span class="sv-num">{{ gridsquares|sum(attribute='micrographs') }}</span> <span class="sv-muted">movies</span></span>
+    <span class="sv-muted" id="sv-gs-progress"></span>
+</div>
 
-        {% endfor %}
-    </div>
+<div class="sv-grid sv-grid-gs" style="max-height: calc(100vh - 170px); overflow-y: auto">
+    {% for gs in gridsquares %}
+        {% set card_id = 'gs_card%d'|format(loop.index) %}
+        {% set gs_name = gs['gsId'] %}
+        {% set gs_micrographs = gs['micrographs'] %}
+        {% set gs_hist_basis = '100%' %}
+        {% include 'gridsquare_card.html' %}
+    {% endfor %}
+</div>
 
 <script>
-    var gridsquares = {{ gridsquares|tojson }};
-    var cards = [];
+    var svGs = {
+        gridsquares: {{ gridsquares|tojson }},
+        loaded: 0
+    };
 
 (function(window, document, $, undefined) {
     "use strict";
     $(function() {
-        for (var i = 1; i < gridsquares.length + 1; i++){
-            let gs_card = new GridSquareCard(('gs_card' + i));
-            cards.push(gs_card);
-            gs_card.loadData(gridsquares[i-1].gsId)
+        const n = svGs.gridsquares.length;
+        let next = 0;
+
+        function progress() {
+            $('#sv-gs-progress').text(svGs.loaded < n ? 'Loading ' + (svGs.loaded + 1) + ' of ' + n + '…' : '');
         }
+
+        // A few requests at the same time, the next one when each is done
+        function loadNext() {
+            if (next >= n || !$('#gs_card1').length)  // dialog closed or reloaded
+                return;
+            let i = next++;
+            new GridSquareCard('gs_card' + (i + 1)).loadData(svGs.gridsquares[i].gsId, function () {
+                svGs.loaded++;
+                progress();
+                loadNext();
+            });
+        }
+        progress();
+        for (let k = 0; k < Math.min(3, n); k++)
+            loadNext();
     });
 })(window, document, window.jQuery);
-
 </script>
+{% endif %}

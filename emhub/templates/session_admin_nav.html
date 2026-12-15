@@ -1,0 +1,15 @@
+{# Session bar of the admin views of a session (Workflow, Log): session badge
+   and links between the session views. Set 'session_view' before including:
+   'workflow' or 'log'. #}
+<div class="mp-bar mp-page">
+    <span class="mp-strong" style="font-size: 18px">{{ 'Workflow' if session_view == 'workflow' else 'Session log' }}</span>
+    <a class="mp-badge mp-info" href="{{ url_for_content('session_details', session_id=session.id) }}">{{ session.shortname or session.name }}</a>
+    <span class="mp-small">{{ session.resource.name if session.resource else '' }}{% if session.start %} · {{ session.start|pretty_date }}{% endif %}</span>
+    <span class="mp-spacer"></span>
+    <div class="dl-seg" role="group" aria-label="Session views">
+        <a href="{{ url_for_content('session_details', session_id=session.id) }}">Session</a>
+        <a href="{{ url_for_content('session_live', session_id=session.id) }}">OTF</a>
+        <a href="{{ url_for_content('session_workflow', session_id=session.id) }}" class="{{ 'active' if session_view == 'workflow' }}">Workflow</a>
+        <a href="{{ url_for_content('session_log', session_id=session.id) }}" class="{{ 'active' if session_view == 'log' }}">Log</a>
+    </div>
+</div>

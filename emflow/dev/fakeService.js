@@ -937,13 +937,33 @@ function fakeClusterJobInspection(protocolId) {
   };
 }
 
+// Protocols shared with other projects (New Project from Selection): the
+// first one is used by another project (locked here), the second one is
+// read-only (imported from another project), unless released
+const fakeReleasedExports = new Set();
+function withFakeProjectLinks(project) {
+  const ids = Object.keys(project.protocols || {}).filter((id) => id !== "PROJECT");
+  const exported = project.protocols[ids[0]];
+  if (exported && !fakeReleasedExports.has("fake-export")) {
+    exported.exportedTo = [{ id: "fake-export", target: "/data/projects/Other_jobs",
+                             created: "2026-12-11 10:00:00", user: "someone@example.org" }];
+  }
+  const imported = project.protocols[ids[1]];
+  if (imported) {
+    imported.readOnly = true;
+    imported.importedFrom = { id: "fake-import", source: "/data/projects/Source", locked: true };
+  }
+  return project;
+}
+
 export function createFakeService() {
   return {
     fetchList: async () => [],
 
     fetchProject: async () => {
       log("fetchProject");
-      return withFakeClusterJobIds(withFakeOutputPrefixes(structuredClone(workflow)));
+      return withFakeProjectLinks(
+        withFakeClusterJobIds(withFakeOutputPrefixes(structuredClone(workflow))));
     },
 
     fetchProtocolDetails: async (projectId, protocolId) => {
@@ -955,6 +975,9 @@ export function createFakeService() {
         data.values = prot.values;
         data.form = forms[prot.info.protocolClassName] ?? {};
       }
+      const node = withFakeProjectLinks(structuredClone(workflow)).protocols[protocolId] ?? {};
+      Object.assign(data.info, { readOnly: !!node.readOnly, importedFrom: node.importedFrom ?? null,
+                                 exportedTo: node.exportedTo ?? [] });
       return data;
     },
 
@@ -1435,6 +1458,61 @@ export function createFakeService() {
                   "ts_export_particles.diameter": outputs.diameter },
         warnings: outputs.out_box % 2 ? [`The output box size (${outputs.out_box} px) is odd.`] : [],
       };
+    },
+
+    checkNewProjectFromProtocols: async (projectId, protocolIds) => {
+      log("checkNewProjectFromProtocols", protocolIds);
+      // The parents of the selected ones, not selected (one level is enough here)
+      const missing = new Set();
+      for (const id of protocolIds) {
+        for (const p of workflow.protocols[id]?.parents ?? []) {
+          if (p !== "PROJECT" && !protocolIds.includes(p)) missing.add(p);
+        }
+      }
+      return {
+        missing: [...missing], notSucceeded: [], suggestedPath: `${workflow.path}_jobs`,
+        sourceTitle: "Fake tomo project", sourcePath: workflow.path,
+        sourceDataPath: "/research/cryoem/raw/FakeTomo",
+        acquisition: { pixel_size: "1.08", total_dose: "3.0" },
+      };
+    },
+
+    // Folder browser of the new project dialog (a small fake tree)
+    listShareUsers: async () => [
+      { id: 2, name: "Ana Pérez", email: "ana.perez@example.org" },
+      { id: 3, name: "Bob Chen", email: "bob.chen@example.org" },
+      { id: 4, name: "Carla Diaz", email: "carla.diaz@example.org" },
+    ],
+    getProjectBrowserRoot: async () => ({ root: "/home/fake", label: "Home" }),
+    // paths relative to the browser root (/home/fake), RemoteEntry items
+    listProjectBrowserDir: async (path) => {
+      log("listProjectBrowserDir", path);
+      const tree = {
+        "": [["projects", true], ["raw", true], ["notes.txt", false]],
+        "projects": [["FakeTomo", true, true], ["Apof_2026", true, true], ["scratch", true]],
+        "raw": [["FakeTomo", true], ["Krios02_1210", true]],
+      };
+      const rel = (path || "").replace(/^\.?\/+|\/+$/g, "");
+      return (tree[rel] ?? []).map(([name, isDir, isProject]) => ({
+        name, isDir, isProject: !!isProject,
+        path: rel ? `${rel}/${name}` : name,
+        absPath: `/home/fake/${rel ? `${rel}/` : ""}${name}`,
+        size: isDir ? 0 : 120, mime: isDir ? null : "text",
+      }));
+    },
+    previewProjectBrowserEntry: async (path) => ({
+      kind: "text", mime: "text/plain", text: `Fake preview of ${path}`, meta: { name: path },
+    }),
+
+    createProjectFromProtocols: async (projectId, payload) => {
+      log("createProjectFromProtocols", payload);
+      return { url: null, title: payload.title || payload.path.split("/").pop() };
+    },
+
+    releaseProtocolExport: async (projectId, exportId) => {
+      log("releaseProtocolExport", exportId);
+      fakeReleasedExports.add(exportId);
+      return { status: 0, errors: [] };
     },
 
     getContextMenuVisibilityPolicy: async () => ({

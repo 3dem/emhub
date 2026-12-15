@@ -1,0 +1,157 @@
+{# Period selector of the reports: a date range input (daterangepicker with
+   the same presets everywhere) and shortcuts for a year, its quarters and
+   months, highlighted when they match the period.
+
+   Usage:
+     {% import "period_macros.html" as pm %}
+     {{ pm.style() }}
+     {{ pm.input(start, end) }}              the 'Period' field
+     {{ pm.shortcuts() }}                    two rows; compact=True: four rows
+                                             for a narrow column
+     {{ pm.script() }}
+     <script>
+       var period = periodSelector({start: ..., end: ...,
+                                    onChange: function (start, end) {...}});
+     </script>
+   Dates are 'YYYY/MM/DD' strings. #}
+
+{% macro style() %}
+<style>
+.ps-label { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.ps-label > span { font-size: 11px; font-weight: 600; color: #71748d; letter-spacing: .04em; text-transform: uppercase; line-height: 1.2; }
+.ps-shortcuts { display: grid; grid-template-columns: 64px repeat(12, 30px); grid-template-rows: 24px 24px; gap: 6px 3px; }
+.ps-shortcuts .ps-year { grid-row: 1; grid-column: 1; height: 24px; padding: 0 4px; font-size: 12px; }
+.ps-chip { border: 1px solid #ced4da; border-radius: 999px; padding: 0; font-size: 12px; background: #fff; color: #3d405c;
+    cursor: pointer; text-align: center; line-height: 22px; }
+.ps-chip.ps-y { grid-row: 2; grid-column: 1; font-weight: 600; background: #f4f5fa; }
+.ps-chip.ps-q { font-weight: 600; background: #f4f5fa; }
+.ps-chip:hover { border-color: #5969ff; color: #3f4fe0; }
+.ps-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+.ps-chip:focus-visible { outline: 2px solid #5969ff; outline-offset: 1px; }
+/* Compact (narrow column): year and Year, the quarters, then six months per row */
+.ps-shortcuts.ps-compact { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: 24px; gap: 5px 3px; }
+.ps-compact .ps-year, .ps-compact .ps-chip { grid-row: auto !important; grid-column: auto !important; }
+.ps-compact .ps-year, .ps-compact .ps-chip.ps-y { grid-column: span 6 !important; }
+.ps-compact .ps-chip.ps-q { grid-column: span 3 !important; }
+.ps-compact .ps-chip:not(.ps-y):not(.ps-q) { grid-column: span 2 !important; }
+</style>
+{% endmacro %}
+
+{% macro input(start, end, width='180px', label='Period', cls='') %}
+<label class="ps-label {{ cls }}"><span>{{ label }}</span>
+    <input class="form-control form-control-sm ps-range" type="text" id="daterange" {% if width %}style="width: {{ width }}" {% endif %}value="{{ start }} - {{ end }}" />
+</label>
+{% endmacro %}
+
+{% macro shortcuts(compact=False) %}
+<div class="ps-shortcuts {{ 'ps-compact' if compact }}" role="group" aria-label="Period shortcuts">
+    <select class="form-control form-control-sm ps-year" aria-label="Year"></select>
+    <button type="button" class="ps-chip ps-y" data-key="Year" title="The whole year">Year</button>
+    {% for q in ['Q1', 'Q2', 'Q3', 'Q4'] %}
+        <button type="button" class="ps-chip ps-q" style="grid-column: {{ 3 * loop.index0 + 2 }} / span 3" data-key="{{ q }}">{{ q }}</button>
+    {% endfor %}
+    {% for m in ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] %}
+        <button type="button" class="ps-chip" style="grid-row: 2; grid-column: {{ loop.index + 1 }}" data-key="{{ m }}">{{ m }}</button>
+    {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro script() %}
+<script>
+    /* First day shown by the 'All' preset */
+    var PERIOD_ALL_START = '2020-01-01';
+    var PERIOD_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    /* Presets of the date range input, the same in all the reports */
+    function periodRanges() {
+        return {
+            'Last 30 Days': [moment().subtract(29, 'days'), moment()],
+            'Last 3 Months': [moment().subtract(3, 'months'), moment()],
+            'Last 6 Months': [moment().subtract(6, 'months'), moment()],
+            'Last 12 Months': [moment().subtract(12, 'months'), moment()],
+            'This Year': [moment().startOf('year'), moment().endOf('year')],
+            'Last Year': [moment().subtract(1, 'year').startOf('year'), moment().subtract(1, 'year').endOf('year')],
+            'All': [moment(PERIOD_ALL_START), moment().endOf('year')]
+        };
+    }
+
+    /* [first month, last month] of a shortcut key (Year, Q1..Q4, Jan..Dec) */
+    function periodMonths(key) {
+        if (key === 'Year')
+            return [0, 11];
+        if (key[0] === 'Q') {
+            var q = parseInt(key[1]) - 1;
+            return [3 * q, 3 * q + 2];
+        }
+        var m = PERIOD_MONTHS.indexOf(key);
+        return [m, m];
+    }
+
+    /* Period selector of a report (see period_macros.html).
+       opts: start, end ('YYYY/MM/DD'), onChange(start, end), and optionally
+       input ('#daterange'), shortcuts ('.ps-shortcuts'), opens ('left').
+       Returns {start, end, mark()}. */
+    function periodSelector(opts) {
+        var input = $(opts.input || '#daterange');
+        var box = $(opts.shortcuts || '.ps-shortcuts');
+        var yearSel = box.find('.ps-year');
+        var chips = box.find('.ps-chip');
+        var period = {start: dateStr(new Date(opts.start)), end: dateStr(new Date(opts.end))};
+
+        // Years: this year and the four before, plus the one shown
+        var shown = new Date(period.start).getFullYear(), now = new Date().getFullYear();
+        var years = [];
+        for (var y = now; y >= now - 4; --y) years.push(y);
+        if (years.indexOf(shown) < 0) years.push(shown);
+        years.sort().reverse().forEach(function (y) {
+            yearSel.append($('<option>').val(y).text(y).prop('selected', y === shown));
+        });
+
+        function changed() {
+            period.mark();
+            opts.onChange(period.start, period.end);
+        }
+
+        period.mark = function () {
+            var year = parseInt(yearSel.val());
+            chips.each(function () {
+                var months = periodMonths($(this).data('key'));
+                var on = dateStr(new Date(year, months[0], 1)) === period.start &&
+                         dateStr(new Date(year, months[1] + 1, 0)) === period.end;
+                $(this).toggleClass('active', on).attr('aria-pressed', on ? 'true' : 'false');
+            });
+        };
+
+        function shortcut(key) {
+            var months = periodMonths(key);
+            var year = parseInt(yearSel.val());
+            var start = new Date(year, months[0], 1);
+            var end = new Date(year, months[1] + 1, 0);  // last day of the month
+            period.start = dateStr(start);
+            period.end = dateStr(end);
+            input.data('daterangepicker').setStartDate(start);
+            input.data('daterangepicker').setEndDate(end);
+            changed();
+        }
+
+        input.daterangepicker({
+            locale: {format: 'YYYY/MM/DD', firstDay: 1},
+            opens: opts.opens || 'left',
+            ranges: periodRanges()
+        }, function (start, end) {
+            period.start = start.format('YYYY/MM/DD');
+            period.end = end.format('YYYY/MM/DD');
+            changed();
+        });
+        chips.on('click', function () { shortcut($(this).data('key')); });
+        // Another year: same quarter or month in that year
+        yearSel.on('change', function () {
+            var active = chips.filter('.active').data('key');
+            if (active) shortcut(active);
+        });
+
+        period.mark();
+        return period;
+    }
+</script>
+{% endmacro %}

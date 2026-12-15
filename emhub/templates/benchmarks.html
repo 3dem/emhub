@@ -1,6 +1,8 @@
 {% import "entry_macros.html" as macros %}
 
-<div class="container-fluid dashboard-content">
+{# Benchmarks (Processing > Benchmarks): processing time of the same data
+   with different runs (processing projects). One card per benchmark. #}
+<div class="container-fluid dashboard-content mp-page">
     <!-- Header -->
     {% set title = "Benchmarks" %}
     {% set navigation = [('Processing', url_for_content('processing_tomo_list')), (title, '')] %}
@@ -8,62 +10,61 @@
 
     {{ macros.hidden_hour_id() }}
 
-    <div class="row">
+    <div class="mp-bar">
+        <span class="mp-small">Processing time of the same data with different runs (processing projects), step by step.</span>
         {% if can_create %}
-        <div class="col-12 mb-3 ml-0 pl-0">
-            <a href="javascript:showBenchmarkForm()" class="btn btn-primary"><i class="fas fa-plus-circle"></i> Create New Benchmark</a>
-        </div>
+            <button type="button" class="btn btn-primary mp-spacer" onclick="showBenchmarkForm()"><i class="fas fa-plus mr-1"></i>New benchmark</button>
         {% endif %}
+    </div>
 
-        <div class="card col-12">
-            <div class="card-body">
-                <div class="row">
-                {% for b in benchmarks %}
-                    {% set card_color='#ebf7f9' %}
-                    {% set url = url_for_content('benchmark', benchmark_id=b['id']) %}
-                    <div class="card w-auto mr-3" style="background-color: {{ card_color }}; min-width: 400px; max-width: 600px">
-                        <div class="card-header d-flex" style="background-color: {{ card_color }};">
-                            <a class="mb-0" href="{{ url }}"><h5>{{ b['title'] }}</h5></a>
-                            <div class="ml-auto row">
-                                <a href="{{ url }}" class="mr-2"><i class="fas fa-external-link-alt"></i></a>
-                                {% if b['can_edit'] %}
-                                    <a href="javascript:deleteBenchmark({{ b['id'] }}, {{ b['title']|tojson|forceescape }})" class="mr-2"><i class="fas fa-trash"></i></a>
-                                {% endif %}
-                            </div>
-                        </div>
-                        <div class="card-body" onclick="window.location='{{ url }}'" style="cursor: pointer">
-                            {% if b['description'] %}<p>{{ b['description'] }}</p>{% endif %}
-                            <p class="mb-1"><small class="text-muted">{{ b['user'] }} &middot; {{ b['date']|pretty_date if b['date'] else '' }}</small></p>
-                            <p class="mb-1"><b>Runs ({{ b['runs']|length }}):</b> {{ b['runs']|join(', ') or '—' }}</p>
-                            <p class="mb-0"><b>Steps ({{ b['steps']|length }}):</b> {{ b['steps']|join(', ') or '—' }}</p>
-                        </div>
-                    </div>
-                {% else %}
-                    <p class="ml-3 text-muted">There are no benchmarks yet.</p>
-                {% endfor %}
+    {% if benchmarks %}
+    <div class="mp-grid" style="grid-template-columns: repeat(auto-fill, minmax(320px, 1fr))">
+        {% for b in benchmarks %}
+            {% set url = url_for_content('benchmark', benchmark_id=b['id']) %}
+            <div class="mp-panel mp-card" onclick="window.location='{{ url }}'">
+                <div class="d-flex align-items-start" style="gap: 6px">
+                    <a href="{{ url }}" class="mp-strong" style="font-size: 14px; color: #3d405c">{{ b['title'] }}</a>
+                    {% if b['can_edit'] %}
+                        <button type="button" class="mp-ib mp-ib-danger ml-auto" title="Delete benchmark" aria-label="Delete benchmark"
+                                onclick="event.stopPropagation(); deleteBenchmark({{ b['id'] }}, {{ b['title']|tojson|forceescape }})"><i class="fas fa-trash-alt"></i></button>
+                    {% endif %}
+                </div>
+                {% if b['description'] %}<div class="mp-small mt-1">{{ b['description'] }}</div>{% endif %}
+                <div class="mp-chips mt-2">
+                    {% for r in b['runs'] %}<span class="mp-chip">{{ r }}</span>{% else %}<span class="mp-small">No runs yet</span>{% endfor %}
+                </div>
+                <div class="mp-small mt-2">
+                    {{ b['steps']|length }} step{{ 's' if b['steps']|length != 1 }} · {{ b['runs']|length }} run{{ 's' if b['runs']|length != 1 }}
+                    · {{ b['user'] }}{% if b['date'] %} · {{ b['date']|pretty_date }}{% endif %}
                 </div>
             </div>
-        </div>
+        {% endfor %}
     </div>
+    {% else %}
+        <div class="mp-panel mp-empty">No benchmarks yet.{% if can_create %} Create one with <b>New benchmark</b>.{% endif %}</div>
+    {% endif %}
 </div>
 
 <!-- New Benchmark Modal -->
-<div class="modal" id="benchmark-new-modal" tabindex="-1" role="dialog" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered" role="document">
+<div class="modal fade" id="benchmark-new-modal" tabindex="-1" role="dialog" aria-labelledby="benchmark-new-label" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered dl-form" role="document" style="max-width: 520px">
         <div class="modal-content">
-            <div class="modal-header"><h4 class="modal-title">New Benchmark</h4></div>
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title" id="benchmark-new-label">New benchmark</h5>
+                    <div class="dl-sub">Add its runs and steps after creating it</div>
+                </div>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
             <div class="modal-body">
-                <div class="form-group">
-                    <label for="benchmark-new-title">Title</label>
-                    <input type="text" class="form-control" id="benchmark-new-title">
-                </div>
-                <div class="form-group">
-                    <label for="benchmark-new-description">Description</label>
-                    <textarea class="form-control" id="benchmark-new-description" rows="3"></textarea>
-                </div>
+                <label class="dl-label" for="benchmark-new-title">Title</label>
+                <input type="text" class="form-control" id="benchmark-new-title" placeholder="Tomo OTF: A100 vs L40S">
+                <div class="dl-invalid" id="benchmark-new-invalid"></div>
+                <label class="dl-label mt-3" for="benchmark-new-description">Description</label>
+                <textarea class="form-control" id="benchmark-new-description" rows="3"></textarea>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-light border" data-dismiss="modal">Cancel</button>
                 <button type="button" class="btn btn-primary" onclick="createBenchmark()">Create</button>
             </div>
         </div>
@@ -76,13 +77,14 @@
     function showBenchmarkForm() {
         $('#benchmark-new-title').val('');
         $('#benchmark-new-description').val('');
+        $('#benchmark-new-invalid').text('');
         $('#benchmark-new-modal').modal('show');
     }
 
     function createBenchmark() {
         var title = $('#benchmark-new-title').val().trim();
         if (!title) {
-            showError("Title can not be empty.");
+            $('#benchmark-new-invalid').text('Enter a title');
             return;
         }
         var attrs = {

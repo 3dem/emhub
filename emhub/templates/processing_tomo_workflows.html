@@ -1,101 +1,197 @@
+{# Workflows page: the workflows by where they are stored (Built-in, Site and
+   the Projects with workflows), as in the load/export dialogs of the project
+   widget. With workflow_id, the editor of one workflow (category and
+   entry_id select a site or project workflow). #}
 {% import "entry_macros.html" as macros %}
+{% set is_manager = current_user.is_manager %}
 
-{% macro workflow_card(wf) -%}
-    {% set card_color='#E8EEF5' %}
-    {% set url = url_for_content('processing_tomo_workflows', workflow_id=wf['id']) %}
-
-    <div class="card w-auto mr-3 mb-3" style="background-color: {{ card_color }}; min-width: 500px; max-width: 700px">
-
-        <div class="card-header d-flex" style="background-color: {{ card_color }};">
-            <a class="mb-0" href="{{ url }}"><h5 class="mb-0">{{ wf['title'] }}</h5></a>
-            <div class="ml-auto row">
-                <a href="{{ url }}" class="mr-2" title="Open workflow">
-                    <i class="fas fa-external-link-alt"></i>
-                </a>
-                {% if current_user.is_manager %}
-                <a href="javascript:showWorkflowFile('{{ wf['id'] }}')" class="mr-2" title="Edit JSON">
-                    <i class="fas fa-edit"></i>
-                </a>
-                {% endif %}
-            </div>
-        </div>
-
-        <div class="card-body">
-            <p class="mb-2"><small>File: <code>{{ wf['file'] }}</code></small></p>
-            {% if wf['description'] %}
-            <p class="mb-0">{{ wf['description'] }}</p>
-            {% else %}
-            <p class="mb-0 text-muted"><small>No description.</small></p>
+{% macro workflow_row(wf, args) %}
+    {% set url = url_for_content('processing_tomo_workflows', **args) %}
+    <tr class="wf-row">
+        <td><a class="mp-strong" href="{{ url }}">{{ wf.title }}</a>
+            <div class="mp-mono mp-muted">{{ wf.file }}</div></td>
+        <td class="mp-small">
+            {% if wf.parseError %}<span class="mp-badge mp-danger" title="{{ wf.parseError }}">Invalid JSON</span>
+            {% else %}{{ wf.description or '' }}{% endif %}
+        </td>
+        <td class="mp-small">{{ wf.jobs if wf.jobs is defined else '' }}</td>
+        <td class="rw-actions">
+            {% if current_user.is_manager %}
+            <button type="button" class="mp-ib" title="Edit the JSON" aria-label="Edit the JSON of {{ wf.title }}"
+                    data-args="{{ args|tojson|forceescape }}" onclick="showWorkflowFile(JSON.parse(this.dataset.args))"><i class="far fa-edit"></i></button>
             {% endif %}
-        </div>
+            <a class="mp-ib" href="{{ url }}" title="Open the workflow" aria-label="Open the workflow {{ wf.title }}"><i class="fas fa-external-link-alt"></i></a>
+        </td>
+    </tr>
+{% endmacro %}
 
-    </div>
-{%- endmacro %}
+{% macro workflows_table(rows_html) %}
+    <table class="mp-table">
+        <thead><tr><th style="width: 34%">Workflow</th><th>Description</th><th style="width: 60px">Jobs</th><th style="width: 80px"></th></tr></thead>
+        <tbody>{{ rows_html }}</tbody>
+    </table>
+{% endmacro %}
 
-
-<div class="container-fluid dashboard-content">
-    {% if workflow_id is defined %}
-        {% set title = workflow_name %}
-        {% set navigation = [
-            ('Processing', url_for_content('processing_tomo_list')),
-            ('Workflows', url_for_content('processing_tomo_workflows')),
-            (workflow_name, '')
-        ] %}
-    {% else %}
-        {% set title = "Workflows" %}
-        {% set navigation = [('Processing', url_for_content('processing_tomo_list')), ('Workflows', '')] %}
-    {% endif %}
-    {% include 'include_header.html' %}
+<div class="container-fluid dashboard-content mp-page">
+{% if workflow_id is defined %}
+    {# ---------------- Editor of one workflow ----------------
+       The emflow page draws the header card (window.project_header, see
+       project_widget_bootstrap.html): name, file, where it is stored, the
+       job count and Edit JSON, then the toolbar without the job tags and the Workflows panel #}
+    {% set src = workflow_source %}
+    <script>
+        window.project_header = {
+            icon: "workflow",
+            title: {{ workflow_name|tojson }},
+            path: {{ (project_details.path ~ '/' ~ workflow_file)|tojson }},
+            info: {{ workflow_description|tojson }},
+            jobCounts: "total",
+            toolbar: {tags: false, workflows: false},
+            tags: [{name: {{ ('Project: ' ~ src.title if src.entry_id else src.label)|tojson }}, color: "#5969ff"}],
+            back: {href: {{ url_for_content('processing_tomo_workflows')|tojson }}, label: "Workflows"},
+            actions: [
+                {% if src.entry_id %}
+                {label: "Project", icon: "link", title: "Open the project",
+                 href: {{ url_for_content('tomo_session', tomo_session_id=src.entry_id)|tojson }}},
+                {% endif %}
+                {% if is_manager %}
+                {label: "Edit JSON", icon: "edit", title: "Edit the workflow JSON",
+                 onClick: function () { showWorkflowFile({{ workflow_args|tojson }}, true); }}
+                {% endif %}
+            ]
+        };
+    </script>
 
     {{ macros.hidden_hour_id() }}
-
-    {% if workflow_id is defined %}    
+    {% set workflow_bar = True %}
+    <div class="wf-editor-page emh-theme-page">
         {% include 'project_widget_workflow.html' %}
-    {% else %}
-    <div class="row">
-        <div class="col-12">
-            <div class="card">
-                <div class="card-header d-flex align-items-center">
-                    <strong class="mr-2">Worfklows Path (from  EMWRAP_CONFIG)</strong>
-                    <code>{{ workflows_dir }}</code>
-                    {% if workflows_dir_exists %}
-                    
-                    {% elif workflows_dir != 'NO WORKFLOWS DIR SET' %}
-                    <span class="badge badge-danger ml-2">Missing dir</span>
-                    {% else %}
-                    <span class="badge badge-warning ml-2">Unset</span>
-                    {% endif %}
-                </div>
-                <div class="card-body">
-                    {% if workflows %}
-                    <div class="row">
-                        {% for wf in workflows %}
-                            {{ workflow_card(wf) }}
-                        {% endfor %}
-                    </div>
-                    {% else %}
-                    <p class="text-muted mb-0">No workflows were found in the EMwrap configuration.</p>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
     </div>
-    {% endif %}
+    <script>emhSetPageTheme(emhStoredTheme(), false);</script>
+
+{% else %}
+    {# ---------------- Workflows by where they are stored ---------------- #}
+    {% set title = "Workflows" %}
+    {% set navigation = [('Tomography', url_for_content('processing_tomo_list')), ('Workflows', '')] %}
+    {% include 'include_header.html' %}
+
+    <div class="mp-tabs" role="tablist" aria-label="Where the workflows are stored">
+        {% for g in workflow_groups %}
+            <button type="button" class="wf-tab{{ ' active' if loop.first }}" data-pane="{{ g.id }}" role="tab"
+                    aria-selected="{{ 'true' if loop.first else 'false' }}" title="{{ g.hint }}">
+                {{ g.label }} <span class="mp-tab-n">{{ g.workflows|length }}</span>
+            </button>
+        {% endfor %}
+    </div>
+
+    <div class="mp-bar">
+        <input type="search" id="wf-search" class="form-control" placeholder="Filter the workflows" aria-label="Filter the workflows">
+        {% for g in workflow_groups %}
+            <span class="mp-small wf-where" data-pane="{{ g.id }}" {{ 'hidden' if not loop.first }}>
+                {{ g.hint }}{% if g.folder %}: <span class="mp-mono">{{ g.folder }}</span>{% endif %}
+            </span>
+        {% endfor %}
+    </div>
+
+    {% for g in workflow_groups %}
+    <div class="mp-panel mp-flush wf-pane" id="wf-{{ g.id }}" {{ 'hidden' if not loop.first }}>
+        {% if g.id == 'project' %}
+            {% if g.projects %}
+            <div class="mp-scroll wf-scroll">
+                {% set rows %}
+                    {% for p in g.projects %}
+                        <tr class="wf-group"><td colspan="4">
+                            <a class="mp-strong" href="{{ url_for_content('tomo_session', tomo_session_id=p.entry_id) }}">{{ p.title }}</a>
+                            <span class="mp-mono mp-muted ml-2">{{ p.path }}</span>
+                            <span class="mp-tab-n ml-1">{{ p.workflows|length }}</span>
+                        </td></tr>
+                        {% for wf in p.workflows %}
+                            {{ workflow_row(wf, {'workflow_id': wf.id, 'category': 'project', 'entry_id': p.entry_id}) }}
+                        {% endfor %}
+                    {% endfor %}
+                {% endset %}
+                {{ workflows_table(rows) }}
+            </div>
+            {% else %}
+                <div class="mp-empty">No project has workflows yet. Use Export on the selected jobs of a project to save one.</div>
+            {% endif %}
+        {% elif g.workflows %}
+            <div class="mp-scroll wf-scroll">
+                {% set rows %}
+                    {% for wf in g.workflows %}
+                        {{ workflow_row(wf, {'workflow_id': wf.id, 'category': g.id}) }}
+                    {% endfor %}
+                {% endset %}
+                {{ workflows_table(rows) }}
+            </div>
+        {% elif g.id == 'builtin' %}
+            <div class="mp-empty">No built-in workflows available.</div>
+        {% else %}
+            <div class="mp-empty">No site workflows yet. Use Export on the selected jobs of a project to save one.</div>
+        {% endif %}
+    </div>
+    {% endfor %}
+    <div class="mp-empty" id="wf-nomatch" hidden>No workflows match the filter.</div>
+{% endif %}
 </div>
 
-{% if current_user.is_manager %}
+{% if is_manager %}
 <div class="modal fade" id="workflow-modal" tabindex="-1" role="dialog" aria-hidden="true" data-backdrop="static" data-keyboard="false">
 </div>
 {% endif %}
 
+<style>
+    .wf-scroll { max-height: calc(100vh - 290px); }
+    .wf-group td { background: #f7f8fb; padding-top: 7px; padding-bottom: 7px; }
+    /* The emflow page draws its own header card and canvas panel */
+    .wf-editor-page .card:has(#project-page-host) { border: 0; background: transparent; box-shadow: none; padding: 0; }
+    .wf-editor-page .card:has(#project-page-host) > .card-body { padding: 0; }
+</style>
+
 <script>
-    function showWorkflowFile(workflowId) {
-        show_modal_from_ajax('workflow-modal',
-            get_ajax_content('emwrap_workflow_overview', {workflow_id: workflowId}));
+    function showWorkflowsPane(key) {
+        $('.wf-tab').each(function () {
+            var on = this.dataset.pane === key;
+            $(this).toggleClass('active', on).attr('aria-selected', on ? 'true' : 'false');
+        });
+        $('.wf-pane').prop('hidden', true);
+        $('#wf-' + key).prop('hidden', false);
+        $('.wf-where').each(function () { $(this).prop('hidden', this.dataset.pane !== key); });
+        filterWorkflows();
     }
 
-    function showWorkflowEditor(workflowId) {
-        show_modal_from_ajax('workflow-modal',
-            get_ajax_content('project_widget_workflow', {workflow_id: workflowId}));
+    function filterWorkflows() {
+        var text = ($('#wf-search').val() || '').toLowerCase();
+        var pane = $('.wf-pane:not([hidden])');
+        var shown = 0, group = null, groupShown = 0;
+
+        function closeGroup() {
+            if (group) $(group).toggle(groupShown > 0);
+        }
+        pane.find('tbody tr').each(function () {
+            if ($(this).hasClass('wf-group')) {
+                closeGroup();
+                group = this;
+                groupShown = 0;
+                return;
+            }
+            // A project row matches its project title too
+            var hay = this.textContent + (group ? ' ' + group.textContent : '');
+            var match = !text || hay.toLowerCase().indexOf(text) >= 0;
+            $(this).toggle(match);
+            if (match) { shown++; groupShown++; }
+        });
+        closeGroup();
+        $('#wf-nomatch').prop('hidden', shown > 0 || !pane.find('tbody tr').length);
+    }
+
+    $('.wf-tab').on('click', function () { showWorkflowsPane(this.dataset.pane); });
+    $('#wf-search').on('input', filterWorkflows);
+
+    // Edit JSON dialog of a workflow (args: workflow_id, category, entry_id);
+    // in the editor page, reload it after saving to show the new jobs
+    function showWorkflowFile(args, reloadOnSave) {
+        window.onWorkflowJsonSaved = reloadOnSave ? function () { window.location.reload(); } : null;
+        show_modal_from_ajax('workflow-modal', get_ajax_content('emwrap_workflow_overview', args));
     }
 </script>

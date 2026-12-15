@@ -70,6 +70,7 @@ import {
   Info,
   Moon,
   Sun,
+  Workflow,
 } from "lucide-react";
 import { TableIcon, TreeIcon } from "@/icons";
 
@@ -94,10 +95,19 @@ import RemoteFileDialog from "@/components/files/RemoteFileDialog";
 import type { ExternalAnalyzeViewerService } from "@/components/protocol/ProtocolNodeCard";
 
 import TagPicker from "@/components/tags/TagPicker";
+import ProjectHeader, {
+  HeaderTagsFilter,
+  HeaderViewSwitch,
+  headerToolbarClasses,
+  type ProjectHeaderInfo,
+} from "@/components/projects/ProjectHeader";
 import TagManager from "@/components/tags/TagManager";
 import type { ProtocolTag } from "@/components/tags/tagTypes";
 import TagsDialog from "@/components/tags/TagsDialog";
 import ClusterJobDialog from "@/components/protocol/ClusterJobDialog";
+import DnsOutlinedIcon from "@mui/icons-material/DnsOutlined";
+import DesktopWindowsOutlinedIcon from "@mui/icons-material/DesktopWindowsOutlined";
+import PendingActionsOutlinedIcon from "@mui/icons-material/PendingActionsOutlined";
 import { NodeMenuVisibility } from "@/types/protocol-node-menu-items";
 import { ProjectRefreshProvider } from "@/context/ProjectRefreshContext";
 
@@ -872,6 +882,36 @@ const getProtocolRowDisplayName = (row: any) => {
 };
 
 
+// Process of a job, as the pill of the job card: cluster job id, or the
+// local process id (the schedule watcher of a scheduled job). A click shows
+// where it runs (ClusterJobDialog).
+function JobProcessPill({ row, onInspect }: { row: any; onInspect?: (id: string) => void }) {
+  const isCluster = !!row?.clusterJobId;
+  if (!isCluster && !row?.localPid) return <span className="pp-procNone">—</span>;
+  const isScheduled = !isCluster && !!row?.localScheduled;
+  const where = row?.localHost ? ` on ${row.localHost}` : "";
+  const what = isCluster
+    ? `Cluster job ${row.clusterJobId}`
+    : isScheduled
+      ? `Schedule watcher ${row.localPid}${where}`
+      : `Local process ${row.localPid}${where}`;
+  const Icon = isCluster ? DnsOutlinedIcon : isScheduled ? PendingActionsOutlinedIcon : DesktopWindowsOutlinedIcon;
+  const content = (
+    <>
+      <Icon fontSize="inherit" aria-hidden="true" />
+      {isCluster ? row.clusterJobId : row.localPid}
+    </>
+  );
+  return onInspect ? (
+    <button type="button" className="pp-procPill" title={what} aria-label={what}
+            onClick={() => onInspect(String(row.id))}>
+      {content}
+    </button>
+  ) : (
+    <span className="pp-procPill" title={what} aria-label={what}>{content}</span>
+  );
+}
+
 const PROTOCOL_OUTPUT_THUMBNAIL_SIZE = 128;
 
 function getOutputNameFromNodeOutput(output: unknown): string {
@@ -1009,9 +1049,12 @@ function clearOutputThumbnailsFromNodes(
 export type ProjectPageProps = {
   /** Project identifier passed to the service (e.g. EMhub entry/project id). */
   projectName: string;
+  /** Project header given by the host: a two-row header card (the project,
+   *  then the toolbar) instead of the toolbar alone (ProjectHeader.tsx). */
+  header?: ProjectHeaderInfo;
 };
 
-export default function ProjectPage({ projectName }: ProjectPageProps) {
+export default function ProjectPage({ projectName, header }: ProjectPageProps) {
   const { theme: widgetTheme, toggleTheme } = useTheme();
   const hostIsDark = widgetTheme === "dark";
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform);
@@ -1456,6 +1499,9 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
           selectFrom: Boolean(remotePolicy.selectFrom),
           selectTo: Boolean(remotePolicy.selectTo),
           collapse: remotePolicy.collapse !== false,
+          // Shown unless the host hides them (and implements their methods)
+          computingSummary: remotePolicy.computingSummary !== false,
+          newProject: remotePolicy.newProject !== false,
           stop: Boolean(remotePolicy.stop),
           upload: Boolean(remotePolicy.upload),
         };
@@ -1674,6 +1720,22 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
       return assigned.some((tid) => filterSet.has(tid));
     });
   }, [sortedTableData, tagFilterIds, tagAssignments]);
+
+  // Jobs per tag (the Tags menu of the page header)
+  const tagJobCounts = useMemo(() => {
+    // (from the project protocols: the table rows exist only in table view)
+    const counts: Record<string, number> = {};
+    for (const [pid, prot] of Object.entries((project?.protocols ?? {}) as Record<string, any>)) {
+      if (!pid || pid === "PROJECT") continue;
+      const assigned = pickFirstNonEmptyTagIds(
+        tagAssignments[pid],
+        prot?.tagIds,
+        prot?.tags
+      );
+      for (const tid of new Set(assigned)) counts[tid] = (counts[tid] ?? 0) + 1;
+    }
+    return counts;
+  }, [project?.protocols, tagAssignments]);
 
   const [isRefreshing, setIsRefreshing] = useState(false);
   const delayedRefreshTimerRef = useRef<number | null>(null);
@@ -5740,21 +5802,25 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
     const limit = 12;
     const results: Array<{ item: SearchResult; score: number; numId: number }> = [];
 
-    const pushIfMatch = (idRaw: any, labelRaw: any, statusRaw?: any) => {
+    // Same matching in the tree and the table: the job id, the job type
+    // (protocol label) and the run name, if any
+    const pushIfMatch = (idRaw: any, typeRaw: any, runNameRaw: any, statusRaw?: any) => {
       const id = String(idRaw ?? "");
       if (!id || id === "PROJECT") return;
 
-      const label = String(labelRaw ?? id);
+      const type = String(typeRaw ?? "").trim();
+      const runName = String(runNameRaw ?? "").trim();
+      const label = [runName, type].filter(Boolean).join(" · ") || id;
       const status = statusRaw != null ? String(statusRaw) : undefined;
 
       const idL = id.toLowerCase();
-      const labelL = label.toLowerCase();
+      const names = [type, runName].filter(Boolean).map((x) => x.toLowerCase());
 
       const idExact = idL === q;
       const idStarts = idL.startsWith(q);
-      const labelStarts = labelL.startsWith(q);
+      const labelStarts = names.some((x) => x.startsWith(q));
       const idIncludes = idL.includes(q);
-      const labelIncludes = labelL.includes(q);
+      const labelIncludes = names.some((x) => x.includes(q));
 
       if (!(idIncludes || labelIncludes)) return;
 
@@ -5775,12 +5841,12 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
 
     if (viewMode === "table") {
       for (const row of filteredTableData) {
-        pushIfMatch(row?.id, getProtocolRowDisplayName(row), row?.status);
+        pushIfMatch(row?.id, row?.label, row?.runName, row?.status);
       }
     } else {
       for (const n of nodes) {
         const d: any = (n as any).data ?? {};
-        pushIfMatch(n.id, d.runName ?? d.label ?? n.id, d.status);
+        pushIfMatch(n.id, d.label, d.runName, d.status);
       }
     }
 
@@ -8619,92 +8685,197 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
   }, [edges, focusActive, unifiedSelectedIdsState]);
 
 
+  // The host header only offers the Tree (top-bottom) and Table views
+  useEffect(() => {
+    if (!header) return;
+    if (viewMode === "grid") setViewMode("hierarchical");
+    if (graphDirection === "LR") setGraphDirection("TB");
+  }, [header, viewMode, graphDirection]);
+
   /* ------------------------ Render ------------------------ */
   const isGrid = viewMode === "grid";
+
+  // Toolbar pieces shared by the two header layouts
+  const searchBoxEl = (
+    <div ref={searchBoxRef} className="pp-searchBox">
+      <div className="pp-searchIconWrap" aria-hidden="true">
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          className="pp-searchIcon"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth={2}
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+          />
+        </svg>
+      </div>
+
+      <input
+        type="text"
+        placeholder={header ? "Search job id or type" : "Search protocol..."}
+        value={searchQuery}
+        onChange={(e) => handleSearchInputChange(e.target.value)}
+        onKeyDown={handleSearchKeyDown}
+        onFocus={() => {
+          if (searchQuery.trim()) setSearchOpen(true);
+        }}
+        className="pp-searchInput"
+      />
+
+      {searchOpen && searchQuery.trim() && (
+        <div className="pp-searchDropdown" role="listbox" aria-label="Search results">
+          {searchResults.length === 0 ? (
+            <div className="pp-searchEmpty" role="status">
+              No matches
+            </div>
+          ) : (
+            searchResults.map((r, idx) => (
+              <button
+                key={r.id}
+                type="button"
+                role="option"
+                aria-selected={idx === searchActiveIndex}
+                className={[
+                  "pp-searchItem",
+                  idx === searchActiveIndex ? "is-active" : "",
+                ].join(" ")}
+                onMouseDown={(ev) => {
+                  // preventInputBlurBeforeClick
+                  ev.preventDefault();
+                }}
+                onMouseEnter={() => setSearchActiveIndex(idx)}
+                onClick={() => {
+                  void jumpToSearchResult(r);
+                }}
+                title={`${r.id} — ${r.label}`}
+              >
+                <div className="pp-searchItemMain">
+                  <span className="pp-searchItemId">{r.id}</span>
+                  <span className="pp-searchItemLabel">{r.label}</span>
+                </div>
+
+                <span
+                  className="pp-searchItemStatus"
+                  style={getStatusStyle(r.status)}
+                >
+                  {r.status ?? "—"}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const protocolsDrawerEl = (
+    <div className="pp-protocolsTrigger">
+      <ProtocolsDrawer
+        projectId={project?.id ? Number(project.id) : null}
+        open={drawerOpen}
+        onOpenChange={handleProtocolsDrawerOpenChange}
+        onProtocolDoubleClick={handleAddProtocolFromDrawer}
+        onProtocolHelpClick={(protocolClass, protocolLabel) => {
+          // openProtocolHelpFromDrawer
+          void openProtocolHelp(protocolClass, protocolLabel);
+        }}
+        portalContainer={drawerPortalContainer}
+      />
+    </div>
+  );
+
   const canSelectAllWorkflow = getAllWorkflowProtocolIds().size > 0;
 
   return (
     <ProjectRefreshProvider value={refreshProject}>
     <div className={`${ROOT_CLASS} ${hostIsDark ? "dark" : ""}`} style={{ flex: "1 1 auto", minHeight: 0 }}>
-      <div className="h-app min-h-0 flex flex-col relative overflow-hidden bg-background text-foreground">
+      <div className={`h-app min-h-0 flex flex-col relative overflow-hidden ${header ? "" : "bg-background"} text-foreground`}>
 
-        {/* Header */}
+        {/* Header (pp-headerContainer: its layout follows the widget width).
+            With a host header: the project card, the toolbar as its row 2 */}
+        {header ? (
+        <div className="pp-headerContainer pp-hasProjectHeader">
+          <ProjectHeader info={header} protocols={project?.protocols as any}
+                         onRefresh={() => { void handleRefresh(); }} refreshing={isRefreshing}>
+            {searchBoxEl}
+            {header.toolbar?.tags !== false ? (
+              <HeaderTagsFilter
+                allTags={allTags}
+                selectedTagIds={tagFilterIds}
+                onChange={setTagFilterIds}
+                onManage={() => setTagManagerOpen(true)}
+                counts={tagJobCounts}
+              />
+            ) : null}
+            {header.toolbar?.protocols !== false || header.toolbar?.workflows !== false ? (
+              <span className={headerToolbarClasses.sep} />
+            ) : null}
+            {/* Jobs (the protocols drawer) and Workflows: highlighted only
+                while their panel is open, a click toggles it */}
+            {header.toolbar?.protocols !== false ? (
+              <ProtocolsDrawer
+                projectId={project?.id ? Number(project.id) : null}
+                open={drawerOpen}
+                onOpenChange={handleProtocolsDrawerOpenChange}
+                onProtocolDoubleClick={handleAddProtocolFromDrawer}
+                onProtocolHelpClick={(protocolClass, protocolLabel) => {
+                  void openProtocolHelp(protocolClass, protocolLabel);
+                }}
+                portalContainer={drawerPortalContainer}
+                triggerLabel="Jobs"
+                triggerClassName={`${headerToolbarClasses.button} ${drawerOpen ? headerToolbarClasses.active : ""}`}
+              />
+            ) : null}
+            {header.toolbar?.workflows !== false ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (workflowsOpen) setWorkflowsOpen(false);
+                  else void handleOpenWorkflows();
+                }}
+                disabled={workflowsLoading || !projectName}
+                aria-expanded={workflowsOpen}
+                className={`${headerToolbarClasses.button} ${workflowsOpen ? headerToolbarClasses.active : ""}`}
+              >
+                <Workflow className={headerToolbarClasses.icon} />
+                <span>{workflowsLoading ? "Loading..." : "Workflows"}</span>
+              </button>
+            ) : null}
+            <span className={headerToolbarClasses.spacer} />
+            {/* Tree LR and Grid are left out of this header for now */}
+            <HeaderViewSwitch
+              options={[
+                {
+                  id: "tree",
+                  label: "Tree",
+                  icon: TreeIcon,
+                  active: viewMode === "hierarchical",
+                  onSelect: () => {
+                    setViewMode("hierarchical");
+                    setGraphDirection("TB");
+                  },
+                },
+                {
+                  id: "table",
+                  label: "Table",
+                  icon: TableIcon,
+                  active: viewMode === "table",
+                  onSelect: () => setViewMode("table"),
+                },
+              ]}
+            />
+          </ProjectHeader>
+        </div>
+        ) : (
+        <div className="pp-headerContainer">
         <div className="pp-headerRow">
           <div className="pp-headerLeft">
-            <div ref={searchBoxRef} className="pp-searchBox">
-              <div className="pp-searchIconWrap" aria-hidden="true">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="pp-searchIcon"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                  />
-                </svg>
-              </div>
-
-              <input
-                type="text"
-                placeholder="Search protocol..."
-                value={searchQuery}
-                onChange={(e) => handleSearchInputChange(e.target.value)}
-                onKeyDown={handleSearchKeyDown}
-                onFocus={() => {
-                  if (searchQuery.trim()) setSearchOpen(true);
-                }}
-                className="pp-searchInput"
-              />
-
-              {searchOpen && searchQuery.trim() && (
-                <div className="pp-searchDropdown" role="listbox" aria-label="Search results">
-                  {searchResults.length === 0 ? (
-                    <div className="pp-searchEmpty" role="status">
-                      No matches
-                    </div>
-                  ) : (
-                    searchResults.map((r, idx) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        role="option"
-                        aria-selected={idx === searchActiveIndex}
-                        className={[
-                          "pp-searchItem",
-                          idx === searchActiveIndex ? "is-active" : "",
-                        ].join(" ")}
-                        onMouseDown={(ev) => {
-                          // preventInputBlurBeforeClick
-                          ev.preventDefault();
-                        }}
-                        onMouseEnter={() => setSearchActiveIndex(idx)}
-                        onClick={() => {
-                          void jumpToSearchResult(r);
-                        }}
-                        title={`${r.id} — ${r.label}`}
-                      >
-                        <div className="pp-searchItemMain">
-                          <span className="pp-searchItemId">{r.id}</span>
-                          <span className="pp-searchItemLabel">{r.label}</span>
-                        </div>
-
-                        <span
-                          className="pp-searchItemStatus"
-                          style={getStatusStyle(r.status)}
-                        >
-                          {r.status ?? "—"}
-                        </span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
+            {searchBoxEl}
 
             <div className="pp-headerCard pp-tagsCard">
               <div className="pp-tagsActions">
@@ -8733,19 +8904,7 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
           <div className="pp-headerCenter">
 
             <div className="pp-headerCard pp-actionsCard">
-              <div className="pp-protocolsTrigger">
-                <ProtocolsDrawer
-                  projectId={project?.id ? Number(project.id) : null}
-                  open={drawerOpen}
-                  onOpenChange={handleProtocolsDrawerOpenChange}
-                  onProtocolDoubleClick={handleAddProtocolFromDrawer}
-                  onProtocolHelpClick={(protocolClass, protocolLabel) => {
-                    // openProtocolHelpFromDrawer
-                    void openProtocolHelp(protocolClass, protocolLabel);
-                  }}
-                  portalContainer={drawerPortalContainer}
-                />
-              </div>
+              {protocolsDrawerEl}
 
               <button
                 type="button"
@@ -8818,10 +8977,11 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
 
           </div>
         </div>
-
+        </div>
+        )}
 
         {/* Content wrapper */}
-        <div ref={contentPortalRef} className="flex-1 relative min-h-0 overflow-hidden" style={{ contain: "paint" }}>
+        <div ref={contentPortalRef} className={`flex-1 relative min-h-0 overflow-hidden ${header ? "pp-canvasPanel" : ""}`} style={{ contain: "paint" }}>
           {/* removed switching overlay to avoid flicker */}
 
           {isLoadingProject && (
@@ -8844,9 +9004,16 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
           {/* TABLE */}
           <div
             ref={tableContainerRef}
-            className={viewMode === "table" ? "pp-tableShell" : "pp-tableShell pp-hidden"}
+            className={[
+              "pp-tableShell",
+              header ? "pp-tableFull" : "",
+              viewMode === "table" ? "" : "pp-hidden",
+            ].filter(Boolean).join(" ")}
             aria-hidden={viewMode !== "table"}
           >
+            {/* With a page header the refresh button is in the header and
+                the table fills the canvas panel */}
+            {header ? null : (
             <div className="pp-tableToolbar">
               <button
                 type="button"
@@ -8858,15 +9025,17 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
                 <RefreshCw className={`pp-icon ${isRefreshing ? "pp-spin" : ""}`} />
               </button>
             </div>
+            )}
 
             <div className="pp-tableCard">
               <table className="pp-table" role="grid">
                 <thead className="pp-thead">
                   <tr className="pp-trHead">
-                    <th className="pp-th">Id</th>
-                    <th className="pp-th">Protocol</th>
+                    <th className="pp-th">{header ? "Job" : "Id"}</th>
+                    <th className="pp-th">{header ? "Job type" : "Protocol"}</th>
                     <th className="pp-th">State</th>
                     <th className="pp-th">Tags</th>
+                    <th className="pp-th">Process</th>
                     <th className="pp-th">Elapsed</th>
                     <th className="pp-th">Dependent</th>
                   </tr>
@@ -8965,6 +9134,10 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
                       </td>
 
                       <td className="pp-td">
+                        <JobProcessPill row={row} onInspect={(id) => setClusterJobDialogId(id)} />
+                      </td>
+
+                      <td className="pp-td">
                         <span className="pp-elapsedText">
                           {formatCpuTime(row.tick ?? Number(row.elapsedTime) ?? 0)}
                         </span>
@@ -8996,7 +9169,7 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
           {/* ReactFlow */}
           <div
             ref={flowWrapperRef}
-            className={`absolute inset-0 border ${viewMode !== "table" ? "" : "hidden"}`}
+            className={`absolute inset-0 ${header ? "" : "border"} ${viewMode !== "table" ? "" : "hidden"}`}
             data-view-mode={viewMode}
             aria-hidden={viewMode === "table"}
             onContextMenu={(e) => e.preventDefault()}
@@ -9100,6 +9273,8 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
                   <TreeIcon className="pp-btnIcon" />
                 </button>
 
+                {/* With a page header the refresh button is in the header */}
+                {header ? null : (
                 <button
                   type="button"
                   title="Refresh project"
@@ -9108,6 +9283,7 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
                 >
                   <RefreshCw className={`pp-btnIcon ${isRefreshing ? "animate-spin" : ""}`} />
                 </button>
+                )}
 
                 <button
                   type="button"
@@ -9119,6 +9295,8 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
                   <MapIcon className="pp-btnIcon" />
                 </button>
 
+                {/* With a page header the theme switch is its icon tile */}
+                {header ? null : (
                 <button
                   type="button"
                   onClick={toggleTheme}
@@ -9129,6 +9307,7 @@ export default function ProjectPage({ projectName }: ProjectPageProps) {
                 >
                   {hostIsDark ? <Sun className="pp-btnIcon" /> : <Moon className="pp-btnIcon" />}
                 </button>
+                )}
 
                 {hasWidgetBuildInfo() && (
                   <button

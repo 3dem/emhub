@@ -1,253 +1,106 @@
+{# Raw forms table (Data tables > Forms): the forms and config:* definitions.
+   The JSON definitions are passed as data, edited in the JSON dialog. #}
+{% import "raw_macros.html" as raw %}
+{% set n_config = forms|selectattr('is_config')|list|length %}
 
-
-<div class="container-fluid  dashboard-content">
-    <!-- Header -->
+<div class="container-fluid dashboard-content mp-page">
     {% set title = "Forms" %}
     {% include 'include_header.html' %}
 
-
-    <div class="row" style="margin-bottom: 10px">
-        <div class="col-12 text-right">
-          <a href="javascript:editForm(null)" class="btn btn-primary"><i class="fas fa-plus-circle"></i>  Create Form</a>
+    <div class="mp-bar">
+        <input type="search" id="rw-search" class="form-control" placeholder="Search name or definition" aria-label="Search the forms">
+        <div class="dl-seg" id="rw-kind" role="group" aria-label="Kind">
+            <button type="button" class="active" data-kind="">All ({{ forms|length }})</button>
+            <button type="button" data-kind="config">Config ({{ n_config }})</button>
+            <button type="button" data-kind="form">Forms ({{ forms|length - n_config }})</button>
         </div>
-      </div>
+        <span class="mp-muted" id="rw-count"></span>
+        <span class="mp-spacer"></span>
+        {% if current_user.is_manager %}
+            <button type="button" class="btn btn-primary" onclick="editForm(null)"><i class="fas fa-plus mr-1"></i>New form</button>
+        {% endif %}
+    </div>
 
-    <div class="row">
-        <!-- ============================================================== -->
-        <!--  forms table  -->
-        <!-- ============================================================== -->
-        <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-            <div class="card">
-                <h5 class="card-header">Forms List</h5>
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table">
-                            <thead class="bg-light">
-                                <tr class="border-0">
-                                    <th class="border-0">Id</th>
-                                    <th class="border-0">Name</th>
-                                    <th class="border-0">Definition</th>
-                                    {% if current_user.is_manager %}
-                                    <th class="border-0">Actions</th>
-                                    {% endif %}
-                                </tr>
-                            </thead>
-                            <tbody>
-                            {% for f in forms %}
-                                <tr>
-                                    <td id="form_{{ f['id'] }}_id"> {{ f['id'] }} </td>
-                                    <td id="form_{{ f['id'] }}_name"> {{ f['name'] }} </td>
-                                    <td id="form_{{ f['id'] }}_desc"> {{ f['definition'] }}</td>
-                                    {% if current_user.is_manager %}
-                                    <td>
-                                        {% if not f['is_config'] %}
-                                            <button class="btn btn-sm btn-outline-light" onclick="javascript:showForm({{ f['id'] }})"><i class="fas fa-eye"></i></button>
-                                        {% endif %}
-                                        <button class="btn btn-sm btn-outline-light" onclick="javascript:editForm({{ f['id'] }})"><i class="far fa-edit"></i></button>
-                                        <button class="btn btn-sm btn-outline-light" onclick="javascript:deleteForm({{ f['id'] }})"
-                                                data-id="{{ f['id'] }}" data-name="{{ f['name'] }}"><i class="far fa-trash-alt"></i></button>
-                                    </td>
-                                    {% endif %}
-                                </tr>
-                            {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <!-- ============================================================== -->
-        <!-- end resources table  -->
-        <!-- ============================================================== -->
+    <div class="mp-panel mp-flush">
+        <table id="rw-table" class="mp-table">
+            <thead><tr><th style="width: 60px">Id</th><th>Name</th><th style="width: 90px">Kind</th><th>Title or keys</th><th style="width: 80px" class="num">Size</th><th style="width: 100px"></th></tr></thead>
+            <tbody>
+            {% for f in forms %}
+                <tr data-kind="{{ 'config' if f.is_config else 'form' }}">
+                    <td class="num">{{ f.id }}</td>
+                    <td class="mp-strong mp-mono">{{ f.name }}</td>
+                    <td><span class="mp-badge {{ 'mp-neutral' if f.is_config else 'mp-accent' }}">{{ 'config' if f.is_config else 'form' }}</span></td>
+                    <td class="mp-small">{{ f.summary|truncate(120, True, '…') }}</td>
+                    <td class="num mp-muted" data-order="{{ f.size }}">{{ '%.1f KB'|format(f.size / 1024) if f.size >= 1024 else '%d B'|format(f.size) }}</td>
+                    <td class="rw-actions">
+                        {% if current_user.is_manager %}
+                            {% if not f.is_config %}
+                                <button type="button" class="mp-ib" title="Preview the form" aria-label="Preview {{ f.name }}" onclick="showForm({{ f.id }})"><i class="far fa-eye"></i></button>
+                            {% endif %}
+                            <button type="button" class="mp-ib" title="Edit the JSON" aria-label="Edit {{ f.name }}" onclick="editForm({{ f.id }})"><i class="far fa-edit"></i></button>
+                            <button type="button" class="mp-ib mp-ib-danger" title="Delete" aria-label="Delete {{ f.name }}" onclick="deleteForm({{ f.id }})"><i class="far fa-trash-alt"></i></button>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
     </div>
 </div>
 
-<!-- ============================================================== -->
-<!-- Dynamic Form -->
-<!-- ============================================================== -->
-<div class="modal" id="show-form-modal" tabindex="-1" role="dialog" aria-labelledby="dynamicModal" aria-hidden="true">
+<div class="modal" id="show-form-modal" tabindex="-1" role="dialog" aria-hidden="true"></div>
 
-</div>
-
-<!-- ============================================================== -->
-<!-- Edit Form -->
-<!-- ============================================================== -->
-<div class="modal" id="edit-form-modal" tabindex="-1" role="dialog" aria-labelledby="editDynamicModal" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered modal-xl" role="document"  style="max-width: 70%" data-backdrop="static" data-keyboard="false">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3 class="modal-title" id="edit-form-modal-title-id"> Form (id=x) </h3>
-        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-          <span aria-hidden="true">&times;</span>
-        </button>
-      </div>
-      <div class="modal-body">
-
-        <div class="row">
-            <!-- Application Form -->
-            <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <form id="transaction-form" data-parsley-validate="" novalidate="">
-                    <input type="hidden" id="transaction-id" name="transaction-id" value="">
-
-                    <!-- Title Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Name</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <input type="text" required="" placeholder="Form Name" id="form-name-id" name="form-name"  class="form-control" value="">
-                        </div>
-                    </div>
-
-                    <!-- Comment Row -->
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Json Definition</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <div id="editor" class="editor-json-black"></div>
-                        </div>
-                    </div>
-
-                </form>
-            </div>
-            <!-- end Application Form -->
-        </div>
-      </div>
-
-      <div class="modal-footer">
-
-          {% if current_user.is_manager %}
-            <button type="button" id="application-btn-cancel"  class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
-            <button type="button" id="application-btn-ok" class="btn btn-outline-dark" onclick="javascript: onFormOk()">Update</button>
-          {% else %}
-              <button type="button" id="application-btn-ok"  class="btn btn-outline-secondary" data-dismiss="modal">OK</button>
-          {% endif %}
-
-      </div>
-    </div>
-  </div>
-</div>
+{{ raw.json_dialog() }}
 
 <script>
-    var editor = null;
-    var form = null;
+    var formsById = {};
+    {% for f in forms %}formsById[{{ f.id }}] = {name: {{ f.name|tojson }}, definition: {{ f.definition|tojson }}};
+    {% endfor %}
 
-    (function(window, document, $, undefined) {
-    "use strict";
+    (function () {
+        var kind = '';
+        $.fn.dataTable.ext.search.push(function (settings, data, index) {
+            if (settings.nTable.id !== 'rw-table') return true;
+            return !kind || settings.aoData[index].nTr.dataset.kind === kind;
+        });
+        var dt = mpDataTable('#rw-table', {search: '#rw-search', count: '#rw-count', noun: 'forms',
+                                           dt: {order: [[1, 'asc']], columnDefs: [{targets: 5, orderable: false}]}});
+        $('#rw-kind button').on('click', function () {
+            $('#rw-kind button').removeClass('active');
+            $(this).addClass('active');
+            kind = this.dataset.kind;
+            dt.draw();
+        });
+    })();
 
-    $('select').selectpicker();
-
-    editor = ace.edit("editor");
-    //editor.renderer.setShowGutter(false);
-    editor.setTheme("ace/theme/monokai");
-    editor.session.setMode("ace/mode/json");
-
-})(window, document, window.jQuery);
-</script>
-
-<script>
-
-/* Show the Application Form, either for a new booking or an existing one */
-function showForm(formId) {
-    ajaxContent = get_ajax_content("dynamic_form_modal", {form_id: formId});
-
-    ajaxContent.done(function(html) {
-        $("#show-form-modal").html(html);
-        // Show the form after setting html content
-        $('#show-form-modal').modal('show');
-    });
-
-    ajaxContent.fail(function(jqXHR, textStatus) {
-        alert( "Request failed: " + textStatus );
-    });
-
-}  // function showApplication
-
-/* Show the Form, either for updating or creating a new one */
-function editForm(formId) {
-    if (formId == null) {
-        form = {
-            id: null,
-            name: '',
-            definition: {title: "New form", sections: []}
-        }
-    }
-    else {
-        var name = "form_" + formId.toString() + "_name";
-        var desc = "form_" + formId.toString() + "_desc";
-        form = {
-            id: formId,
-            name: document.getElementById(name).textContent.trim(),
-            definition: JSON.parse(document.getElementById(desc).textContent)
-        }
+    function showForm(formId) {
+        show_modal_from_ajax('show-form-modal', get_ajax_content('dynamic_form_modal', {form_id: formId}));
     }
 
-    document.getElementById("edit-form-modal-title-id").textContent = "Form (id = " + form.id + ")";
-    document.getElementById("form-name-id").value = form.name;
-    editor.setValue(JSON.stringify(form.definition, null, 4));
-
-    $('#edit-form-modal').modal('show');
-
-
-}  // function showApplication
-
-function onFormOk() {
-// Update template values
-    form.name = document.getElementById("form-name-id").value.trim();
-    form.definition = JSON.parse(editor.getValue());
-
-    var endpoint = null;
-
-    if (form.id != null) {
-        endpoint = "{{ url_for('api.update_form') }}";
-    }
-    else {
-        endpoint = "{{ url_for('api.create_form') }}";
-    }
-
-    var ajaxContent = $.ajax({
-        url: endpoint,
-        type: "POST",
-        contentType: 'application/json; charset=utf-8',
-        data: JSON.stringify({attrs: form}),
-        dataType: "json"
-    });
-
-    ajaxContent.done(function(jsonResponse) {
-        if ('error' in jsonResponse)
-            showError(jsonResponse['error']);
-        else
-            window.location.reload();
-    });
-
-    ajaxContent.fail(function(jqXHR, textStatus) {
-        showError( "Request failed: " + textStatus );
-    });
-
-}
-
-function deleteForm(form_id) {
-    confirm("Delete Session",
-            "Do you want to DELETE Form with id=" + form_id + "?",
-             "Cancel", "Delete",
-            function () {
-                    var ajaxContent = $.ajax({
-                        url: "{{ url_for('api.delete_form') }}",
-                        type: "POST",
-                        contentType: 'application/json; charset=utf-8',
-                        data: JSON.stringify({attrs: {id: form_id}}),
-                        dataType: "json"
-                    });
-
-                    ajaxContent.done(function(jsonResponse) {
-                        if ('error' in jsonResponse)
-                            showError(jsonResponse['error']);
-                        else
-                            window.location.reload();
-                    });
-
-                    ajaxContent.fail(function(jqXHR, textStatus) {
-                        showError( "Request failed: " + textStatus );
-                    });
+    function editForm(formId) {
+        var form = formId === null ? {name: '', definition: {title: 'New form', sections: []}} : formsById[formId];
+        rwShowJson({
+            title: formId === null ? 'New form' : 'Form ' + formId,
+            sub: formId === null ? 'Name and JSON definition' : form.name,
+            name: form.name,
+            value: form.definition,
+            onSave: function (definition, name) {
+                var endpoint = formId === null ? "{{ url_for('api.create_form') }}" : "{{ url_for('api.update_form') }}";
+                send_ajax_json(endpoint, {id: formId, name: name, definition: definition}, function (jsonResponse) {
+                    if ('error' in jsonResponse) showError(jsonResponse.error);
+                    else window.location.reload();
+                });
             }
-            );
-} // function deleteSession
-</script>
+        });
+    }
 
+    function deleteForm(formId) {
+        confirm('Delete form', 'Delete the form <b>' + escapeHtml(formsById[formId].name) + '</b> (id ' + formId + ')?',
+                'Cancel', 'Delete', function () {
+            send_ajax_json("{{ url_for('api.delete_form') }}", {id: formId}, function (jsonResponse) {
+                if ('error' in jsonResponse) showError(jsonResponse.error);
+                else window.location.reload();
+            });
+        });
+    }
+</script>

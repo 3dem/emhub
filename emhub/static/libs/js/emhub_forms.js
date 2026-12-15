@@ -75,6 +75,36 @@ function showEntryForm(entry_id, project_id, entry_type, copy_entry, read_only, 
     show_modal_from_ajax('entry-modal', get_ajax_content("entry_form", params));
 }  // function showEntryForm
 
+/**
+ * Show the dialog of an entry: the one of its entry type when its form
+ * config has a 'dialog' (e.g. issues), otherwise the generic entry form, or
+ * the entry report in 'view' mode (see entry_dialog in dc_projects.py).
+ * @param entry_id: the entry, or null for a new entry of entry_type
+ * @param mode: 'edit' (default) or 'view'
+ */
+function showEntryDialog(entry_id, project_id, entry_type, mode) {
+    show_modal_from_ajax('entry-modal', get_ajax_content("entry_dialog", {
+        entry_id: entry_id || '', entry_project_id: project_id,
+        entry_type: entry_type || '', mode: mode || 'edit'}));
+}  // function showEntryDialog
+
+/**
+ * Show the dialog to create (entry_id null), update or duplicate (copy) a
+ * news (see news_dialog in dc_base.py).
+ */
+function showNewsDialog(entry_id, copy) {
+    show_modal_from_ajax('entry-modal', get_ajax_content("news_dialog", {
+        entry_id: entry_id || '', copy_entry: copy ? 1 : 0}));
+}  // function showNewsDialog
+
+/** Reload the News page, or the page with the news (e.g. the Dashboard) */
+function newsSaved() {
+    if (document.getElementById('news-table'))
+        load_main_content('news', {});
+    else
+        location.reload();
+}  // function newsSaved
+
 function deleteEntry(entry_id, entry_title) {
     confirm("Delete Entry",
             "Do you want to DELETE Entry '" + entry_title + "' ?",
@@ -168,6 +198,16 @@ function showEntryReport(entry_id) {
         get_ajax_content("entry_report", {entry_id: entry_id}));
 }  // function showEntryReport
 
+/**
+ * Show the dialog to report an instrument problem (Instrument Help).
+ * @param args: optional {booking_id} or {session_id} (its instrument is
+ *     fixed), or {resource_id} to preselect an instrument.
+ */
+function showIssueReport(args) {
+    show_modal_from_ajax('issue-report-modal',
+        get_ajax_content("issue_report_dialog", args || {}));
+}  // function showIssueReport
+
 function showEntryHistory(item_id, inventory_id) {
     window.inventoryHistoryContext = {item_id: item_id, inventory_id: inventory_id};
     load_main_content('inventory_item_history', {item_id: item_id});
@@ -175,8 +215,21 @@ function showEntryHistory(item_id, inventory_id) {
 
 function editInventoryHistoryEntry(entry_id, project_id, item_id) {
     window.inventoryHistoryContext = {item_id: item_id, inventory_id: project_id};
-    showEntryForm(entry_id, project_id);
+    showInventoryStock(item_id, project_id, null, entry_id);
 }  // function editInventoryHistoryEntry
+
+/**
+ * Show the dialog to log a stock change of an inventory item.
+ * @param item_id: the item preselected
+ * @param project_id: the inventory
+ * @param op: 'inventory_add' (default) or 'inventory_remove'
+ * @param entry_id: an operation to edit (optional)
+ */
+function showInventoryStock(item_id, project_id, op, entry_id) {
+    show_modal_from_ajax('entry-modal', get_ajax_content("inventory_stock_dialog", {
+        item_id: item_id || '', entry_project_id: project_id,
+        entry_type: op || 'inventory_add', entry_id: entry_id || ''}));
+}  // function showInventoryStock
 
 
 /* --------------------- RESOURCES ------------------------------ */
@@ -258,33 +311,18 @@ function showUser(userId) {
     show_modal_from_ajax('user-modal', content);
 }  // function showUser
 
+// The profile view was merged into the User form; kept for old links
 function showUserProfile(userId) {
-    var content = get_ajax_content("user_profile", {user_id: userId});
-    show_modal_from_ajax('user-modal', content);
-}  // function showUser
+    showUser(userId);
+}
 
 
 /* Show the User Form */
 function showRegisterUser() {
     var content = get_ajax_content("register_user_form", {});
     show_modal_from_ajax('user-modal', content);
-}  // function showUser
-
-function onRegisterUser() {
-    var roles = [];
-    $(".user-role:checked").each(function(){
-        roles.push(this.name.replace('role-', ''));
-    });
-    var user = {
-        email: $('#user-email').val(),
-        name: $('#user-name').val(),
-        roles: roles,
-        pi_id: $('#user-pi-select').selectpicker('val')
-    };
-
-    send_ajax_json(Api.urls.user.register, user, handleUserAjaxDone);
-    //alert(JSON.stringify(user, null, 4));
-}  // function onRegisterUser
+}  // function showRegisterUser
+// onRegisterUser() is defined by register_user_form.html
 
 function deleteUser(user_id) {
     confirm("Delete Project",

@@ -1,0 +1,34 @@
+{# Dialog of the Cluster Usage report: the usage of the accounts of a lab
+   in the period, per account and group of nodes. #}
+{% macro hours(v) -%}{{ '{:,.0f}'.format(v) if v >= 100 else ('{:,.1f}'.format(v) if v else '–') }}{%- endmacro %}
+
+<div class="modal-header">
+    <div>
+        <h4 class="modal-title" style="margin: 0">{{ lab }}</h4>
+        <div class="cu-sub">{{ cluster }}{{ ' · ' ~ group if group }} · {{ start_date.strftime('%b %-d, %Y') }} – {{ end_date.strftime('%b %-d, %Y') }}
+            · {{ hours(gpu_hours) }} GPU-hours · {{ hours(core_hours) }} core-hours</div>
+    </div>
+    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+</div>
+<div class="modal-body" style="max-height: 70vh; overflow-y: auto">
+    <table class="cu-table">
+        <thead><tr>
+            <th>Account</th><th class="cu-left">Nodes</th><th>GPU-hours</th><th>Core-hours</th><th>Running</th><th>Pending</th>
+        </tr></thead>
+        <tbody>
+        {% for r in rows %}
+            <tr>
+                <td>{{ r.account }}</td>
+                <td class="cu-left">{{ r.group }}</td>
+                <td>{{ hours(r.gpu_hours) }}</td>
+                <td>{{ hours(r.core_hours) }}</td>
+                <td>{{ '{:.1f}'.format(r.jobs_avg) }}</td>
+                <td class="{{ 'cu-red' if r.pending_avg >= 1 }}">{{ '{:.1f}'.format(r.pending_avg) if r.pending_avg else '–' }}</td>
+            </tr>
+        {% else %}
+            <tr><td colspan="6" class="cu-sub">No usage in this period.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <div class="cu-sub" style="margin-top: 8px">Running and pending: average jobs at a time in the period.</div>
+</div>

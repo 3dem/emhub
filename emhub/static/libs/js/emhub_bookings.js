@@ -254,6 +254,9 @@ function showExperimentForm(booking_id, mode) {
             $("#dynamic-btn-ok").click(function () {
                 last_experiment = getFormAsJson('dynamic-form');
                 $('#experiment-modal').modal('hide');
+                // Let the booking form show that the experiment was described
+                if (typeof onExperimentUpdated === 'function')
+                    onExperimentUpdated();
             });
             // Show the form after setting html content
             $('#experiment-modal').modal('show');

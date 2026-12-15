@@ -1,63 +1,59 @@
-
-<div class="container-fluid dashboard-content">
-    <!-- Header -->
-    {% set title = "Worker Machines " %}
+{# Worker hosts page (System > Workers > Hosts): the hosts table is in
+   workers_content.html, reloaded every 30 seconds. #}
+<div class="container-fluid dashboard-content mp-page">
+    {% set title = "Worker hosts" %}
     {% include 'include_header.html' %}
 
-    <!-- workers row -->
-    <div class="row" id="workers_content">
-
+    <div id="workers_content">
         {% include 'workers_content.html' %}
-
     </div>
-
 </div>
 
 <!-- Python environment of a worker (filled by showWorkerConfig) -->
 <div class="modal fade" id="worker-config-modal" tabindex="-1" role="dialog" aria-labelledby="worker-config-title" aria-hidden="true">
-    <div class="modal-dialog modal-xl" role="document">
+    <div class="modal-dialog modal-lg dl-form" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <h4 class="modal-title" id="worker-config-title">Python Environment</h4>
+                <div>
+                    <h5 class="modal-title" id="worker-config-title">Python environment</h5>
+                    <div class="dl-sub" id="worker-config-sub"></div>
+                </div>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
             </div>
-            <div class="modal-body">
-                <div class="table-responsive">
-                    <table class="table table-striped table-bordered" style="width:100%">
-                        <thead>
-                        <tr><th>Option</th><th>Value</th><th>Status</th><th>Details</th></tr>
-                        </thead>
-                        <tbody id="worker-config-rows"></tbody>
-                    </table>
-                </div>
+            <div class="modal-body" style="max-height: calc(100vh - 160px); overflow-y: auto">
+                <table class="mp-table">
+                    <thead><tr><th>Option</th><th>Value</th><th>Status</th><th>Details</th></tr></thead>
+                    <tbody id="worker-config-rows"></tbody>
+                </table>
             </div>
         </div>
     </div>
 </div>
 
-
 <script>
-    // Same badges as the EMhub Configuration page (emwrap_config.html)
-    var configBadges = {ok: 'success', warning: 'warning', error: 'danger'};
+    // Same statuses as the EMhub Configuration page (emwrap_config.html)
+    var configBadges = {ok: 'mp-ok', warning: 'mp-warning', error: 'mp-danger'};
 
     function showWorkerConfig(button) {
         var rows = JSON.parse(button.dataset.python);
         var tbody = $('#worker-config-rows').empty();
         rows.forEach(function(row) {
-            var badge = $('<span class="badge">').addClass('badge-' + (configBadges[row.status] || 'secondary')).text(row.status);
+            var badge = $('<span class="mp-badge">').addClass(configBadges[row.status] || 'mp-neutral').text(row.status);
             $('<tr>').append(
-                $('<td>').append($('<strong>').text(row.label)),
-                $('<td>').append($('<code>').text(row.value)),
+                $('<td class="mp-strong" style="white-space: nowrap">').text(row.label),
+                $('<td class="mp-mono" style="word-break: break-all">').text(row.value),
                 $('<td>').append(badge),
-                $('<td>').text(row.details)
+                $('<td class="mp-small">').text(row.details)
             ).appendTo(tbody);
         });
-        $('#worker-config-title').text('Python Environment: ' + button.dataset.hostname);
+        var issues = rows.filter(function (r) { return r.status !== 'ok'; }).length;
+        $('#worker-config-sub').text(button.dataset.hostname + ' · ' + rows.length + ' options'
+                                     + (issues ? ', ' + issues + ' with issues' : ''));
         $('#worker-config-modal').modal('show');
     }
 
     var reload = 30;
-    var reload_counter = reload;  // 60 seconds to reload
+    var reload_counter = reload;  // seconds to reload
     var timeOutId = null;
 
     function reloadWorkers(){
@@ -73,7 +69,7 @@
 
     function check_reload(){
         if (reload_counter > 0) {
-            $('#reload_label').text('' + reload_counter + ' seconds');
+            $('#reload_label').text(reload_counter + ' s');
             reload_counter -= 1;
             timeOutId = setTimeout(check_reload, 1000);  // every second
         }

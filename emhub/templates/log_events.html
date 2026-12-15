@@ -1,51 +1,105 @@
-<div class="container-fluid dashboard-content ">
+{# Events of a Redis log (log_events): time, task, status and a short summary
+   of each event, filtered by task type, errors and text. All the values of an
+   event are in its JSON dialog. #}
+{% import "raw_macros.html" as raw %}
+{% set hidden_keys = ['task_id', 'status', 'processes_list', 'entries', 'summary', 'jobs_status'] %}
+{% set message_keys = ['message', 'msg', 'error', 'info', 'description'] %}
 
-<div class="card">
+{% macro status_class(status, event) -%}
+    {%- set s = (status or '')|lower -%}
+    {%- if 'error' in s or 'fail' in s or event.get('error') -%}mp-danger
+    {%- elif 'warn' in s or 'retry' in s or 'stop' in s -%}mp-warning
+    {%- elif 'done' in s or 'finish' in s or 'complete' in s or 'success' in s -%}mp-ok
+    {%- elif 'run' in s or 'start' in s or 'active' in s -%}mp-info
+    {%- else -%}mp-neutral{%- endif -%}
+{%- endmacro %}
 
-      <div class="card-header">
-        <h4 class="modal-title">{{ log_id }} </h4>
-      </div>
+{% set ns = namespace(types=[]) %}
+{% for event_id, event in log_events %}
+    {% set t = (event.get('task_id') or 'other')|string %}
+    {% set t = t.split('-')[0]|upper %}
+    {% if t not in ns.types %}{% set ns.types = ns.types + [t] %}{% endif %}
+{% endfor %}
 
-      <div class="card-body">
+<div class="mp-bar">
+    <input type="search" id="rw-search" class="form-control" placeholder="Search the events" aria-label="Search the events">
+    <div class="dl-seg" id="sl-types" role="group" aria-label="Task type">
+        <button type="button" class="active" data-type="">All</button>
+        {% for t in ns.types|sort %}<button type="button" data-type="{{ t }}">{{ t if t|length <= 3 else t|capitalize }}</button>{% endfor %}
+    </div>
+    <div class="dl-seg" role="group" aria-label="Errors">
+        <button type="button" id="sl-errors" aria-pressed="false">Errors only</button>
+    </div>
+    <span class="mp-muted" id="rw-count"></span>
+    <span class="mp-spacer"></span>
+    <span class="mp-small mp-mono">{{ log_id }}</span>
+    <button type="button" class="btn btn-light" onclick="window.location.reload()"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+</div>
 
-        <div class="row">
-            <!-- Application Form -->
-            <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-
-                <div class="table-responsive">
-                <table class="table">
-                    <thead class="bg-light">
-                    <tr class="border-0">
-                        <th class="border-0">event id</th>
-                        <th class="border-0">time</th>
-                        <th class="border-0">info</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                        {% for event_id, event in log_events %}
-                                <td>{{ event_id }}</td>
-                                <td>{{ event_id|redis_datetime(elapsed=True) }}</td>
-                                <td>
-
-                                    {% for k, v in event.items() %}
-                                        <div class="row">
-                                            <div class="col-3">{{ k }}</div><div class="col-9">{{ v }}</div>
-                                        </div>
-                                    {% endfor %}
-{#                                    {{ event|tojson }}#}
-                                </td>
-                                </tr>
+<div class="mp-panel mp-flush">
+    {% if log_events %}
+    <table id="sl-table" class="mp-table">
+        <thead><tr><th style="width: 150px">Time</th><th style="width: 150px">Task</th><th style="width: 110px">Status</th><th>Event</th><th style="width: 40px"></th></tr></thead>
+        <tbody>
+        {% for event_id, event in log_events %}
+            {% set task = (event.get('task_id') or '')|string %}
+            {% set ttype = (task or 'other').split('-')[0]|upper %}
+            {% set sclass = status_class(event.get('status'), event) %}
+            {% set when = event_id|redis_datetime(elapsed=True) %}
+            <tr data-type="{{ ttype }}" data-error="{{ 1 if sclass == 'mp-danger' else 0 }}" class="{{ 'mp-err' if sclass == 'mp-danger' }}">
+                <td>{{ when.split(' (')[0] }}<div class="mp-small">{{ when.split(' (')[1][:-1] if ' (' in when else '' }}</div></td>
+                <td>{% if task %}<span class="mp-chip">{{ task }}</span>{% endif %}</td>
+                <td>{% if event.get('status') %}<span class="mp-badge {{ sclass }}">{{ event.get('status') }}</span>{% endif %}</td>
+                <td>
+                    <div class="sl-ev">
+                        {% for k in message_keys if event.get(k) %}<span class="sl-msg">{{ event[k]|string|truncate(240, True, '…') }}</span>{% endfor %}
+                        {% if event.get('jobs_status') %}<span class="mp-chip"><b>jobs</b> {{ event['jobs_status']|string|truncate(80, True, '…') }}</span>{% endif %}
+                        {% for k, v in event.items() if k not in hidden_keys and k not in message_keys and v not in ('', None) %}
+                            {% if loop.index <= 5 %}<span class="mp-chip"><b>{{ k }}</b> {{ v|string|truncate(60, True, '…') }}</span>{% endif %}
                         {% endfor %}
-
-                    </tbody>
-                </table>
-            </div>
-
-            </div>
-            <!-- end Application Form -->
-        </div>
-      </div>
-
+                    </div>
+                </td>
+                <td class="rw-actions">
+                    <button type="button" class="mp-ib rw-json-btn" title="All the values" aria-label="All the values of this event"
+                            data-json="{{ event|tojson|forceescape }}" data-title="{{ task or 'Event' }} · {{ when.split(' (')[0] }}"><i class="fas fa-code"></i></button>
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+        <div class="mp-empty">This log has no events yet.</div>
+    {% endif %}
 </div>
 
-</div>
+{{ raw.json_dialog() }}
+
+{% if log_events %}
+<script>
+    (function () {
+        var typeFilter = '', errorsOnly = false;
+        $.fn.dataTable.ext.search.push(function (settings, data, index) {
+            if (settings.nTable.id !== 'sl-table') return true;
+            var row = settings.aoData[index].nTr;
+            if (typeFilter && row.dataset.type !== typeFilter) return false;
+            return !(errorsOnly && row.dataset.error !== '1');
+        });
+        var dt = mpDataTable('#sl-table', {search: '#rw-search', count: '#rw-count', noun: 'events',
+                                           dt: {ordering: false}});
+        $('#sl-types button').on('click', function () {
+            $('#sl-types button').removeClass('active');
+            $(this).addClass('active');
+            typeFilter = this.dataset.type;
+            dt.draw();
+        });
+        $('#sl-errors').on('click', function () {
+            errorsOnly = !errorsOnly;
+            $(this).toggleClass('active', errorsOnly).attr('aria-pressed', errorsOnly);
+            dt.draw();
+        });
+        $('#sl-table').on('click', '.rw-json-btn', function () {
+            rwShowJson({title: this.dataset.title, value: JSON.parse(this.dataset.json), readOnly: true});
+        });
+    })();
+</script>
+{% endif %}

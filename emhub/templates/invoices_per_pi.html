@@ -3,7 +3,7 @@
 <div class="container-fluid dashboard-content">
     <!-- Header -->
     {% set title = "Invoices: " + pi.name if pi else '' %}
-    {% set navigation = [('Admin', ''), ('Invoices', url_for_content('invoice_periods_list')), ('Per PI', '')] %}
+    {% set navigation = [('Invoices', url_for_content('invoice_periods_list')), ('Per PI', '')] %}
     {% include 'include_header.html' %}
     {% set is_manager = current_user.is_manager %}
     {% set period_url = 'invoice_period' if is_manager else 'reports_invoices_lab' %}

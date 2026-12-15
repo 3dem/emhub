@@ -1,0 +1,241 @@
+{# Dialog to create, update or duplicate a news (content 'news_dialog' in
+   dc_base.py, opened with showNewsDialog or showEntryDialog): title, type,
+   date and active in one row, then the HTML text and a live preview of the
+   Dashboard banner and of the news when opened from it. #}
+{% from 'logbooks_macros.html' import style as lb_style %}
+{% set is_new = not entry or copy %}
+{% set ntypes = ['info', 'warning', 'danger', 'success'] %}
+
+<div class="modal-dialog modal-dialog-centered" role="document" style="max-width: min(1180px, 96vw)">
+<div class="modal-content nwd lb-page">
+{{ lb_style() }}
+<style>
+.nwd .modal-header { padding: 12px 20px; }
+.nwd .modal-footer { padding: 10px 20px; }
+.nwd .modal-body { padding: 0; }
+.nwd .nwd-label { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #71748d;
+    margin-bottom: 4px; display: block; }
+.nwd .nwd-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; padding: 14px 20px;
+    border-bottom: 1px solid #f0f1f6; }
+.nwd .nwd-chip { border: 1px solid; border-radius: 999px; padding: .25rem .8rem; font-size: 13px; cursor: pointer;
+    text-transform: capitalize; margin: 0; }
+.nwd .nwd-chip.active { box-shadow: 0 0 0 2px #5969ff; font-weight: 600; }
+.nwd .nwd-type-info { background: #e4f8fd; border-color: #b3ebf8; color: #086a7b; }
+.nwd .nwd-type-warning { background: #fff5d6; border-color: #ffe08a; color: #6b4f00; }
+.nwd .nwd-type-danger { background: #fdeaea; border-color: #f5c2c2; color: #8f1d1d; }
+.nwd .nwd-type-success { background: #e6f6ec; border-color: #b8e4c8; color: #1d6b3a; }
+.nwd .nwd-type-other { background: #f5f6fa; border-color: #e4e6ef; color: #2e2f39; }
+.nwd .nwd-switch { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0;
+    height: 31px; font-size: 13px; color: #3d405c; cursor: pointer; }
+.nwd .nwd-track { width: 34px; height: 20px; border-radius: 999px; background: #d5d8e3; position: relative; flex: none; }
+.nwd .nwd-track::after { content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; transition: left .15s; }
+.nwd .nwd-switch[aria-checked="true"] .nwd-track { background: #5969ff; }
+.nwd .nwd-switch[aria-checked="true"] .nwd-track::after { left: 16px; }
+/* Editor | preview: only they scroll, the dialog fits the window */
+.nwd .nwd-panes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 16px 20px;
+    background: #fafbfd; height: min(470px, calc(100vh - 290px)); min-height: 260px; }
+.nwd .nwd-pane { display: flex; flex-direction: column; min-height: 0; }
+.nwd .nwd-bar { display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 1px solid #f0f1f6; }
+.nwd .nwd-bar .nwd-label { margin: 0 auto 0 0; }
+.nwd .nwd-tool { border: 0; background: #f0f1f6; border-radius: 5px; min-width: 28px; height: 26px; color: #3d405c;
+    font-size: 12px; }
+.nwd .nwd-tool:hover { background: #e4e6ef; }
+.nwd #nwd-text { flex: 1; border: 0; resize: none; padding: 12px 14px; font: 12.5px/1.65 SFMono-Regular, Menlo, Consolas, monospace;
+    color: #3d405c; outline: 0; border-radius: 0 0 10px 10px; }
+.nwd .nwd-preview { padding: 10px 14px 14px; overflow-y: auto; }
+.nwd .nwd-sub { font-size: 11px; color: #71748d; margin: 10px 0 6px; }
+.nwd .nwd-banner { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid; border-radius: 8px;
+    font-size: 14px; font-weight: 500; }
+.nwd .nwd-opened { border: 1px solid #e4e6ef; border-radius: 8px; box-shadow: 0 4px 14px rgba(30, 32, 60, .08); background: #fff; }
+.nwd .nwd-opened-title { padding: 10px 14px; border-bottom: 1px solid #f0f1f6; font-size: 15px; font-weight: 600; }
+.nwd .nwd-opened-body { padding: 10px 14px; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.nwd .nwd-opened-body > :last-child { margin-bottom: 0; }
+.nwd .nwd-empty { color: #a3a6bb; font-style: italic; }
+</style>
+
+    <div class="modal-header align-items-center" style="gap: 12px">
+        <span class="lb-icon" style="width: 36px; height: 36px; flex-basis: 36px; font-size: 15px"><i class="fas fa-newspaper"></i></span>
+        <div style="min-width: 0">
+            <h4 class="modal-title mb-0">{{ 'Duplicate news' if copy else ('Create news' if not entry else 'Update news') }}</h4>
+            <div class="lb-muted" style="font-size: 12px">
+                {% if entry and not copy %}#{{ entry.id }} · created {{ created }} by {{ created_by }} · last updated {{ updated }}
+                {% else %}Shown to all users as a banner on the Dashboard while it is active{% endif %}</div>
+        </div>
+        <button type="button" class="close ml-auto" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+    </div>
+
+    <div class="modal-body">
+        <form id="nwd-form" novalidate onsubmit="return false;">
+            <div class="nwd-fields">
+                <label style="flex: 1 1 320px; margin: 0"><span class="nwd-label">Title</span>
+                    <input type="text" class="form-control form-control-sm" id="nwd-title" value="{{ title }}"
+                           placeholder="Short title, shown in the banner" style="font-size: 14px; font-weight: 500"></label>
+                <div><span class="nwd-label">Type</span>
+                    <div class="d-flex" style="gap: 5px" role="radiogroup" aria-label="Type">
+                        {% for t in news_types %}
+                            <button type="button" class="nwd-chip nwd-type-{{ t if t in ntypes else 'other' }}{{ ' active' if t == news_type }}"
+                                    data-type="{{ t }}" role="radio" aria-checked="{{ 'true' if t == news_type else 'false' }}">{{ t }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+                <label style="margin: 0"><span class="nwd-label">Date</span>
+                    <input type="date" class="form-control form-control-sm" id="nwd-date" value="{{ date }}" style="width: 150px"></label>
+                <div><span class="nwd-label">On Dashboard</span>
+                    <button type="button" class="nwd-switch" id="nwd-active" role="switch" aria-checked="{{ 'true' if active else 'false' }}">
+                        <span class="nwd-track"></span><span id="nwd-active-label">{{ 'Active' if active else 'Inactive' }}</span></button>
+                </div>
+            </div>
+
+            <div class="nwd-panes">
+                <div class="lb-panel nwd-pane">
+                    <div class="nwd-bar">
+                        <label class="nwd-label" for="nwd-text">Text · HTML</label>
+                        <button type="button" class="nwd-tool" data-wrap="b" title="Bold"><i class="fas fa-bold"></i></button>
+                        <button type="button" class="nwd-tool" data-wrap="i" title="Italic"><i class="fas fa-italic"></i></button>
+                        <button type="button" class="nwd-tool" data-wrap="a" title="Link"><i class="fas fa-link"></i></button>
+                        <button type="button" class="nwd-tool" data-wrap="ul" title="List (one item per line)"><i class="fas fa-list-ul"></i></button>
+                        <button type="button" class="nwd-tool" data-wrap="p" title="Paragraph"><i class="fas fa-paragraph"></i></button>
+                    </div>
+                    <textarea id="nwd-text" spellcheck="true" placeholder="<p>Text of the news, in HTML</p>">{{ text }}</textarea>
+                </div>
+
+                <div class="lb-panel nwd-pane">
+                    <div class="nwd-bar"><span class="nwd-label">Live preview</span></div>
+                    <div class="nwd-preview">
+                        <div class="nwd-sub" style="margin-top: 0">Dashboard banner</div>
+                        <div class="nwd-banner" id="nwd-banner"><span style="flex: 1" class="nwd-btitle"></span><i class="fas fa-angle-right"></i></div>
+                        <div class="nwd-sub">When opened</div>
+                        <div class="nwd-opened">
+                            <div class="nwd-opened-title nwd-btitle"></div>
+                            <div class="nwd-opened-body" id="nwd-body"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <div class="modal-footer">
+        {% if entry and not copy %}
+            <div class="mr-auto d-flex" style="gap: 8px">
+                <button type="button" class="btn btn-outline-danger btn-sm" onclick="deleteNewsFromDialog()">Delete</button>
+                <button type="button" class="btn btn-light border btn-sm" onclick="duplicateNewsFromDialog()">Duplicate</button>
+            </div>
+        {% endif %}
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="nwd-save" onclick="saveNews()">{{ 'Create' if is_new else 'Update' }}</button>
+    </div>
+</div>
+</div>
+
+<script>
+(function (window, $) {
+    "use strict";
+
+    var TYPES = {{ ntypes|tojson }};
+    var state = {
+        entryId: {{ (entry.id if entry and not copy else 0)|tojson }},
+        sourceId: {{ (entry.id if entry else 0)|tojson }},
+        projectId: {{ news_project_id }},
+        data: {{ data|tojson }},
+        type: {{ news_type|tojson }}
+    };
+
+    function isActive() { return $('#nwd-active').attr('aria-checked') === 'true'; }
+
+    function render() {
+        var title = $('#nwd-title').val().trim();
+        $('.nwd-btitle').text(title || 'Title of the news');
+        var cls = TYPES.indexOf(state.type) >= 0 ? state.type : 'other';
+        $('#nwd-banner').attr('class', 'nwd-banner nwd-type-' + cls);
+        var html = $('#nwd-text').val();
+        if (html.trim()) $('#nwd-body').html(html);
+        else $('#nwd-body').html('<span class="nwd-empty">The text of the news shows here.</span>');
+    }
+
+    // Wrap the selected text of the editor with a tag
+    function wrap(tag) {
+        var ta = $('#nwd-text')[0], s = ta.selectionStart, e = ta.selectionEnd, v = ta.value;
+        var sel = v.slice(s, e), out;
+        if (tag === 'a') {
+            var url = prompt('Link address', 'https://');
+            if (!url) return;
+            out = '<a href="' + url.replace(/"/g, '&quot;') + '">' + (sel || url) + '</a>';
+        } else if (tag === 'ul') {
+            var items = (sel || 'Item').split('\n').filter(function (l) { return l.trim(); });
+            out = '<ul>\n' + items.map(function (l) { return '  <li>' + l.trim() + '</li>'; }).join('\n') + '\n</ul>';
+        } else {
+            out = '<' + tag + '>' + sel + '</' + tag + '>';
+        }
+        ta.value = v.slice(0, s) + out + v.slice(e);
+        ta.focus();
+        var caret = sel || tag === 'a' || tag === 'ul' ? s + out.length : s + tag.length + 2;
+        ta.setSelectionRange(caret, caret);
+        render();
+    }
+
+    function done(response) {
+        $('#nwd-save').prop('disabled', false);
+        if (response.entry) {
+            $('#entry-modal').modal('hide');
+            newsSaved();
+        } else {
+            showError(response.error || 'Unexpected response from the server.');
+        }
+    }
+
+    function failed(xhr, status) {
+        $('#nwd-save').prop('disabled', false);
+        ajax_request_failed(xhr, status);
+    }
+
+    window.saveNews = function () {
+        var title = $('#nwd-title').val().trim();
+        if (!title) { showError('Please enter the title of the news.'); return; }
+        var d = ($('#nwd-date').val() || '').split('-'), date = new Date();
+        if (d.length === 3) date = new Date(+d[0], +d[1] - 1, +d[2], 9, 0);
+        var entry = {
+            type: 'news',
+            project_id: state.projectId,
+            title: title,
+            description: $('#nwd-text').val(),
+            date: date.toISOString(),
+            extra: {data: $.extend({}, state.data, {type: state.type, active: isActive()})}
+        };
+        if (state.entryId) entry.id = state.entryId;
+        var formData = new FormData();
+        formData.append('attrs', JSON.stringify(entry));
+        $('#nwd-save').prop('disabled', true);
+        send_ajax_form(Api.get('entry', state.entryId || null), formData, done, failed);
+    };
+
+    window.deleteNewsFromDialog = function () {
+        confirm("Delete News", "Do you want to DELETE this news?", "Cancel", "Delete", function () {
+            send_ajax_json(Api.urls.entry.delete, {id: state.entryId}, done, failed);
+        });
+    };
+
+    window.duplicateNewsFromDialog = function () {
+        $('#entry-modal').one('hidden.bs.modal', function () { showNewsDialog(state.sourceId, true); });
+        $('#entry-modal').modal('hide');
+    };
+
+    $('.nwd-chip').on('click', function () {
+        state.type = $(this).data('type');
+        $('.nwd-chip').removeClass('active').attr('aria-checked', 'false');
+        $(this).addClass('active').attr('aria-checked', 'true');
+        render();
+    });
+    $('#nwd-active').on('click', function () {
+        var on = !isActive();
+        $(this).attr('aria-checked', on ? 'true' : 'false');
+        $('#nwd-active-label').text(on ? 'Active' : 'Inactive');
+    });
+    $('.nwd-tool').on('click', function () { wrap($(this).data('wrap')); });
+    $('#nwd-title, #nwd-text').on('input', render);
+
+    render();
+    setTimeout(function () { $('#nwd-title').trigger('focus'); }, 400);
+})(window, window.jQuery);
+</script>

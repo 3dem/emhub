@@ -44,7 +44,8 @@ def create_app(test_config=None):
     from .utils import (datetime_to_isoformat,
                         pretty_date, pretty_datetime, pretty_quarter,
                         send_json_data, send_error, shortname, pairname)
-    from .utils.mail import MailManager
+    from .notifications import NotificationManager
+    from .notification_events import register_core_events
 
     from emtools.utils import Pretty, Path
 
@@ -142,6 +143,22 @@ def create_app(test_config=None):
 
     app.jinja_loader = jinja2.FileSystemLoader(template_folders)
 
+    def sidebar_access():
+        """ Which optional sidebar links the current user can see.
+        Every route rendering main.html needs these (main and pages).
+        """
+        dm = app.dm
+        return {
+            'view_usage_report': dm.check_user_access('usage_report'),
+            'view_pucks': dm.check_user_access('pucks'),
+            'view_inventories': dm.check_user_access('inventories'),
+            # Instrument Help, only when 'config:issues' exists
+            'view_issue_report': (dm.check_user_access('issue_report') and
+                                  dm.get_form_by(name='config:issues') is not None)
+        }
+
+    app.sidebar_access = sidebar_access
+
     def register_basic_params(kwargs):
         kwargs['current_app'] = app
         kwargs['is_devel'] = app.is_devel
@@ -196,9 +213,7 @@ def create_app(test_config=None):
             if content_id == 'user_login':  # Redirects to Dashboard by default
                 kwargs['content_id'] = default_content()
             app.user.image = app.dc.user_profile_image(app.user)
-            kwargs['view_usage_report'] = dm.check_user_access('usage_report')
-            kwargs['view_pucks'] = dm.check_user_access('pucks')
-            kwargs['view_inventories'] = dm.check_user_access('inventories')
+            kwargs.update(app.sidebar_access())
         else:
             if not no_login_content(content_id, params):
                 kwargs = {'content_id': 'user_login',
@@ -285,6 +300,36 @@ def create_app(test_config=None):
         flask_login.logout_user()
         return _redirect('index')
 
+    def _find_user_by_email(email):
+        """ User with this email, ignoring the case (stored emails may come
+        from LDAP), or with the short form username@domain. With LDAP, the
+        directory is asked for other forms of the email. """
+        def _match(*logins):
+            logins = {v.lower() for v in logins if v}
+            for u in app.dm.get_users():
+                if u.email and u.username:
+                    domain = u.email.split('@')[-1]
+                    if {u.email.lower(), f'{u.username}@{domain}'.lower()} & logins:
+                        return u
+            return None
+
+        user = _match(email)
+        if user is None and app.use_ldap:
+            try:
+                account = app.ldap_find_user(email)
+            except Exception as e:
+                app.logger.error(f"LDAP lookup of '{email}' failed: {e}")
+                account = None
+            if account and account['email']:
+                domain = account['email'].split('@')[-1]
+                user = _match(account['email'],
+                              f"{account['username']}@{domain}")
+        return user
+
+    def _uses_ldap(user):
+        """ True if the user signs in with the LDAP account (no EMhub password). """
+        return app.use_ldap and not user.auth_local
+
     @app.route('/reset_password', methods=['GET'])
     def reset_password():
         """ This view will be called when the user lands in the login page (GET)
@@ -296,31 +341,31 @@ def create_app(test_config=None):
     def reset_password_request():
         """ This view will be called as POST from the user login page. """
         email = flask.request.form['user-email'].strip()
-        user = app.dm.get_user_by(email=email)
+        user = _find_user_by_email(email) if email else None
 
         if not email:
-            msg = "ERROR: email can not be empty."
+            msg = "ERROR: Enter your email."
         elif user is None:
-            msg = "ERROR: this email does not seen registered with any user."
-        elif app.mm is None:
-            msg = ("ERROR: You need to configure a Mail server within EMhub"
-                   "to send reset password instructions. Please contact an "
-                   "admin to do it or set you a temporary password.")
+            msg = "ERROR: This email is not registered in EMhub."
+        elif _uses_ldap(user):
+            # The password is the one of the institutional account: EMhub
+            # can not reset it, and an EMhub password would not be used
+            label = app.config.get('LDAP_ACCOUNT_LABEL', 'institutional account')
+            msg = (f"ERROR: This account signs in with the {label} "
+                   f"(username {user.username}), so EMhub can not reset its "
+                   f"password.")
         else:
-            msg = ("Instructions about how to reset your password has been "
-                   "sent to your email.")
-
             token = user.get_reset_password_token()
             app.dm.commit()  # store the user token
-
-            def _render(fn):
-                return flask.render_template(fn, user=user, token=token)
-
-            app.mm.send_mail(
-                [email],
-                "emhub: CryoEM Reset your Password",
-                _render('email/reset_password.txt'),
-                html_body=_render('email/reset_password.html'))
+            records = app.notify('account.password_reset', user=user,
+                                 token=token, actor=user)
+            if records and all(r.get('status') in ('sending', 'sent', 'captured')
+                               for r in records):
+                msg = ("Instructions about how to reset your password has been "
+                       "sent to your email.")
+            else:
+                msg = ("ERROR: The reset password instructions could not be "
+                       "sent. Please contact the facility staff.")
 
         flask.flash(msg)
         return _redirect('reset_password')
@@ -334,7 +379,7 @@ def create_app(test_config=None):
         user = app.dm.User.verify_reset_password_token(token)
         app.dm.commit()  # store the user token
 
-        if not user:
+        if not user or _uses_ldap(user):
             flask.flash("ERROR: Invalid token for resetting password. ")
             return _redirect('main', content_id='user_reset_password')
 
@@ -362,7 +407,8 @@ def create_app(test_config=None):
                 tb = traceback.format_exc()
                 error = {
                     'message': str(e),
-                    'body': tb
+                    'body': tb,
+                    'content_id': content_id
                 }
                 return flask.render_template('error_dialog.html', error=error)
         else:
@@ -381,7 +427,8 @@ def create_app(test_config=None):
             return flask.render_template(content_template, **kwargs)
 
         error = {
-            "message": "Template '%s' not found." % content_template
+            "message": "Template '%s' not found." % content_template,
+            "content_id": content_id
         }
         return flask.render_template('error_dialog.html', error=error)
 
@@ -470,6 +517,57 @@ def create_app(test_config=None):
 
         return ldap_username
 
+    def ldap_find_user(text):
+        """ Find an account in the LDAP directory from its username
+        (sAMAccountName) or any of its emails (mail, userPrincipalName or
+        proxyAddresses, so the long and short email forms both work).
+
+        Return a dict with 'username', 'email', 'name', 'phone',
+        'department' and 'title', or None if no account matches.
+        """
+        if not app.use_ldap:
+            raise Exception("LDAP authentication is not configured.")
+
+        from ldap3.utils.conv import escape_filter_chars
+
+        text = (text or '').strip()
+        if not text:
+            return None
+
+        v = escape_filter_chars(text)
+        if '@' in text:
+            match = f'(|(mail={v})(userPrincipalName={v})(proxyAddresses=smtp:{v}))'
+        else:
+            match = f'(sAMAccountName={v})'
+
+        with app.ldap_manager.connection as conn:
+            conn.search(
+                search_base=app.config['LDAP_BASE_DN'],
+                search_filter=f'(&(objectClass=person){match})',
+                attributes=['sAMAccountName', 'mail', 'displayName',
+                            'givenName', 'sn', 'telephoneNumber',
+                            'department', 'title'])
+            entries = [e.entry_attributes_as_dict for e in conn.entries]
+
+        if not entries:
+            return None
+        if len(entries) > 1:
+            raise Exception(f"More than one LDAP account matches '{text}'.")
+
+        def _value(key):
+            values = entries[0].get(key) or []
+            return str(values[0]).strip() if values else ''
+
+        first, last = _value('givenName'), _value('sn')
+        return {
+            'username': _value('sAMAccountName'),
+            'email': _value('mail'),
+            'name': f'{first} {last}'.strip() or _value('displayName'),
+            'phone': _value('telephoneNumber'),
+            'department': _value('department'),
+            'title': _value('title')
+        }
+
     app.jinja_env.globals.update(url_for_content=url_for_content,
                                  url_for_static=url_for_static)
     app.jinja_env.add_extension('jinja2.ext.do')
@@ -496,6 +594,8 @@ def create_app(test_config=None):
 
     app.jinja_env.filters['booking_active_today'] = app.dc.booking_active_today
     app.jinja_env.filters['booking_to_event'] = app.dc.booking_to_event
+    # Report an instrument problem from a booking (dashboard, session pages)
+    app.jinja_env.filters['can_report_issue'] = app.dc.can_report_issue
 
     app.is_devel = (os.environ.get('FLASK_ENV', None) == 'development')
     app.version = __version__
@@ -512,15 +612,11 @@ def create_app(test_config=None):
     login_manager = flask_login.LoginManager()
     login_manager.init_app(app)
 
-    app.mm = None
     app.r = None
 
     if app.use_ldap:
         import flask_ldap3_login
         app.ldap_manager = flask_ldap3_login.LDAP3LoginManager(app)
-
-    if app.config.get('MAIL_SERVER', None):
-        app.mm = MailManager(app)
 
     redis_config = os.path.join(emhub_instance_path, 'redis.conf')
     if os.path.exists(redis_config):
@@ -561,12 +657,22 @@ def create_app(test_config=None):
 
     @app.template_filter('markdown')
     def markdown_filter(text):
-        return Markup(markdown.markdown(text, extensions=['tables', 'fenced_code']))
+        # 'toc': a [TOC] marker in a page renders its table of contents
+        return Markup(markdown.markdown(
+            text, extensions=['tables', 'fenced_code', 'toc'],
+            extension_configs={'toc': {'toc_depth': '2-3'}}))
 
     app.jinja_env.filters['pretty_datetime'] = app.dm.local_datetime
 
+    # Email notifications (see notifications.py), before the extensions
+    # setup so they can register or change events
+    app.nm = NotificationManager(app)
+    register_core_events(app.nm)
+    app.notify = app.nm.notify
+
     app.booking_cost = booking_cost
     app.get_ldap_username = get_ldap_username
+    app.ldap_find_user = ldap_find_user
 
 
     extra_setup = load_module('app_setup')

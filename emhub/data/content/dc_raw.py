@@ -58,10 +58,19 @@ def register_content(dc):
             d = f.definition
             return not any(k in d for k in ['title', 'params', 'sections'])
 
+        def _summary(f):
+            """ Title of a form, or the keys of a config. """
+            d = f.definition
+            if not isinstance(d, dict):
+                return ''
+            return d.get('title') or ', '.join(d.keys())
+
         return {'forms': [
             {'id': f.id,
              'name': f.name,
-             'definition': json.dumps(f.definition),
+             'definition': f.definition,
+             'size': len(json.dumps(f.definition)),
+             'summary': _summary(f),
              'is_config': _is_config(f)
              } for f in dc.app.dm.get_forms()]}
 
@@ -73,8 +82,37 @@ def register_content(dc):
         if params:
             condStr = ' and '.join('%s=:%s' % (k, k) for k in params)
             condition = sqlalchemy.text(condStr).bindparams(**params)
+        filters = dc.app.jinja_env.filters
+        pretty_date = filters['pretty_date']
+        pretty_datetime = filters['pretty_datetime']
+
+        def _name(u):
+            return u.name if u else ''
+
+        # Rows as plain dicts that the template passes as JSON to DataTables,
+        # which only renders the visible page (the extra JSON is large)
+        rows = [{
+            'id': e.id,
+            'project_id': e.project_id,
+            'type': e.type,
+            'title': e.title or '',
+            'description': e.description or '',
+            'date': pretty_date(e.date) if e.date else '',
+            'date_iso': e.date.isoformat() if e.date else '',
+            'created': pretty_datetime(e.creation_date) if e.creation_date else '',
+            'created_by': _name(e.creation_user),
+            'updated': pretty_datetime(e.last_update_date) if e.last_update_date else '',
+            'updated_iso': e.last_update_date.isoformat() if e.last_update_date else '',
+            'updated_by': _name(e.last_update_user),
+            'extra': e.extra,
+        } for e in dc.app.dm.get_entries(condition=condition)]
+
+        url_for_content = dc.app.jinja_env.globals['url_for_content']
         return {
-            'entries': dc.app.dm.get_entries(condition=condition)
+            'rows': rows,
+            'types': sorted({r['type'] for r in rows}),
+            'urls': {'project': url_for_content('project_details', project_id='__ID__')},
+            'filter': params
         }
 
     @dc.content
@@ -165,7 +203,6 @@ def register_content(dc):
         if filterKey == 'noactive':
             args['status'] = 'all'
         users = dc.get_users_list(**args)['users']
-        filterName = '_filter_%s' % filterKey
 
         def _filter_noapp(u):
             """ Users with No Active Application """
@@ -179,12 +216,29 @@ def register_content(dc):
             """ Users No Active. """
             return u.status != 'active'
 
-        _filter = locals()[filterName]
+        filters = {'noroles': _filter_noroles,
+                   'noapp': _filter_noapp,
+                   'noactive': _filter_noactive}
+        _filter = filters.get(filterKey, _filter_noroles)
+
+        # Counts of the other filters: the active users for 'noroles' and
+        # 'noapp', all the users for 'noactive'
+        if filterKey == 'noactive':
+            active = [u for u in users if u.status == 'active']
+            all_users = users
+        else:
+            active = users
+            all_users = dc.get_users_list(status='all')['users']
+        counts = {'noroles': sum(1 for u in active if _filter_noroles(u)),
+                  'noapp': sum(1 for u in active if _filter_noapp(u)),
+                  'noactive': sum(1 for u in all_users if _filter_noactive(u))}
 
         new_users = [u for u in users if _filter(u)]
 
         return {'users': new_users,
-                'filterDesc': _filter.__doc__
+                'filterDesc': _filter.__doc__,
+                'filterKey': filterKey if filterKey in filters else 'noroles',
+                'counts': counts
                 }
 
     @dc.content
@@ -215,9 +269,19 @@ def register_content(dc):
         users = {u.id: u for u in dm.get_users()}
         pretty_datetime = dc.app.jinja_env.filters['pretty_datetime']
 
+        def _target(kwargs):
+            """ Id of the object of the operation (attrs['id'] or 'id'). """
+            if not isinstance(kwargs, dict):
+                return ''
+            attrs = kwargs.get('attrs')
+            value = attrs.get('id') if isinstance(attrs, dict) else kwargs.get('id')
+            return value if isinstance(value, (int, str)) else ''
+
         rows = []
         for log in logs:
             u = users.get(log.user_id)
+            # e.g. 'create_Booking' -> verb 'create', object 'Booking'
+            verb, _, obj = (log.name or '').partition('_')
             rows.append({
                 'id': log.id,
                 'timestamp': log.timestamp.isoformat() if log.timestamp else '',
@@ -225,12 +289,16 @@ def register_content(dc):
                 'user_name': u.name if u else '',
                 'username': u.username if u else '',
                 'name': log.name,
-                'args': str(log.args),
-                'kwargs': str(log.kwargs),
+                'args': json.dumps(log.args, default=str) if log.args else '',
+                'kwargs': json.dumps(log.kwargs, default=str) if log.kwargs else '',
                 'type': log.type,
+                'verb': verb if obj else '',
+                'object': obj or log.name,
+                'target': _target(log.kwargs),
             })
 
-        return {'rows': rows, 'n': n, 'n_options': [1000, 5000, 20000]}
+        return {'rows': rows, 'n': n, 'n_options': [1000, 5000, 20000],
+                'objects': sorted({r['object'] for r in rows if r['object']})}
 
     @dc.content
     def pages(**kwargs):
@@ -242,17 +310,20 @@ def register_content(dc):
         if not dc.app.dm.check_page_access(page_id):
             raise Exception('Invalid access')
 
+        # A markdown page (.md) is rendered inside a card; an .html page
+        # is a full template with its own header and layout.
         try:
-            template = dc.app.jinja_env.get_template(f'pages/{page_id}.md')
-        except jinja2.TemplateNotFound:
+            template = dc.app.jinja_env.select_template(
+                [f'pages/{page_id}.md', f'pages/{page_id}.html'])
+        except jinja2.TemplatesNotFound:
             raise Exception(f"Page '{page_id}' not found")
 
-        # Use the .md file modification time as the last update
+        # Use the page file modification time as the last update
         mtime = os.path.getmtime(template.filename)
 
         return {
             'page_id': page_id,
-            'page': 'pages/%s.md' % page_id,
+            'page': template.name,
             'page_updated': dt.datetime.fromtimestamp(mtime)
         }
 
@@ -275,7 +346,7 @@ def register_content(dc):
                 if value := w.get(key, ''):
                     t = Pretty.parse_datetime(value)
                     times.append(t)
-                    w[f'{key}_elapsed'] = f"({Pretty.elapsed(t, now=now)})"
+                    w[f'{key}_elapsed'] = Pretty.elapsed(t, now=now)
             # Status from the last connection or request to the server
             age = now - max(times) if times else None
             if age is not None and age < WORKER_ACTIVE_TIME:
@@ -349,9 +420,12 @@ def register_content(dc):
             'get_project_args': ppDict['args']
         }
 
-    def _get_project_widget_data(data, project_id, project_path, entry_extra=None):
+    def _get_project_widget_data(data, project_id, project_path, entry_extra=None,
+                                 can_edit=False):
         """ Add the data needed by the project widget (project_widget.html)
-        to the processing content data of a project. """
+        to the processing content data of a project. can_edit: if the
+        current user can change the project (otherwise the page is shown
+        read-only, the server checks it anyway). """
         pp = data['processing_project']
         pm = pp.project
         protocols = pp.get_workflow(widget=True)
@@ -364,7 +438,8 @@ def register_content(dc):
             "status": "active",
             "path": project_path,
             'protocols': protocols,
-            'tags': pm.getLabels()
+            'tags': pm.getLabels(),
+            'can_edit': bool(can_edit),
         }
 
         from emhub.data.widget_menu import get_widget_menu, fix_widget_menu_icons
@@ -400,7 +475,10 @@ def register_content(dc):
         # with open(f'project_{project_id}.json', 'w') as f:
         #     json.dump(project_details, f, indent=4)
 
-        return _get_project_widget_data(data, project_id, project_path, entry.extra)
+        from emhub.data.processing.permissions import can_edit_entry_processing
+        return _get_project_widget_data(
+            data, project_id, project_path, entry.extra,
+            can_edit=can_edit_entry_processing(dc.app.user, entry))
 
     @dc.content
     def session_workflow(**kwargs):
@@ -418,7 +496,10 @@ def register_content(dc):
         data = _get_project_widget_processing(session_id=session_id)
         project_path = data['processing_project'].path
         data['session'] = session
-        data = _get_project_widget_data(data, session_id, project_path)
+        from emhub.data.processing.permissions import can_edit_session_processing
+        data = _get_project_widget_data(
+            data, session_id, project_path,
+            can_edit=can_edit_session_processing(dc.app.user, session))
         # Links from the widget (e.g. the OTF dashboard) go to the session
         data['project_details']['session_id'] = session_id
         return data

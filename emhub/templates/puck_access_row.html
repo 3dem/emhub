@@ -1,6 +1,6 @@
 {# pi_id, level: current values (pi_id may be none for a new row) #}
 <tr class="puck-access-row">
-    <td class="w-75">
+    <td style="width: 62%; border-top: 0">
         <select class="puck-access-pi form-control" data-live-search="true" title="Select PI">
             {% for pi in pis %}
                 <option value="{{ pi.id }}" {% if pi.id == pi_id %}selected{% endif %}>
@@ -9,7 +9,7 @@
             {% endfor %}
         </select>
     </td>
-    <td>
+    <td style="border-top: 0">
         {% set level_help = {
             'read': 'only see content',
             'occupancy': 'also change gridboxes',
@@ -22,7 +22,7 @@
             {% endfor %}
         </select>
     </td>
-    <td class="align-middle">
+    <td class="align-middle" style="border-top: 0">
         <a href="javascript:void(0)" onclick="removePuckAccessRow(this)" title="Remove access">
             <i class="far fa-trash-alt text-danger"></i>
         </a>

@@ -508,9 +508,20 @@
    headerLayout
    ───────────────────────────────────────────── */
 
+/* The header layout follows the width of the widget, not of the window:
+   in EMhub the widget is narrower (sidebar, padding), with media queries
+   the one-row layout was used when it did not fit and the cards overlapped */
+.emflow-root .pp-headerContainer {
+  container-type: inline-size;
+  container-name: pp-header;
+}
+
+/* One row: search + tags, the protocols/workflows card centered in the
+   space left, view modes. Not "1fr auto 1fr": the equal side columns needed
+   twice the search + tags width (~1890px) and overlapped below it */
 .emflow-root .pp-headerRow {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 12px;
 }
@@ -731,7 +742,7 @@
    responsiveHeader
    ───────────────────────────────────────────── */
 
-@media (max-width: 1550px) {
+@container pp-header (max-width: 1400px) {
   .emflow-root .pp-headerRow {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
@@ -795,7 +806,7 @@
   }
 }
 
-@media (max-width: 600px) {
+@container pp-header (max-width: 600px) {
   .emflow-root .pp-headerRow {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
@@ -1596,6 +1607,15 @@
   padding: 1px 6px;
   border-radius: 999px;
   white-space: nowrap;
+  /* pale status colors (getStatusStyle): dark text in both themes, as the
+     table status badges */
+  color: #1f2937;
+  border: 1px solid rgba(15, 23, 42, 0.10);
+}
+
+.emflow-root.dark .pp-searchItemStatus {
+  color: #111827;
+  border-color: rgba(255, 255, 255, 0.10);
 }
 
 /* ─────────────────────────────────────────────
@@ -1964,4 +1984,124 @@
   font-size: 11px;
   color: #9ca3af;
   white-space: nowrap;
+}
+
+/* MUI inputs size their content box (height 1.4375em plus padding); the
+   global `* { box-sizing: border-box }` would collapse them where this file
+   comes after the emotion styles of a mount (EMhub adds emflow.css at the end
+   of <body>, after e.g. the dialog mounted by the tomo projects page). */
+.MuiInputBase-input {
+  box-sizing: content-box;
+}
+
+/* ─────────────────────────────────────────────
+   hostProjectHeader
+   ───────────────────────────────────────────── */
+
+/* With the host header (ProjectHeader.tsx) the header card and the canvas
+   panel sit on the host page: the roots have no background of their own */
+.emflow-root:has(.pp-hasProjectHeader) {
+  background-color: transparent;
+}
+
+.emflow-root .pp-canvasPanel {
+  background-color: var(--background);
+  border: 1px solid #e4e6ef;
+  border-radius: 10px;
+}
+
+.emflow-root.dark .pp-canvasPanel {
+  border-color: #1f2937;
+}
+
+/* Table view under the page header: the table is the whole canvas panel
+   (no inner card), with the colors of the header card */
+.emflow-root .pp-tableFull {
+  padding: 0;
+  background: #ffffff;
+}
+
+.emflow-root.dark .pp-tableFull {
+  background: #1f2937;
+}
+
+.emflow-root .pp-tableFull .pp-tableCard {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
+}
+
+.emflow-root .pp-tableFull .pp-thead {
+  background: #f7f8fb;
+}
+
+.emflow-root.dark .pp-tableFull .pp-thead {
+  background: #111827;
+}
+
+.emflow-root .pp-tableFull .pp-th {
+  padding: 0.6rem 1rem;
+  font-size: 12px;
+  font-weight: 600;
+  color: #71748d;
+  border-bottom: 1px solid #e4e6ef;
+}
+
+.emflow-root.dark .pp-tableFull .pp-th {
+  color: #9ca3af;
+  border-bottom-color: #374151;
+}
+
+.emflow-root .pp-tableFull .pp-td {
+  padding: 0.55rem 1rem;
+}
+
+.emflow-root .pp-tableFull .pp-tr+.pp-tr .pp-td {
+  border-top-color: #eef0f5;
+}
+
+.emflow-root.dark .pp-tableFull .pp-tr+.pp-tr .pp-td {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Process column: cluster job id, local process or schedule watcher (as
+   in the job card) */
+.emflow-root .pp-procPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 9999px;
+  background: #1f2937;
+  color: #f8fafc;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.emflow-root .pp-procPill svg {
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+.emflow-root button.pp-procPill {
+  cursor: pointer;
+}
+
+.emflow-root button.pp-procPill:hover {
+  background: #374151;
+}
+
+.emflow-root.dark .pp-procPill {
+  background: #020617;
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.35);
+}
+
+.emflow-root .pp-procNone {
+  color: #a3a6bb;
 }

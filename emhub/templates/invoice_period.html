@@ -3,7 +3,7 @@
     <!-- Header -->
     {% set period_label = (period.start, period.end)|pretty_quarter %}
     {% set title = "Period: " + period_label %}
-    {% set navigation = [('Admin', ''), ('Invoices', url_for('main', content_id='invoice_periods_list')), (period_label, '')] %}
+    {% set navigation = [('Invoices', url_for('main', content_id='invoice_periods_list')), (period_label, '')] %}
     {% include 'include_header.html' %}
 
     <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">

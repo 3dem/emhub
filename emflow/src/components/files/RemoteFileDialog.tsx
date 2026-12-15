@@ -135,6 +135,7 @@ type RemoteFileDialogProps = {
   mode?: RemoteFileDialogMode;
   defaultFilename?: string;
   filenameLabel?: string;
+  filenamePlaceholder?: string;
   confirmLabel?: string;
   closeOnPick?: boolean;
   busy?: boolean;
@@ -187,6 +188,7 @@ export default function RemoteFileDialog({
   mode = "select",
   defaultFilename = "",
   filenameLabel = "File name",
+  filenamePlaceholder = "protocols_export.json",
   confirmLabel,
   closeOnPick = true,
   busy = false,
@@ -563,25 +565,6 @@ export default function RemoteFileDialog({
     return joinRelPaths(cwdRel, entryName);
   };
 
-  /** buildPickPathForEntry */
-  const buildPickPathForEntry = (entry: RemoteEntry) => {
-    const absPath = normalizePosixPath(entry?.absPath || "");
-    if (absPath && isAbsolutePath(absPath)) return absPath;
-
-    const rawPath = normalizePosixPath(entry?.path || "");
-    if (rawPath && isAbsolutePath(rawPath)) return rawPath;
-
-    const relPath = buildRelPathForEntry(entry);
-    if (!relPath && browserRootAbs) return normalizePosixPath(browserRootAbs);
-
-    if (browserRootAbs) {
-      const root = normalizePosixPath(browserRootAbs).replace(/\/+$/g, "");
-      return relPath ? `${root}/${relPath}` : root;
-    }
-
-    return relPath;
-  };
-
   /** sameEntry */
   const sameEntry = (a: RemoteEntry | null | undefined, b: RemoteEntry | null | undefined) => {
     if (!a || !b) return false;
@@ -943,7 +926,9 @@ export default function RemoteFileDialog({
   const handleSelectEntry = (entry: RemoteEntry) => {
     setSelected(entry);
 
-    if (mode === "save" && !entry.isDir && entry.name) {
+    // save mode ("save as"): a file or folder of the current folder gives
+    // its name (e.g. an existing folder to reuse)
+    if (mode === "save" && entry.name && entry.name !== "..") {
       setSaveFilename(entry.name);
     }
 
@@ -1218,8 +1203,8 @@ export default function RemoteFileDialog({
   }, [items, filterText, sortDir]);
 
   useEffect(() => {
-  // autoSelectFirstVisibleEntry
-  if (!open || loading || error) return;
+  // autoSelectFirstVisibleEntry (not in save mode: it would set the name)
+  if (!open || loading || error || mode === "save") return;
 
   const firstVisible = visibleItems[0] ?? null;
 
@@ -1616,16 +1601,9 @@ export default function RemoteFileDialog({
     };
   };
 
-  const buildSaveDirectoryPath = () => {
-    if (!selected) return buildCurrentDirectoryPickPath();
-
-    const picked = buildPickPathForEntry(selected);
-    if (selected.isDir) return picked;
-
-    const normalized = normalizePosixPath(picked);
-    const parent = normalized.replace(/\/+$/g, "").replace(/\/[^/]+$/g, "");
-    return parent || buildCurrentDirectoryPickPath();
-  };
+  // save mode: always the current folder (a selected entry only gives the
+  // name; double-click a folder to save inside it)
+  const buildSaveDirectoryPath = () => buildCurrentDirectoryPickPath();
 
   return (
     <Dialog
@@ -1859,7 +1837,7 @@ export default function RemoteFileDialog({
             <input
               value={saveFilename}
               onChange={(e) => setSaveFilename(e.target.value)}
-              placeholder="protocols_export.json"
+              placeholder={filenamePlaceholder}
               className={styles.saveInput}
               aria-label={filenameLabel}
               disabled={busy}

@@ -1,90 +1,44 @@
+{# Raw pucks table (Data tables > Pucks): the pucks of the storage, read-only.
+   Pucks are changed in the Pucks page. #}
+{% import "raw_macros.html" as raw %}
 
-<div class="container-fluid dashboard-content">
-    <!-- Header -->
-    {% set title = "Raw Pucks List" %}
+<div class="container-fluid dashboard-content mp-page">
+    {% set title = "Pucks" %}
     {% include 'include_header.html' %}
-    {% set is_manager = current_user.is_manager %}
-    {% set is_admin = current_user.is_admin %}
 
-    <div class="row">
-
-        <h3>Testing select puck id (range {{ pucks_range }}): </h3>
-            <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-
-                {% include 'param_select_puck.html' %}
-            </div>
+    <div class="mp-bar">
+        <input type="search" id="rw-search" class="form-control" placeholder="Search code, label, dewar or cane" aria-label="Search the pucks">
+        <span class="mp-muted" id="rw-count"></span>
+        <span class="mp-spacer"></span>
+        <a href="{{ url_for_content('pucks', pucks_range='1-999') }}" class="mp-small">Open the Pucks page</a>
     </div>
 
-    <!-- table row -->
-    <div class="row">
-        <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-            <div class="card">
-                <div class="card-header">
-                    <h5 class="mb-0">Puck List</h5>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table id="sessions-table" class="table table-striped table-bordered" style="width:100%">
-                            <thead>
-                            <tr>
-                                <th>id</th>
-                                <th>code</th>
-                                <th>label</th>
-                                <th>color</th>
-
-                                <th>dewar</th>
-                                <th>cane</th>
-                                <th>position</th>
-                                <td>extra</td>
-
-                                {% if current_user.is_manager %}
-                                    <th>actions</th>
-                                {% endif %}
-                            </tr>
-                            </thead>
-                            <tbody>
-                            {% for p in storage.pucks() %}
-                                {% set cane = storage.get_cane(p.dewar, p.cane) %}
-                                {% set caneStr = cane['label'] if cane['label'] else p.cane %}
-                                <tr>
-                                    <td>{{ p['id'] }}</td>
-                                    <td>{{ p.code }}</td>
-                                    <td style="background-color: {{ p.color }}; color: white;">{{ p.label }}</td>
-                                    <td>{{ p.color }}</td>
-                                    <td>{{ p.dewar }}</td>
-{#                                    <td style="background-color: {{ cane['color'] }}; color: white;">{{ p.cane }}</td>#}
-                                    <td>{{ p.cane }}</td>
-                                    <td>{{ p.position }}</td>
-                                    <td>{{ p.extra|tojson }}</td>
-
-                                    {% if is_manager %}
-                                        <td>
-                                            <button class="btn btn-sm btn-outline-light" onclick="deleteSession({{ p.id }})">
-                                                <i class="far fa-trash-alt"></i></button>
-                                        </td>
-                                    {% endif %}
-                                </tr>
-                            {% endfor %}
-
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
+    <div class="mp-panel mp-flush">
+        <table id="rw-table" class="mp-table">
+            <thead>
+            <tr><th>Id</th><th>Code</th><th>Label</th><th>Dewar</th><th>Cane</th><th>Position</th><th>Extra</th></tr>
+            </thead>
+            <tbody>
+            {% for p in storage.pucks() %}
+                {% set cane = storage.get_cane(p.dewar, p.cane) %}
+                <tr>
+                    <td class="num">{{ p.id }}</td>
+                    <td class="mp-mono">{{ p.code or "" }}</td>
+                    <td><span class="rw-swatch" style="background: {{ p.color }}"></span>{{ p.label }}</td>
+                    <td>{{ p.dewar }}</td>
+                    <td>{{ cane['label'] if cane and cane['label'] else p.cane }}</td>
+                    <td class="num">{{ p.position }}</td>
+                    <td>{{ raw.json_cell(p.extra, 'Puck %s' % p.label) }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
     </div>
-    <!-- end table row -->
-
 </div>
 
+{{ raw.json_dialog() }}
 
 <script>
-
-(function(window, document, $, undefined) {
-"use strict";
-
-    $('.selectpicker').selectpicker();
-
-})(window, document, window.jQuery);
-
+    mpDataTable('#rw-table', {search: '#rw-search', count: '#rw-count', noun: 'pucks',
+                              dt: {order: [[0, 'asc']], columnDefs: [{targets: 6, orderable: false}]}});
 </script>

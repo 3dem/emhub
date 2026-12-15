@@ -1,0 +1,325 @@
+{# Body of an issue dialog (issue_report_entry.html in the Logbooks page and
+   issue_report_view.html, the entry report): the report on the left, the
+   history on the right. Staff add a row to the history (status, comment
+   and an optional picture) from the box under it. Without 'entry' it is
+   the form to log a new issue in 'logbook' (staff only).
+   Thumbnails open the picture in a larger view, Esc (or a click) closes it.
+   Data from issue_report_view / issue_report_entry in dc_issues.py. #}
+{% import "entry_macros.html" as macros %}
+{% set uid = 'ird-' ~ (entry.id if entry else 'new') %}
+{% set staff_issue = (not entry) or issue.staff %}
+
+<style>
+.ird { color: #3d405c; font-size: 14px; }
+.ird-col { min-width: 0; }
+.ird-h { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin-bottom: 8px; }
+.ird-panel { border: 1px solid #e4e6ef; border-radius: 10px; background: #fff; padding: 14px 16px; }
+.ird-dl { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; margin: 0; }
+.ird-dl dt { font-weight: 500; color: #71748d; }
+.ird-dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ird-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 5px; flex: 0 0 9px; }
+.ird-critical { background: #d6202f; } .ird-high { background: #3d405c; } .ird-medium { background: #8a8ea3; }
+.ird-low { background: #c9ccd8; } .ird-solved { background: transparent; border: 1.5px solid #2e9d5b; }
+.ird-new { background: #eef0ff; color: #3f4fe0; font-weight: 600; border-radius: 999px; padding: 1px 9px; font-size: 12px; }
+.ird-tag { background: #f0f1f6; border-radius: 999px; padding: 1px 9px; font-size: 12px; margin-right: 4px; }
+.ird-hist { max-height: 46vh; overflow-y: auto; }
+.ird-row { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid #f0f1f6; }
+.ird-row:first-child { border-top: 0; padding-top: 0; }
+.ird-meta { font-size: 12px; color: #71748d; }
+.ird-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ird-thumb { width: 96px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid #e4e6ef; cursor: zoom-in; flex: 0 0 96px; }
+.ird-thumb:hover { border-color: #5969ff; }
+.ird-photos .ird-thumb { width: 132px; height: 88px; flex-basis: 132px; }
+.ird-file { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #e4e6ef; border-radius: 6px; padding: 4px 9px;
+    font-size: 12px; color: #3d405c; max-width: 180px; height: fit-content; }
+.ird-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ird-composer { background: #f8f9fc; border: 1px solid #e4e6ef; border-radius: 10px; padding: 12px 14px; margin-top: 12px; }
+.ird-pill { border: 1px solid #d5d8e3; background: #fff; border-radius: 999px; padding: 2px 11px; font-size: 13px; color: #3d405c;
+    display: inline-flex; align-items: center; }
+.ird-pill.active { border-color: #5969ff; background: #eef0ff; color: #3f4fe0; font-weight: 600; }
+.ird-pick { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.ird-pick img { width: 48px; height: 32px; object-fit: cover; border-radius: 4px; }
+.ird-lightbox { position: fixed; inset: 0; z-index: 3000; background: rgba(20, 22, 35, .86); display: none;
+    align-items: center; justify-content: center; flex-direction: column; cursor: zoom-out; }
+.ird-lightbox img { max-width: 92vw; max-height: 84vh; border-radius: 6px; box-shadow: 0 10px 40px rgba(0,0,0,.5); background: #fff; }
+.ird-lightbox .ird-lb-cap { color: #fff; margin-top: 10px; font-size: 13px; }
+</style>
+
+{% macro attachment(f, label) -%}
+    {%- if f and f.thumb -%}
+        <img class="ird-thumb" src="{{ f.thumb }}" alt="{{ f.name }}" title="{{ f.name }}"
+             data-full="{{ f.url }}" data-caption="{{ label }}">
+    {%- elif f -%}
+        <a class="ird-file" href="{{ f.url }}" target="_blank" title="{{ f.name }}">
+            <i class="far {{ 'fa-file-pdf text-danger' if f.ext == 'pdf' else 'fa-file' }}"></i><span>{{ f.name }}</span></a>
+    {%- endif -%}
+{%- endmacro %}
+
+<div class="ird" id="{{ uid }}">
+    <div class="row">
+        {# ---------------- Left: the report (or the new issue form) ---------------- #}
+        <div class="col-lg-5 ird-col mb-3 mb-lg-0">
+            {% if not entry %}
+                <div class="ird-h">New issue</div>
+                <div class="ird-panel">
+                    <div class="form-group">
+                        <label class="ird-meta mb-1" for="{{ uid }}-title">Title</label>
+                        <input type="text" class="form-control" id="{{ uid }}-title" maxlength="256"
+                               placeholder="e.g. Nitrogen filling failed for column dewar">
+                    </div>
+                    <div class="form-group">
+                        <label class="ird-meta mb-1" for="{{ uid }}-desc">Notes</label>
+                        <textarea class="form-control" id="{{ uid }}-desc" rows="5"
+                                  placeholder="What happened, ticket numbers, who is involved..."></textarea>
+                    </div>
+                    <div class="ird-meta mb-1">Tags</div>
+                    <div class="d-flex flex-wrap" style="gap: 6px">
+                        {% for t in tags %}
+                            <button type="button" class="ird-pill ird-tagpick" data-tag="{{ t }}">{{ t }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+            {% else %}
+                <div class="ird-h">{{ 'Details' if staff_issue else 'Report' }}</div>
+                <div class="ird-panel">
+                    <dl class="ird-dl">
+                        <dt>{{ 'Logged by' if staff_issue else 'Reported by' }}</dt>
+                        <dd>{{ reporter.name if reporter else '—' }}
+                            {% if not staff_issue and reporter %}
+                                {% set pi = reporter.get_pi() %}
+                                {% if reporter.email %}<div class="ird-meta">{{ reporter.email }}{% if pi and pi != reporter %} · PI {{ pi.name }}{% endif %}</div>{% endif %}
+                            {% endif %}</dd>
+                        <dt>Date</dt><dd>{{ entry.date|pretty_datetime }}</dd>
+                        {% if not staff_issue %}
+                            {% if data.contact %}<dt>Where to find them</dt><dd>{{ data.contact }}</dd>{% endif %}
+                            {% if booking %}
+                                <dt>Booking</dt>
+                                <dd>{{ booking.title }}<div class="ird-meta">{{ booking|booking_span }}{% if booking.owner %}, {{ booking.owner.name }}{% endif %}</div></dd>
+                            {% endif %}
+                            {% if session %}
+                                <dt>Session</dt>
+                                <dd><a href="{{ url_for_content('session_details', session_id=session.id) }}" target="_blank">{{ session.name }}</a></dd>
+                            {% endif %}
+                            <dt>Problem area</dt>
+                            <dd>{{ area.label or data.problem_area }}
+                                {% if area.staff_only %}<span class="badge badge-warning">staff action only</span>{% endif %}</dd>
+                            {% if symptoms %}
+                                <dt>Symptoms</dt>
+                                <dd>{% for s in symptoms %}<span class="ird-tag">{{ s }}</span>{% endfor %}</dd>
+                            {% endif %}
+                        {% endif %}
+                        {% if data.tags %}
+                            <dt>Tags</dt><dd>{% for t in data.tags %}<span class="ird-tag">{{ t }}</span>{% endfor %}</dd>
+                        {% endif %}
+                        {% if entry.description %}
+                            <dt>Notes</dt><dd class="ird-text">{{ entry.description }}</dd>
+                        {% endif %}
+                        {% if tried %}
+                            <dt>Checks done</dt>
+                            <dd><ul class="pl-3 mb-0">{% for t in tried %}<li>{{ t }}</li>{% endfor %}</ul></dd>
+                        {% endif %}
+                    </dl>
+                    {% if photos %}
+                        <div class="ird-meta mt-3 mb-1">Photos</div>
+                        <div class="d-flex flex-wrap ird-photos" style="gap: 8px">
+                            {% for p in photos %}{{ attachment(p, 'Photo ' ~ loop.index ~ ' of the report') }}{% endfor %}
+                        </div>
+                    {% endif %}
+                </div>
+            {% endif %}
+        </div>
+
+        {# ---------------- Right: history and the new row ---------------- #}
+        <div class="col-lg-7 ird-col">
+            <div class="ird-h">History{% if entry %} · {{ actions|length }}{% endif %}</div>
+            {% if entry %}
+                <div class="ird-panel ird-hist">
+                    {% for a in actions %}
+                        <div class="ird-row">
+                            <div style="flex: 1 1 auto; min-width: 0">
+                                <div class="d-flex align-items-center flex-wrap" style="gap: 2px 10px">
+                                    <span class="d-inline-flex align-items-center font-weight-bold">
+                                        <span class="ird-dot ird-{{ a.status }}"></span>{{ a.status }}</span>
+                                    <span class="ird-meta">{{ a.date }} · {{ a.user_name or '—' }}</span>
+                                </div>
+                                {% if a.action %}<div class="ird-text mt-1">{{ a.action }}</div>{% endif %}
+                            </div>
+                            {{ attachment(a.file, a.date ~ ' · ' ~ (a.user_name or '') ~ ' · ' ~ a.status) }}
+                        </div>
+                    {% else %}
+                        <div class="ird-meta">No history yet.</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+            {% if is_manager %}
+                <div class="ird-composer">
+                    <div class="d-flex flex-wrap align-items-center mb-2" style="gap: 6px">
+                        <span class="ird-meta mr-1">Status</span>
+                        {% set current = (issue.status if entry else '') or 'medium' %}
+                        {% for s in statuses %}
+                            <button type="button" class="ird-pill ird-status{{ ' active' if s == current }}" data-status="{{ s }}">
+                                <span class="ird-dot ird-{{ s }}"></span>{{ s }}</button>
+                        {% endfor %}
+                        <input type="text" class="form-control form-control-sm ml-auto ird-date" style="width: 110px"
+                               value="{{ today }}" title="Date of this row (YYYY/MM/DD)" aria-label="Date">
+                    </div>
+                    <textarea class="form-control ird-note" rows="2"
+                              placeholder="{{ 'What happened first, or what was done' if not entry else ('Comment: what was done' ~ ('' if staff_issue else ', the reporter gets it by email')) }}"></textarea>
+                    <div class="d-flex flex-wrap align-items-center mt-2" style="gap: 8px">
+                        <label class="btn btn-sm btn-outline-secondary mb-0">
+                            <i class="fas fa-camera mr-1"></i>Add picture
+                            <input type="file" class="ird-file-input" hidden></label>
+                        <span class="ird-pick ird-meta"></span>
+                        <span class="ml-auto"></span>
+                        {% if entry %}
+                            <button type="button" class="btn btn-sm btn-outline-secondary"
+                                    onclick="showEntryForm({{ entry.id }}, {{ entry.project_id }})" title="Edit all the fields and history rows">
+                                <i class="fas fa-edit mr-1"></i>Edit fields</button>
+                            {% if issue.status != 'solved' %}
+                                <button type="button" class="btn btn-sm btn-outline-success ird-act" data-kind="resolve">
+                                    <i class="fas fa-check-double mr-1"></i>Resolve</button>
+                            {% endif %}
+                            <button type="button" class="btn btn-sm btn-primary ird-act" data-kind="update">
+                                <i class="fas fa-plus mr-1"></i>Add update</button>
+                        {% else %}
+                            <button type="button" class="btn btn-sm btn-primary ird-act" data-kind="create">
+                                <i class="fas fa-plus mr-1"></i>Create issue</button>
+                        {% endif %}
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="ird-lightbox" role="dialog" aria-label="Picture"><img alt=""><div class="ird-lb-cap"></div></div>
+</div>
+
+<script>
+(function ($) {
+    var box = $('#{{ uid }}');
+    var lightbox = box.find('.ird-lightbox');
+
+    // ---------------- Larger view of the pictures ----------------
+    function closeLightbox() {
+        lightbox.css('display', 'none').find('img').attr('src', '');
+    }
+    box.on('click', '.ird-thumb', function () {
+        lightbox.find('img').attr('src', $(this).data('full'));
+        lightbox.find('.ird-lb-cap').text($(this).data('caption') || '');
+        lightbox.css('display', 'flex');
+    });
+    lightbox.on('click', closeLightbox);
+    // Esc closes the picture if it is open, otherwise the dialog (the
+    // entry modal has data-keyboard="false" for the other entry forms), but
+    // not while another dialog is on top (e.g. an error message).
+    // Handled before the modal gets the event (capture phase).
+    if (box[0].irdKeyHandler === undefined) {
+        box[0].irdKeyHandler = function (e) {
+            if (!document.body.contains(box[0])) {
+                document.removeEventListener('keydown', box[0].irdKeyHandler, true);
+                return;
+            }
+            if (e.key !== 'Escape') return;
+            var modal = box.closest('.modal');
+            if (lightbox.css('display') !== 'none') {
+                closeLightbox();
+            } else if (modal.hasClass('show') && !$('.modal.show').not(modal).length) {
+                modal.modal('hide');
+            } else {
+                return;
+            }
+            e.stopPropagation();
+            e.preventDefault();
+        };
+        document.addEventListener('keydown', box[0].irdKeyHandler, true);
+    }
+
+    {% if is_manager %}
+    // ---------------- New history row ----------------
+    var entry = {{ ({'id': entry.id, 'type': entry.type, 'project_id': entry.project_id, 'title': entry.title,
+                    'description': entry.description or ''} if entry else
+                   {'type': 'issue_report', 'project_id': logbook.id})|tojson }};
+    var data = {{ (data if entry else {'origin': 'staff', 'actions': []})|tojson }};
+    var current = {{ (issue.status if entry else '')|tojson }};
+    var status = box.find('.ird-status.active').data('status');
+    var fileInput = box.find('.ird-file-input');
+
+    box.find('.ird-status').on('click', function () {
+        box.find('.ird-status').removeClass('active');
+        status = $(this).addClass('active').data('status');
+    });
+    box.find('.ird-tagpick').on('click', function () { $(this).toggleClass('active'); });
+
+    function showPicked() {
+        var f = fileInput[0].files[0], pick = box.find('.ird-pick').empty();
+        if (!f) return;
+        if (f.type && f.type.indexOf('image/') === 0)
+            pick.append($('<img alt="">').attr('src', URL.createObjectURL(f)));
+        pick.append($('<span>').text(f.name)).append(
+            $('<a href="#" class="text-muted" title="Remove"><i class="fas fa-times"></i></a>').on('click', function (e) {
+                e.preventDefault(); fileInput.val(''); showPicked();
+            }));
+    }
+    fileInput.on('change', showPicked);
+
+    function reopen(id) {
+        if (typeof updateEntries === 'function' && document.getElementById('logbooks-entries-content'))
+            updateEntries();
+        showEntryDialog(id, entry.project_id, null, 'view');
+    }
+
+    box.find('.ird-act').on('click', function () {
+        var kind = $(this).data('kind');
+        var note = box.find('.ird-note').val().trim();
+        var file = fileInput[0].files[0];
+        var rowStatus = kind === 'resolve' ? 'solved' : status;
+        var attrs = $.extend({}, entry);
+
+        if (kind === 'create') {
+            attrs.title = box.find('#{{ uid }}-title').val().trim();
+            attrs.description = box.find('#{{ uid }}-desc').val().trim();
+            if (!attrs.title) { showError('Please write a title for the issue.'); return; }
+            data.tags = box.find('.ird-tagpick.active').map(function () { return $(this).data('tag'); }).get();
+            attrs.date = new Date().toISOString();
+        } else if (kind === 'update' && !note && !file && rowStatus === current) {
+            showError('Write a comment, change the status or add a picture.');
+            return;
+        }
+        var action = note;
+        if (kind === 'resolve')
+            action = 'Resolved' + (note ? ': ' + note : '');
+        else if (!action && kind === 'create')
+            action = 'Logged';
+        else if (!action)
+            action = rowStatus !== current ? 'Status changed to ' + rowStatus : (file ? 'Picture added' : '');
+
+        var newData = $.extend(true, {}, data);
+        var row = {date: box.find('.ird-date').val().trim(), status: rowStatus,
+                   user: String({{ current_user.id }}), action: action};
+        var formData = new FormData();
+        if (file) {
+            // Entry files are stored by name: one name for each row
+            row.image_file = 'row' + (newData.actions.length + 1) + '_' + file.name.replace(/[^\w.\-]+/g, '_');
+            formData.append('{{ "upload_file" }}', file, row.image_file);
+        }
+        newData.actions = (newData.actions || []).concat([row]);
+        attrs.extra = {data: newData};
+        formData.append('attrs', JSON.stringify(attrs));
+
+        box.find('.ird-act').prop('disabled', true);
+        send_ajax_form(kind === 'create' ? Api.urls.entry.create : Api.urls.entry.update, formData, function (response) {
+            if (response.entry) {
+                reopen(response.entry.id);
+            } else {
+                box.find('.ird-act').prop('disabled', false);
+                showError(response.error || 'Unexpected response from the server.');
+            }
+        }, function () {
+            box.find('.ird-act').prop('disabled', false);
+            showError('The update could not be sent, please try again.');
+        });
+    });
+    {% endif %}
+})(window.jQuery);
+</script>

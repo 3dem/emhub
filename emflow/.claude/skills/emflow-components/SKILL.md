@@ -80,6 +80,8 @@ src/index.tsx      registry of mountable components, mount(), mountProjectPage()
    MUI theme must be created with `useEmflowMuiTheme()` to keep that.
    Components mounted on their own (VolumeViewer, Plot...) must not use the
    Radix dialogs of `components/ui` (only ProjectPage renders their portal root).
+   Exception: `files/RemoteFileDialog` creates `#emflow-portal-root` itself when
+   missing (CreateTomoProjectDialog uses it, hiding its MUI dialog meanwhile).
 4. **Use the constants.** `ROOT_CLASS` / `PORTAL_ROOT_ID` from
    `src/widget/constants.ts`, never literal class names or ids.
 5. **One bundle, two files.** Workers are imported with `?worker&inline`,

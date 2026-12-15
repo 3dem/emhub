@@ -6,7 +6,9 @@
         {% if 'params' in definition %}
 
             {% set params = definition['params'] %}
+            <div class="dynamic-params">
             {% include 'dynamic_form_params.html' %}
+            </div>
 
         {% else %}
 

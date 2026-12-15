@@ -610,6 +610,93 @@ def register_tools(mcp, client, allow_admin=False):
                 attrs[k] = v
         return client.call('create_tomo_project', attrs=attrs, key='entry')
 
+    @mcp.tool(annotations=WRITE)
+    def processing_create_project_from_jobs(run_ids: list[str],
+                                            processing_path: str,
+                                            title: Optional[str] = None,
+                                            description: Optional[str] = None,
+                                            project_id: Optional[int] = None,
+                                            session_id: Optional[int] = None,
+                                            entry_id: Optional[int] = None,
+                                            path: Optional[str] = None
+                                            ) -> dict:
+        """ Create a new tomography processing project (a 'tomo_processing'
+        entry) from some jobs of a project, to go on processing them apart
+        from it. The new project has links to the folders of these jobs,
+        with the same ids, read-only there (they can be duplicated); new
+        jobs there can use them. While it uses them, they can not be
+        changed or deleted in this project (see processing_release_export).
+        The jobs must have succeeded and include all the jobs they need
+        (the error lists the missing ones). Needs edit rights on this
+        project.
+
+        Args:
+            run_ids: Ids of the jobs.
+            processing_path: Folder of the new project, absolute or ~ path
+                on the EMhub server; it must not exist (its parent must).
+            title: Optional title, the folder name is shown without it.
+            description: Optional description.
+            project_id: EMhub project to add the entry to, by default the
+                'Default Project for tomo_processing entries' of the user.
+            session_id, entry_id, path: Project selector of the source,
+                provide one.
+
+        Returns:
+            {'entry': the new entry (select it later with entry_id)}.
+        """
+        attrs = {'run_ids': run_ids, 'processing_path': processing_path}
+        for k, v in [('title', title), ('description', description),
+                     ('project_id', project_id)]:
+            if v is not None:
+                attrs[k] = v
+        result = _workflow_call('create_project_from_jobs',
+                                _project_selector(session_id, entry_id, path),
+                                **attrs)
+        return {'entry': result['entry']}
+
+    @mcp.tool(annotations=READ)
+    def processing_get_job_links(session_id: Optional[int] = None,
+                                 entry_id: Optional[int] = None,
+                                 path: Optional[str] = None) -> dict:
+        """ Jobs of a project shared with other projects (see
+        processing_create_project_from_jobs).
+
+        Args:
+            session_id, entry_id, path: Project selector, provide one.
+
+        Returns:
+            {'imported': {job id: {id, source, locked, project}}, read-only
+            links to the jobs of another project (locked: that project
+            still keeps them unchanged), 'exported': {job id: [{id, target,
+            project}]}, the other projects that use them (export ids for
+            processing_release_export)}; project is {path, entry_id, title}.
+        """
+        return _workflow_call('get_job_links',
+                              _project_selector(session_id, entry_id, path))
+
+    @mcp.tool(annotations=WRITE)
+    def processing_release_export(export_id: str,
+                                  session_id: Optional[int] = None,
+                                  entry_id: Optional[int] = None,
+                                  path: Optional[str] = None) -> dict:
+        """ Release an export of a project (an id from
+        processing_get_job_links): its jobs can be changed or deleted again
+        in this project, which might break the other project (it keeps its
+        read-only links to them). Not needed when the other project, or
+        its links, were deleted: they are released automatically.
+
+        Args:
+            export_id: Id of the export.
+            session_id, entry_id, path: Project selector, provide one.
+
+        Returns:
+            {'released': export_id}.
+        """
+        result = _workflow_call('release_export',
+                                _project_selector(session_id, entry_id, path),
+                                export_id=export_id)
+        return {'released': result['released']}
+
     # ------------------------- Job tools ----------------------------------
     @mcp.tool(annotations=WRITE)
     def processing_save_job(params: dict,

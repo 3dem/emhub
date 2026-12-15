@@ -43,6 +43,10 @@ from werkzeug.security import generate_password_hash
 from werkzeug.security import check_password_hash as werkzeug_check_password_hash
 
 
+# User 'extra' keys never sent outside (see User.json)
+SECRET_EXTRA_KEYS = {'reset_token'}
+
+
 def check_password_hash(pwhash, password):
     """ Check the password, also accepting 'sha256$salt$hash' entries created
     with Werkzeug < 3.0 (that method was removed in Werkzeug 3.0). """
@@ -297,7 +301,14 @@ def create_data_models(dm):
             return '<User {}>'.format(self.username)
 
         def json(self):
-            return dm.json_from_object(self)
+            # Never send the password hash or a pending password reset
+            # token outside (anyone holding the token can set the password)
+            d = dm.json_from_object(self)
+            d.pop('password_hash', None)
+            if isinstance(d.get('extra'), dict):
+                d['extra'] = {k: v for k, v in d['extra'].items()
+                              if k not in SECRET_EXTRA_KEYS}
+            return d
 
         @property
         def is_developer(self):
@@ -332,7 +343,10 @@ def create_data_models(dm):
 
         @property
         def is_independent(self):
-            return 'independent' in self.roles
+            """ Independent on at least one instrument. Independence is
+            set per instrument (extra 'independent_resources'), there is
+            no global 'independent' role anymore. """
+            return bool(self.independent_resources)
 
         @property
         def is_application_manager(self):
@@ -476,13 +490,25 @@ def create_data_models(dm):
         def independent_resources(self, value):
             self.__setExtra('independent_resources', value)
 
+        @property
+        def restricted_resources(self):
+            """ Instruments (resource ids) that this user is restricted to
+            book. Empty means no restriction. """
+            return self.__getExtra('restricted_resources', [])
+
+        @restricted_resources.setter
+        def restricted_resources(self, value):
+            self.__setExtra('restricted_resources', value)
+
+        def can_book_resource(self, resource_id):
+            """ False if the user is restricted to other instruments. """
+            restricted = self.restricted_resources
+            return not restricted or resource_id in restricted
+
         def is_independent_for(self, resource_id):
-            """ Return True if the user is independent for the given resource.
-            Users with the global 'independent' role are independent for
-            all resources. (Not named 'is_independent' to avoid overriding
-            the role-based property above.)
-            """
-            return self.is_independent or resource_id in self.independent_resources
+            """ Return True if the user is independent for the given resource
+            (listed in the user's 'independent_resources'). """
+            return resource_id in self.independent_resources
 
     class Template(Base):
         """ Classes used as template to create Applications.
@@ -1060,11 +1086,29 @@ def create_data_models(dm):
 
         @property
         def owner_id(self):
+            """ Session owner: extra['owner_id'] (set when the session is
+            created, e.g. a lab member creating it from another member's
+            booking) or the booking owner (older sessions). """
+            if oid := int(self.__getExtra('owner_id', 0) or 0):
+                return oid
             return self.booking.owner_id if self.booking else None
 
         @property
         def owner(self):
+            if oid := int(self.__getExtra('owner_id', 0) or 0):
+                if u := dm.get_user_by(id=oid):
+                    return u
             return self.booking.owner if self.booking else None
+
+        @property
+        def sample_id(self):
+            """ Id of the 'sample' entry (of the session project). """
+            return int(self.__getExtra('sample_id', 0) or 0)
+
+        @property
+        def sample(self):
+            sid = self.sample_id
+            return dm.get_entry_by(id=sid) if sid else None
 
         @property
         def project_id(self):
@@ -1504,23 +1548,66 @@ def create_data_models(dm):
                 'percentage': round(len(self.gridboxes()) / self.max_gridboxes() * 100, 1)
             }
 
-        # Match PuckCanvasView in emhub_charts.js
-        GRIDBOX_COLOR_UNUSED = '#adb5bd'
-        GRIDBOX_COLOR_USED = '#28a745'
-        GRIDBOX_COLOR_RESERVED = '#fd7e14'
-        GRIDBOX_COLOR_SHIPPING = '#6f42c1'
+        # Gridbox states shown in the Pucks page (CSS classes 'pk-<state>')
+        GRIDBOX_EMPTY = 'empty'
+        GRIDBOX_STORED = 'stored'
+        GRIDBOX_RESERVED = 'reserved'
+        GRIDBOX_SHIPPING = 'shipping'
 
-        def gridbox_fill_color(self, position):
-            """Fill color for a gridbox slot (same convention as puck canvas)."""
+        def gridbox_status(self, position):
+            """ State of a gridbox position: empty, stored, reserved or
+            shipping (any other status value means stored). """
             gridbox = self.get_gridbox(position)
             if not gridbox:
-                return self.GRIDBOX_COLOR_UNUSED
-            status = str(gridbox.get('status', '')).lower()
-            if status == 'reserved':
-                return self.GRIDBOX_COLOR_RESERVED
-            if status == 'shipping':
-                return self.GRIDBOX_COLOR_SHIPPING
-            return self.GRIDBOX_COLOR_USED
+                return self.GRIDBOX_EMPTY
+            status = str(gridbox.get('status') or '').lower()
+            if status in (self.GRIDBOX_RESERVED, self.GRIDBOX_SHIPPING):
+                return status
+            return self.GRIDBOX_STORED
+
+        # Rows of gridboxes in the physical puck, numbered left to right
+        # and top to bottom
+        MAP_LAYOUT = [2, 3, 4, 3]
+        # Notches in the puck rim, between these pairs of gridboxes
+        MAP_NOTCHES = [(2, 5), (5, 9), (1, 3), (3, 6), (10, 11), (11, 12)]
+
+        def map_layout(self):
+            """ Geometry of the puck map, in % of the puck diameter.
+
+            Gridboxes are packed in hexagonal rows (MAP_LAYOUT) with the
+            same gap between them and to the rim. Returns a dict with
+            'slots' (position, left, top, size) and 'notches' (left, top,
+            size) of the circles to draw.
+            """
+            R, gap = 50.0, 50.0 * 8 / 141  # 8 px gap in a 282 px puck
+            # The farthest centre is 1.531 c away (c: centre to centre step)
+            c = (R - gap / 2) / (1.531 + 0.5)
+            r = (c - gap) / 2
+            v = c * math.sqrt(3) / 2
+            dy = -0.14 * c  # centre the 2-3-4-3 rows vertically
+            centres = []
+            for row, n in enumerate(self.MAP_LAYOUT):
+                for col in range(n):
+                    centres.append((R + (col - (n - 1) / 2) * c,
+                                    R + (row - 1.5) * v + dy))
+            centres = centres[:self.max_gridboxes()]
+
+            def _circle(x, y, radius):
+                return {'left': round(x - radius, 2), 'top': round(y - radius, 2),
+                        'size': round(2 * radius, 2)}
+
+            slots = [dict(_circle(x, y, r), position=i + 1)
+                     for i, (x, y) in enumerate(centres)]
+            notches = []
+            for a, b in self.MAP_NOTCHES:
+                if b <= len(centres):
+                    angles = [math.atan2(centres[i - 1][1] - R, centres[i - 1][0] - R)
+                              for i in (a, b)]
+                    t = math.atan2(sum(map(math.sin, angles)),
+                                   sum(map(math.cos, angles)))
+                    notches.append(_circle(R + R * math.cos(t),
+                                           R + R * math.sin(t), r / 2))
+            return {'slots': slots, 'notches': notches}
 
     class PuckStorage:
         """ Simple class to organize pucks access. """
@@ -1535,6 +1622,14 @@ def create_data_models(dm):
             self._dewars = {d['id']: d for d in self._config.get('dewars', [])}
             for dewar in self._dewars.values():
                 dewar['canes_dict'] = {c['id']: c for c in dewar.get('canes', [])}
+            # Words used for dewars and canes in the UI (e.g. 'Rack'), from
+            # the optional "labels" of config:dewars, e.g.
+            # {"dewar": "Dewar", "dewars": "Dewars", "cane": "Rack", "canes": "Racks"}
+            labels = self._config.get('labels') or {}
+            self.dewar_word = labels.get('dewar') or 'Dewar'
+            self.dewars_word = labels.get('dewars') or (self.dewar_word + 's')
+            self.cane_word = labels.get('cane') or 'Cane'
+            self.canes_word = labels.get('canes') or (self.cane_word + 's')
 
             def _locKey(p):
                 return p.dewar * 10000 + p.cane * 100 + p.position
@@ -1560,6 +1655,11 @@ def create_data_models(dm):
                 #     cane = dict(puck.extra.get('cane', {}))
                 #     last_cane = cane['id'] = c
                 #     dewar['canes'][c] = cane
+
+        def words(self):
+            """ Words used for dewars and canes (singular and plural). """
+            return {'dewar': self.dewar_word, 'dewars': self.dewars_word,
+                    'cane': self.cane_word, 'canes': self.canes_word}
 
         def __validateLoc(self, d, c=None):
             if dewar := self._dewars.get(d, None):
@@ -1691,11 +1791,36 @@ def create_data_models(dm):
                 occupied.add(self.__puckLoc(puck))
             return occupied
 
-        @staticmethod
-        def dewar_display_label(dewar):
-            """Return configured dewar label or default 'Dewar {id}'."""
-            d_id = dewar['id']
-            return dewar.get('label') or ('Dewar %s' % d_id)
+        def cane_display_label(self, cane):
+            """ Canes are named by the cane word and their id, e.g. 'Rack 3'
+            (an old 'label' in config:dewars is ignored). """
+            return '%s %s' % (self.cane_word, cane['id'])
+
+        def next_dewar_id(self):
+            """ Return a new dewar id, not used by any dewar. """
+            return max(self._dewars, default=0) + 1
+
+        def usage(self):
+            """ Pucks and gridboxes used / total of the visible pucks. """
+            used = total = n = 0
+            for puck in self.visible_pucks():
+                usage = puck.gridboxes_usage()
+                used += usage['used']
+                total += usage['max']
+                n += 1
+            return {'pucks': n, 'used': used, 'max': total,
+                    'percentage': round(used / total * 100) if total else 0}
+
+        def puck_labs(self, puck):
+            """ Return [(pi, level)] of the labs with access to the puck. """
+            if not hasattr(self, '_pis'):
+                self._pis = {u.id: u for u in dm.get_users() if u.is_pi}
+            return [(self._pis[pi_id], level)
+                    for pi_id, level in puck.access().items() if pi_id in self._pis]
+
+        def dewar_display_label(self, dewar):
+            """Return configured dewar label or default '<dewar word> {id}'."""
+            return dewar.get('label') or ('%s %s' % (self.dewar_word, dewar['id']))
 
         def location_options(self, puck_id=None, max_position=12):
             """Build select options for empty slots (and the puck's current slot)."""
@@ -1706,7 +1831,7 @@ def create_data_models(dm):
                 dewar_label = self.dewar_display_label(dewar)
                 for cane in dewar['canes']:
                     c_id = cane['id']
-                    cane_label = cane.get('label') or ('cane %s' % c_id)
+                    cane_label = self.cane_display_label(cane)
                     for position in range(1, max_position + 1):
                         if (d_id, c_id, position) in occupied:
                             continue
@@ -1753,10 +1878,10 @@ def create_data_models(dm):
                     if loc in occupied and loc != current:
                         continue
                     if loc == current:
-                        cane = canes_dict.get(position, {})
-                        cane_label = cane.get('label') or ('cane %s' % position)
+                        cane = canes_dict.get(position, {'id': position})
+                        cane_label = self.cane_display_label(cane)
                     else:
-                        cane_label = 'cane %s' % position
+                        cane_label = self.cane_display_label({'id': position})
                     options.append({
                         'value': self.cane_location_value(d_id, position),
                         'label': '%s / %s' % (dewar_label, cane_label),

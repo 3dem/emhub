@@ -1,198 +1,175 @@
-<!-- Computing resources used by the jobs of a processing project,
-     opened from the project widget: Workflow > Computing Summary.
-     Clicking a row opens the job dialog of the protocol cards (EMFlow
-     'JobInspector'): where the job runs, its process or cluster job,
-     schedule log and resource usage of its profiled runs. -->
-{% set title = "Computing Summary" %}
+{# Computing resources used by the jobs of a processing project, opened
+   from the project widget: Workflow > Computing Summary. Clicking a row
+   opens the job dialog of the protocol cards (EMFlow 'JobInspector'): where
+   the job runs, its process or cluster job, schedule log and resource usage
+   of its profiled runs. #}
+{% set title = "Computing summary" %}
 {% set about = processing_path %}
 {% set navigation = [('Processing Dashboard', url_for_content('processing_dashboard')),
-                     ('Computing Summary', '')] %}
+                     ('Computing summary', '')] %}
 
 {% macro fmt(value, digits=1) -%}
     {{ ('%0.' ~ digits ~ 'f')|format(value) if value is not none else '-' }}
 {%- endmacro %}
 
+{# A graphics card (Font Awesome 5.0 has no GPU icon): board, fan, bracket, PCIe contacts #}
+{% macro gpu_icon() -%}
+<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" style="width: 1.15em; height: 1.15em; flex: none"
+     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 5v14"/><rect x="4" y="7" width="18" height="10" rx="1.5"/>
+    <circle cx="10" cy="12" r="3"/><circle cx="10" cy="12" r="0.6" fill="currentColor"/>
+    <path d="M16 10h3M16 12h3M16 14h3"/><path d="M7 17v2.5M10 17v2.5M13 17v2.5M16 17v2.5"/>
+</svg>
+{%- endmacro %}
+
+{% macro gpu_name(name) -%}
+    {{ name|replace('NVIDIA ', '')|replace(' Server Edition', '') }}
+{%- endmacro %}
+
+{# Usage bar: value of max (e.g. CPU cores used of the job CPUs) #}
+{% macro usage(label, value, max, text) -%}
+    <div class="mp-urow" title="{{ text }}">
+        <span style="width: 34px">{{ label }}</span>
+        <div class="mp-usage">{% if value is not none and max %}<div style="width: {{ [100, value * 100 / max]|min }}%"></div>{% endif %}</div>
+        <span style="min-width: 74px; text-align: right; white-space: nowrap">{{ text }}</span>
+    </div>
+{%- endmacro %}
+
+{% set status_badges = {'finished': 'mp-ok', 'succeeded': 'mp-ok', 'done': 'mp-ok', 'running': 'mp-accent', 'launched': 'mp-accent',
+                        'scheduled': 'mp-info', 'failed': 'mp-danger', 'aborted': 'mp-warning'} %}
+
 <style>
-    /* Header: numbers and chip rows */
-    .cs-totals .card-body { padding: 14px 20px; }
-    .cs-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 20px; }
-    .cs-key { font-size: 0.8rem; color: #71748d; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-    .cs-key i, .cs-gpu-icon { width: 1.1em; text-align: center; }
-    .cs-gpu-icon { height: 1.1em; flex: none; }
-    .cs-value { font-size: 1.5rem; font-weight: 500; color: #3d405c; line-height: 1.3; white-space: nowrap; }
-    .cs-value small { font-size: 0.8rem; color: #71748d; font-weight: 400; }
-    .cs-lists { border-top: 1px solid #e6e6f2; margin-top: 12px; padding-top: 10px;
-                display: flex; flex-direction: column; gap: 6px; }
-    .cs-list { display: flex; align-items: baseline; gap: 10px; }
-    .cs-list .cs-key { width: 95px; flex: none; }
-    .cs-chips { display: flex; flex-wrap: wrap; gap: 5px; }
-    .cs-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; padding: 1px 9px;
-               border-radius: 999px; background: #f0f0f8; color: #3d405c; white-space: nowrap; }
-    .cs-chip b { font-weight: 500; color: #71748d; }
     .computing-job-row { cursor: pointer; }
     .computing-job-row .job-id { color: #3d405c; border-bottom: 1px dotted #9aa0ac; }
     .computing-job-row:hover .job-id { color: #5969ff; border-bottom-color: #5969ff; }
+    .cs-lists { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 12px; align-items: center; }
+    .cs-lists .mp-k { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #71748d; display: flex; align-items: center; gap: 6px; }
 </style>
 
-<div class="container-fluid dashboard-content">
-
+<div class="container-fluid dashboard-content mp-page">
     {% include 'include_header.html' %}
 
     <!-- Totals: the numbers on top, then the nodes, GPU types and queues as
-         chips with their number of jobs (one line each, wrapping if many) -->
-    {# A graphics card (Font Awesome 5.0 has no GPU icon): board, fan, bracket, PCIe contacts #}
-    {% macro gpu_icon() -%}
-    <svg class="cs-gpu-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
-         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M2 5v14"/><rect x="4" y="7" width="18" height="10" rx="1.5"/>
-        <circle cx="10" cy="12" r="3"/><circle cx="10" cy="12" r="0.6" fill="currentColor"/>
-        <path d="M16 10h3M16 12h3M16 14h3"/><path d="M7 17v2.5M10 17v2.5M13 17v2.5M16 17v2.5"/>
-    </svg>
-    {%- endmacro %}
-    {% macro gpu_name(name) -%}
-        {{ name|replace('NVIDIA ', '')|replace(' Server Edition', '') }}
-    {%- endmacro %}
-
-    <div class="card cs-totals">
-        <div class="card-body">
-            <div class="cs-metrics">
-                {% set metrics = [
-                    ('fas fa-tasks', 'Jobs', totals['jobs'], 'selected' if selected else ''),
-                    ('fas fa-stopwatch', 'Elapsed', totals['elapsed_short'], ''),
-                    ('fas fa-microchip', 'CPU hours', '%0.1f'|format(totals['cpu_hours']), ''),
-                    ('gpu', 'GPU hours', '%0.1f'|format(totals['gpu_hours']), ''),
-                    ('fas fa-chart-area', 'Profiled', totals['profiled'], 'of ' ~ totals['jobs']),
-                ] %}
-                {% for icon, label, value, extra in metrics %}
-                <div class="cs-metric">
-                    <div class="cs-key">
-                        {% if icon == 'gpu' %}{{ gpu_icon() }}{% else %}<i class="{{ icon }}"></i>{% endif %}
-                        {{ label }}
-                    </div>
-                    <div class="cs-value">{{ value }}{% if extra %} <small>{{ extra }}</small>{% endif %}</div>
-                </div>
-                {% endfor %}
-            </div>
-            <div class="cs-lists">
-                {% set lists = [
-                    ('fas fa-server', ((totals['host_jobs']|length) ~ ' node' ~ ('s' if totals['host_jobs']|length != 1 else '')) if totals['host_jobs'] else 'Nodes', totals['host_jobs'], false),
-                    ('gpu', 'GPU types', totals['gpu_type_jobs'], true),
-                    ('fas fa-list-ul', 'Queues', totals['queue_jobs'], false),
-                ] %}
-                {% for icon, label, items, isGpu in lists %}
-                <div class="cs-list">
-                    <div class="cs-key">
-                        {% if icon == 'gpu' %}{{ gpu_icon() }}{% else %}<i class="{{ icon }}"></i>{% endif %}
-                        {{ label }}
-                    </div>
-                    <div class="cs-chips">
-                        {% for value, n in items %}
-                        <span class="cs-chip">{{ gpu_name(value) if isGpu else value }}<b>{{ n }}</b></span>
-                        {% else %}<span class="text-muted">-</span>{% endfor %}
-                    </div>
-                </div>
-                {% endfor %}
-            </div>
+         chips with their number of jobs -->
+    <div class="mp-tiles">
+        {% set metrics = [
+            ('fas fa-tasks', 'Jobs', totals['jobs'], 'selected' if selected else ''),
+            ('fas fa-stopwatch', 'Elapsed', totals['elapsed_short'], ''),
+            ('fas fa-microchip', 'CPU hours', '%0.1f'|format(totals['cpu_hours']), ''),
+            ('gpu', 'GPU hours', '%0.1f'|format(totals['gpu_hours']), ''),
+            ('fas fa-chart-area', 'Profiled', totals['profiled'], 'of ' ~ totals['jobs']),
+        ] %}
+        {% for icon, label, value, extra in metrics %}
+        <div class="mp-tile">
+            <div class="mp-k">{% if icon == 'gpu' %}{{ gpu_icon() }}{% else %}<i class="{{ icon }}"></i>{% endif %}{{ label }}</div>
+            <div class="mp-v">{{ value }}{% if extra %} <small>{{ extra }}</small>{% endif %}</div>
         </div>
+        {% endfor %}
+    </div>
+
+    <div class="mp-panel cs-lists">
+        {% set lists = [
+            ('fas fa-server', 'Nodes', totals['host_jobs'], false),
+            ('gpu', 'GPU types', totals['gpu_type_jobs'], true),
+            ('fas fa-list-ul', 'Queues', totals['queue_jobs'], false),
+        ] %}
+        {% for icon, label, items, isGpu in lists %}
+            <div class="mp-k">{% if icon == 'gpu' %}{{ gpu_icon() }}{% else %}<i class="{{ icon }}"></i>{% endif %}{{ label }}</div>
+            <div class="mp-chips">
+                {% for value, n in items %}
+                <span class="mp-chip" title="{{ n }} job{{ 's' if n != 1 }}">{{ gpu_name(value) if isGpu else value }}<b>{{ n }}</b></span>
+                {% else %}<span class="mp-muted">—</span>{% endfor %}
+            </div>
+        {% endfor %}
     </div>
 
     <!-- Jobs -->
-    <div class="card">
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead class="bg-light">
-                    <tr class="border-0">
-                        <th class="border-0">Job</th>
-                        <th class="border-0">Status</th>
-                        <th class="border-0">Runs</th>
-                        <th class="border-0">Elapsed</th>
-                        <th class="border-0">Node</th>
-                        <th class="border-0">Queue</th>
-                        <th class="border-0">CPUs</th>
-                        <th class="border-0">GPUs</th>
-                        <th class="border-0">GPU type</th>
-                        <th class="border-0">Memory (max / avg)</th>
-                        <th class="border-0">Usage (profiled)</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                    {% for job in jobs %}
-                    {% set prof = job['profile'] %}
-                    <tr class="computing-job-row" data-job-id="{{ job['id'] }}">
-                        <td>
-                            <strong class="job-id">{{ job['id'] }}</strong>
-                            {% if job['label'] and job['label'] != job['type'] %}<br>{{ job['label'] }}{% endif %}
-                            <br><small class="text-muted">{{ job['type'] }}</small>
-                        </td>
-                        <td>{{ job['status'] }}</td>
-                        <td>{{ job['runs'] }}</td>
-                        <td>{{ job['elapsed_str'] if job['runs'] else '-' }}</td>
-                        <td>
-                            {{ job['host'] or '-' }}
-                            {% if job['node_cpus'] %}
-                            <br><small class="text-muted">{{ job['node_cpus'] }} CPUs, {{ job['node_memory'] }} GiB{% if job['node_gpus'] %}, {{ job['node_gpus'] }} GPUs{% endif %}</small>
-                            {% endif %}
-                        </td>
-                        <td>
-                            {{ job['queue'] or '-' }}
-                            {% if job['cluster_job_id'] and not job['scheduled'] %}
-                            <br><small class="text-muted">{{ job['cluster'] }} job {{ job['cluster_job_id'] }}</small>
-                            {% elif job['pid'] %}
-                            <br><small class="text-muted">{{ 'schedule watcher' if job['scheduled'] else 'pid' }} {{ job['pid'] }}</small>
-                            {% endif %}
-                        </td>
-                        {% set fp = 'text-muted font-italic' if job['requested'] else '' %}
-                        <td class="{{ fp }}">{{ job['cpus'] if job['cpus'] is not none else '-' }}</td>
-                        <td>
-                            <span class="{{ fp }}">{{ job['gpus'] if job['gpus'] is not none else '-' }}</span>
-                            {% if job['gpu_node_ids'] %}
-                            <br><small class="text-muted">node GPU{{ 's' if job['gpu_node_ids']|length > 1 }} {{ job['gpu_node_ids']|join(', ') }}</small>
-                            {% endif %}
-                        </td>
-                        <td>{{ job['gpu_type'] or '-' }}</td>
-                        <td>
-                            {% if job['memory_max'] or job['memory_avg'] %}
-                                {{ job['memory_max'] or '-' }} / {{ job['memory_avg'] or '-' }}
-                            {% elif prof and prof['rss_max'] is not none %}
-                                {{ fmt(prof['rss_max'], 2) }} GiB
-                                <br><small class="text-muted">max RSS (profile)</small>
-                            {% else %}-{% endif %}
-                        </td>
-                        <td>
-                            {% if prof %}
-                                CPU {{ fmt(prof['cpu_avg']) }} / {{ fmt(prof['cpu_max']) }} cores
-                                {% for g in prof['gpus'] %}
-                                <br>GPU{{ g['id'] }} {{ fmt(g['util_avg'], 0) }} / {{ fmt(g['util_max'], 0) }}%{% if g['mem_max'] is not none %}, {{ fmt(g['mem_max']) }} GiB{% endif %}
-                                {% endfor %}
-                                {% if prof['read_gb'] is not none %}
-                                <br><small class="text-muted">I/O {{ fmt(prof['read_gb']) }} / {{ fmt(prof['write_gb']) }} GB</small>
-                                {% endif %}
-                                <br><small class="text-muted">run {{ prof['run'] }}, every {{ prof['interval'] }} s{% if prof['recording'] %}, <span class="text-primary">recording</span>{% endif %}</small>
-                            {% else %}-{% endif %}
-                        </td>
-                    </tr>
-                    {% else %}
-                    <tr><td colspan="11" class="text-center text-muted">No jobs</td></tr>
-                    {% endfor %}
-                    </tbody>
-                </table>
-            </div>
+    <div class="mp-panel mp-flush">
+        <div style="overflow-x: auto">
+        <table class="mp-table">
+            <thead>
+            <tr>
+                <th>Job</th>
+                <th>Status</th>
+                <th>Elapsed</th>
+                <th>Node</th>
+                <th>Queue</th>
+                <th>CPUs · GPUs</th>
+                <th>Memory</th>
+                <th style="min-width: 220px">Usage (profiled)</th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for job in jobs %}
+            {% set prof = job['profile'] %}
+            {% set fp = 'font-style: italic; color: #71748d' if job['requested'] else '' %}
+            <tr class="computing-job-row" data-job-id="{{ job['id'] }}">
+                <td>
+                    <span class="job-id mp-strong">{{ job['id'] }}</span>
+                    {% if job['label'] and job['label'] != job['type'] %} {{ job['label'] }}{% endif %}
+                    <div class="mp-small mp-mono">{{ job['type'] }}</div>
+                </td>
+                <td>
+                    <span class="mp-badge {{ status_badges.get(job['status'], 'mp-neutral') }}">{{ job['status'] }}</span>
+                    <div class="mp-small">{{ job['runs'] }} run{{ 's' if job['runs'] != 1 }}</div>
+                </td>
+                <td style="white-space: nowrap">{{ job['elapsed_str'] if job['runs'] else '—' }}</td>
+                <td>
+                    {{ job['host'] or '—' }}
+                    {% if job['node_cpus'] %}
+                    <div class="mp-small">{{ job['node_cpus'] }} CPUs, {{ job['node_memory'] }} GiB{% if job['node_gpus'] %}, {{ job['node_gpus'] }} GPUs{% endif %}</div>
+                    {% endif %}
+                </td>
+                <td>
+                    {{ job['queue'] or '—' }}
+                    {% if job['cluster_job_id'] and not job['scheduled'] %}
+                    <div class="mp-small">{{ job['cluster'] }} job {{ job['cluster_job_id'] }}</div>
+                    {% elif job['pid'] %}
+                    <div class="mp-small">{{ 'schedule watcher' if job['scheduled'] else 'pid' }} {{ job['pid'] }}</div>
+                    {% endif %}
+                </td>
+                <td style="white-space: nowrap">
+                    <span style="{{ fp }}" title="{{ 'Requested (not recorded at run time)' if job['requested'] }}">{{ job['cpus'] if job['cpus'] is not none else '-' }} · {{ job['gpus'] if job['gpus'] is not none else '-' }}</span>
+                    {% if job['gpu_type'] %}<div class="mp-small">{{ gpu_name(job['gpu_type']) }}</div>{% endif %}
+                    {% if job['gpu_node_ids'] %}<div class="mp-small">node GPU{{ 's' if job['gpu_node_ids']|length > 1 }} {{ job['gpu_node_ids']|join(', ') }}</div>{% endif %}
+                </td>
+                <td style="white-space: nowrap">
+                    {% if job['memory_max'] or job['memory_avg'] %}
+                        {{ job['memory_max'] or '-' }} / {{ job['memory_avg'] or '-' }}
+                        <div class="mp-small">max / avg</div>
+                    {% elif prof and prof['rss_max'] is not none %}
+                        {{ fmt(prof['rss_max'], 2) }} GiB
+                        <div class="mp-small">max RSS (profile)</div>
+                    {% else %}—{% endif %}
+                </td>
+                <td>
+                    {% if prof %}
+                        {{ usage('CPU', prof['cpu_avg'], job['cpus'] or prof['cpu_max'],
+                                 fmt(prof['cpu_avg']) ~ ' / ' ~ fmt(prof['cpu_max']) ~ ' cores') }}
+                        {% for g in prof['gpus'] %}
+                            {{ usage('GPU' ~ g['id'], g['util_avg'], 100,
+                                     fmt(g['util_avg'], 0) ~ ' / ' ~ fmt(g['util_max'], 0) ~ '%' ~ ((', ' ~ fmt(g['mem_max']) ~ ' GiB') if g['mem_max'] is not none else '')) }}
+                        {% endfor %}
+                        <div class="mp-small">
+                            {% if prof['read_gb'] is not none %}I/O {{ fmt(prof['read_gb']) }} / {{ fmt(prof['write_gb']) }} GB · {% endif %}run {{ prof['run'] }}, every {{ prof['interval'] }} s{% if prof['recording'] %}, <span style="color: #3f4fe0">recording</span>{% endif %}
+                        </div>
+                    {% else %}<span class="mp-small">not profiled</span>{% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8" class="mp-empty">No jobs</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
         </div>
-        <div class="card-footer">
-            <small class="text-muted">
-                Node, GPU type, cluster job and memory are recorded when the job runs (memory as
-                reported by the cluster at the end of the run). For jobs run before that, they
-                are taken from the LSF report at the end of run.out, if any (cluster jobs).
-                CPUs and GPUs in <span class="font-italic">italic</span> are the requested ones
-                (job.script or job parameters), not recorded at run time; '-' is not available.
-                CPU and GPU hours are the CPUs and GPUs of each job times its elapsed time.
-                Jobs run locally show their pid (the schedule watcher one while scheduled) and,
-                without a cluster report, their max RSS when profiled. Usage is the average /
-                maximum of the last profiled run (EMWRAP_PROFILE or the job 'Profile' param).
-                Click a job to see its details and resource usage over time.
-            </small>
-        </div>
+    </div>
+    <div class="mp-note">
+        Click a job to see its details and resource usage over time. Node, GPU type, cluster job and memory
+        are recorded when the job runs (memory as reported by the cluster at the end of the run); for older
+        jobs they come from the LSF report at the end of run.out, if any. CPUs and GPUs in
+        <i>italic</i> are the requested ones. CPU and GPU hours are the CPUs and GPUs of each job times its
+        elapsed time. Usage is the average / maximum of the last profiled run (EMWRAP_PROFILE or the job
+        'Profile' param).
     </div>
 
     <!-- The job dialog (EMFlow JobInspector), mounted on the first click -->

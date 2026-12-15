@@ -924,9 +924,8 @@ def _file_version(root, rel_path):
     attributes on NFS). It goes in the payload of the data requests of a
     file, so emflow's DataLoader (cached by payload) loads it again when the
     file changes, e.g. when a job is run again. """
-    from emwrap.base.project_lock import file_signature
     try:
-        sig = file_signature(project_file_path(root, rel_path))
+        sig = Path.signature(project_file_path(root, rel_path))
     except Exception:
         return None
     return f'{sig[2]}-{sig[1]}' if sig else None

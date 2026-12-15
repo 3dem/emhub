@@ -1,0 +1,13 @@
+{# Report of an 'issue_report' entry (form config 'report'), shown inside
+   entry_report.html, e.g. for users from the Instrument Help page. The
+   same body as the issue dialog of the Logbooks page. #}
+{% import "entry_macros.html" as macros %}
+<div class="d-flex flex-wrap align-items-center border-bottom pb-2 mb-3" style="gap: 6px 10px">
+    <h4 class="mb-0 mr-2">#{{ entry.id }} {{ entry.title }}</h4>
+    {% if resource %}{{ macros.resource(resource) }}{% endif %}
+    {% if type_label %}<small class="text-muted">{{ type_label }}</small>{% endif %}
+    {% if issue.severity %}<span class="badge badge-{{ issue.severity.color or 'secondary' }}">{{ issue.severity.label }}</span>{% endif %}
+    {{ macros.logbook_entry_status(issue.status) }}
+    {% if issue.pending %}<span class="badge-pill badge-primary">new</span>{% endif %}
+</div>
+{% include 'issue_report_body.html' %}

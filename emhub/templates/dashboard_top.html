@@ -1,0 +1,94 @@
+{#
+  Top of the dashboard: the News and Status today cards, each half of the
+  width (one under the other on small screens).
+  Expects: news (active, inactive), status_resources, resource_status
+  ({resource id: {tier, label, booking_id}}) and view_issue_report.
+  Opening a booking calls showBookingFromDashboard(resource_id, booking_id).
+#}
+<style>
+/* Neutral look, as the Logbooks pages: only news types, downtime (red) and
+   repair or maintenance (orange) have a color */
+.dn-top-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 1.5rem; }
+@media (max-width: 767px) { .dn-top-row { grid-template-columns: minmax(0, 1fr); } }
+.dn-card { background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; color: #2e2f39; }
+.dn-top { padding: 16px 18px; }
+.dn-label { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin: 0 0 10px; }
+.dn-empty { font-size: 14px; color: #9a9db3; }
+.dn-news { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid; border-radius: 8px;
+    font-size: 14px; font-weight: 500; margin-bottom: 8px; }
+.dn-news:hover { filter: brightness(.97); text-decoration: none; }
+.dn-news-info { background: #e4f8fd; border-color: #b3ebf8; color: #086a7b !important; }
+.dn-news-warning { background: #fff5d6; border-color: #ffe08a; color: #6b4f00 !important; }
+.dn-news-danger { background: #fdeaea; border-color: #f5c2c2; color: #8f1d1d !important; }
+.dn-news-success { background: #e6f6ec; border-color: #b8e4c8; color: #1d6b3a !important; }
+.dn-news-other { background: #f5f6fa; border-color: #e4e6ef; color: #2e2f39 !important; }
+.dn-status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; }
+.dn-status-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; color: #2e2f39; }
+.dn-status-item:hover { background: #f5f6fa; color: #2e2f39; text-decoration: none; }
+.dn-status-item img { width: 30px; height: 30px; object-fit: contain; flex: 0 0 30px; }
+.dn-status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #71748d; white-space: nowrap; }
+.dn-status i { color: #8a8ea3; }
+.dn-st-down, .dn-st-down i { color: #c62828; }
+.dn-st-repair, .dn-st-repair i { color: #d0561a; }
+</style>
+
+<div class="dn-top-row">
+    <div class="dn-card dn-top">
+        <h3 class="dn-label">News</h3>
+        {% for n in news[0] %}
+            {% set ntype = n['type'] if n['type'] in ['info', 'warning', 'danger', 'success'] else 'other' %}
+            <a href="javascript:showNews({{ loop.index0 }})" class="dn-news dn-news-{{ ntype }}">
+                <span style="flex: 1">{{ n['title'] }}</span><i class="fas fa-angle-right"></i></a>
+        {% else %}
+            <div class="dn-empty">No news</div>
+        {% endfor %}
+    </div>
+
+    <div class="dn-card dn-top">
+        <div class="d-flex align-items-center mb-2">
+            <h3 class="dn-label mb-0" style="flex: 1">Status today</h3>
+            {% if view_issue_report %}
+                <a href="javascript:showIssueReport()" class="btn btn-light border btn-sm">
+                    <i class="fas fa-exclamation-triangle text-warning mr-1"></i> Report an issue</a>
+            {% endif %}
+        </div>
+        <div class="dn-status-grid">
+            {% for r in status_resources %}
+                {% set st = resource_status.get(r['id'], {'tier': 'ok', 'label': 'Free today', 'booking_id': None}) %}
+                {% set href = "javascript:showBookingFromDashboard(%s, %s)"|format(r['id'], st['booking_id']) if st.get('booking_id') else '#' %}
+                <a href="{{ href }}" class="dn-status-item" title="{{ 'Open booking' if st.get('booking_id') else 'No booking today' }}"
+                   {% if not st.get('booking_id') %}onclick="return false;"{% endif %}>
+                    {% if r['image'] %}<img src="{{ r['image'] }}" alt="">{% endif %}
+                    <span style="min-width: 0; display: flex; flex-direction: column">
+                        <span style="font-weight: 600; font-size: 14px">{{ r['name'] }}</span>
+                        <span class="dn-status dn-st-{{ st['tier'] }}">
+                            {% if st['tier'] == 'down' %}<i class="fas fa-times-circle"></i>
+                            {% elif st['tier'] == 'repair' %}<i class="fas fa-wrench"></i>
+                            {% else %}<i class="fas fa-check-circle"></i>{% endif %}
+                            {{ st['label'] }}</span>
+                    </span>
+                </a>
+            {% else %}
+                <div class="dn-empty">No instruments</div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<script>
+    var dashboardNews = {{ news[0]|tojson }}; // active news
+
+    function showNews(index) {
+        var n = dashboardNews[index];
+        var modal = $('<div class="modal" tabindex="-1" role="dialog" aria-hidden="true">' +
+            '<div class="modal-dialog modal-dialog-centered modal-lg" role="document"><div class="modal-content">' +
+            '<div class="modal-header"><h4 class="modal-title"></h4></div>' +
+            '<div class="modal-body"></div>' +
+            '<div class="modal-footer"><button type="button" class="btn btn-primary" data-dismiss="modal">Ok</button></div>' +
+            '</div></div></div>');
+        modal.find('.modal-title').text(n['title']);
+        modal.find('.modal-body').html(n['html']);
+        modal.on('hidden.bs.modal', function () { modal.remove(); });
+        modal.modal('show');
+    }
+</script>

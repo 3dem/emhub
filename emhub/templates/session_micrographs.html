@@ -1,85 +1,142 @@
+{# Micrographs dialog of the SPA session page (showMicrographs): pages of
+   micrograph cards (numbers 1..total of the micrographs table), loaded one
+   after the other, with previous/next page, a list of numbers to show and
+   the particles display for all cards. #}
 {% import "entry_macros.html" as macros %}
 
-<div class="col-12 row">
-        <div class="col-12 mb-3">
-            <div class="row col-3">
-                <h3 class="col-1 col-form-label text-sm-left">Range</h3>
-                <div class="col-9">
-                    <input type="text" required="" placeholder="Range" id="micrograph-list" class="form-control" value="1-{{ micrographs|length }}">
-                </div>
-                <a href="javascript:updateMicrographs()" class="btn btn-primary col-2"> Update </a>
-            </div>
-        </div>
-
-        {% for mic in micrographs %}
-            <div class="col-3">
-                {% set card_id = 'mic_card%d'|format(loop.index) %}
-                {% set card_compact = True %}
-                {% include 'micrograph_card.html' %}
-            </div>
-
-        {% endfor %}
+{% if not micrographs_total %}
+    <div class="sv-empty">No micrographs with CTF values in this session yet.</div>
+{% else %}
+<div class="sv-toolbar">
+    <span><span class="sv-muted">Showing</span> <span class="sv-num" id="sv-mic-shown"></span>
+        <span class="sv-muted">of</span> <span class="sv-num">{{ micrographs_total }}</span></span>
+    <div class="dl-seg">
+        <button type="button" id="sv-mic-prev" onclick="svMicPage(-1)" title="Previous {{ page_size }} micrographs"><i class="fas fa-chevron-left mr-1"></i>Previous</button>
+        <button type="button" id="sv-mic-next" onclick="svMicPage(1)" title="Next {{ page_size }} micrographs">Next<i class="fas fa-chevron-right ml-1"></i></button>
     </div>
+    <form class="d-flex align-items-center" style="gap: 6px" onsubmit="svMicShowText(); return false;">
+        <label class="dl-label" for="micrograph-list">Numbers</label>
+        <input type="text" id="micrograph-list" class="form-control" placeholder="e.g. 1-8 or 5 12 40"
+               title="Micrograph numbers or ranges (up to {{ page_size }}), separated by spaces or commas">
+        <button type="submit" class="btn btn-light border">Show</button>
+    </form>
+    <span class="dl-invalid m-0" id="sv-mic-invalid"></span>
+    <span class="sv-spacer"></span>
+    <span class="dl-label">Particles</span>
+    <div class="dl-seg" id="sv-mic-pts">
+        <button type="button" data-value="none">Off</button>
+        <button type="button" data-value="dot" class="active">Dots</button>
+        <button type="button" data-value="circle">Circles</button>
+    </div>
+</div>
+
+<div class="sv-grid sv-grid-mic">
+    {% for i in range(page_size) %}
+        {% set card_id = 'mic_card%d'|format(loop.index) %}
+        {% set card_compact = True %}
+        {% include 'micrograph_card.html' %}
+    {% endfor %}
+</div>
 
 <script>
+    var svMic = {
+        total: {{ micrographs_total|tojson }},
+        ids: {{ mic_ids|tojson }},
+        pageSize: {{ page_size|tojson }},
+        cards: [],
+        numbers: [],
+        gen: 0  // Each new page cancels the loading of the previous one
+    };
 
-    var micrographs = {{ micrographs|tojson }};
-    var mic_indexes = [];
-    var cards = [];
-
-    function loadMic(i) {
-        let card = cards[i];
-        let loadNext = i == micrographs.length - 1 ? null : function () { loadMic(i+1); }
-        card.loadMicData(mic_indexes[i], loadNext);
-    }
-
-    function updateMicrographs(){
-        let values = getValues($('#micrograph-list').val());
-        let minIndex = Math.min(values.length, micrographs.length);
-        for (var i = 0; i < minIndex; ++i)
-            mic_indexes[i] = values[i];
-        loadMic(0)
-    }
-
-    function getValues(text) {
-        const myArray = text.split(" ");
-
-        var values = [];
-
-        for (var i = 0; i < myArray.length; ++i) {
-          let part = myArray[i];
-          if (part.indexOf('-') < 0)
-            values.push(parseInt(part));
-           else {
-            let rangeParts = part.split('-', 2);
-            let start = parseInt(rangeParts[0]);
-            let end = parseInt(rangeParts[1]);
-            for (var j = start; j <= end; ++j)
-               values.push(j);
-           }
-
+    /* Parse '1-8', '5 12 40' or '3, 10-12' into micrograph numbers.
+     * Returns {numbers, error}. */
+    function svMicParse(text) {
+        let numbers = [], error = '';
+        let parts = text.split(/[\s,]+/).filter(p => p.length);
+        for (let part of parts) {
+            let m = part.match(/^(\d+)(?:-(\d+))?$/);
+            if (!m) { error = "'" + part + "' is not a number or range"; break; }
+            let a = parseInt(m[1]), b = m[2] ? parseInt(m[2]) : a;
+            for (let n = a; n <= b && numbers.length < svMic.pageSize; ++n)
+                if (n >= 1 && n <= svMic.total && !numbers.includes(n))
+                    numbers.push(n);
         }
-        return values;
+        if (!error && !numbers.length)
+            error = 'Enter numbers from 1 to ' + svMic.total;
+        return {numbers: numbers, error: error};
+    }
+
+    function svMicLabel(numbers) {
+        // Consecutive numbers as a range, otherwise the list
+        let consecutive = numbers.every((n, i) => i == 0 || n == numbers[i - 1] + 1);
+        if (numbers.length > 1 && consecutive)
+            return numbers[0] + '–' + numbers[numbers.length - 1];
+        return numbers.join(', ');
+    }
+
+    function svMicShow(numbers) {
+        svMic.numbers = numbers;
+        let gen = ++svMic.gen;
+        $('#sv-mic-shown').text(svMicLabel(numbers));
+        $('#micrograph-list').val(svMicLabel(numbers).replace('–', '-'));
+        $('#sv-mic-invalid').text('');
+        $('#sv-mic-prev').prop('disabled', numbers[0] <= 1);
+        $('#sv-mic-next').prop('disabled', numbers[numbers.length - 1] >= svMic.total);
+
+        svMic.cards.forEach(function (card, i) {
+            $('#' + card.containerId).parent().toggle(i < numbers.length);
+        });
+
+        function load(i) {
+            if (gen != svMic.gen || i >= numbers.length)
+                return;
+            svMic.cards[i].loadMicData(svMic.ids[numbers[i] - 1], function () { load(i + 1); });
+        }
+        load(0);
+    }
+
+    function svMicShowText() {
+        let r = svMicParse($('#micrograph-list').val());
+        if (r.error)
+            $('#sv-mic-invalid').text(r.error);
+        else
+            svMicShow(r.numbers);
+    }
+
+    function svMicPage(step) {
+        let first = step > 0 ? svMic.numbers[svMic.numbers.length - 1] + 1
+                             : svMic.numbers[0] - svMic.pageSize;
+        first = Math.max(1, Math.min(first, svMic.total - svMic.pageSize + 1));
+        let numbers = [];
+        for (let n = first; n < first + svMic.pageSize; ++n)
+            numbers.push(n);
+        svMicShow(numbers);
+    }
+
+    function svMicSetParticles(value) {
+        $('#sv-mic-pts button').removeClass('active');
+        $('#sv-mic-pts button[data-value="' + value + '"]').addClass('active');
+        svMic.cards.forEach(function (card) {
+            $('input[name="' + card.id('pts_switch') + '"][value="' + value + '"]').prop('checked', true);
+            if (card.micrograph)
+                card.drawMicrograph();
+        });
     }
 
 (function(window, document, $, undefined) {
     "use strict";
     $(function() {
-        console.log(micrographs);
-
-        for (var i = 1; i < micrographs.length + 1; i++){
-            mic_indexes.push(i);
-            var mic_card = new MicrographCard('mic_card' + i, {
+        for (let i = 1; i <= svMic.pageSize; i++) {
+            svMic.cards.push(new MicrographCard('mic_card' + i, {
                 session_id: {{ session_id|tojson }},
                 run_id: {{ ctfs_run_id|tojson }}
-            });
-            cards.push(mic_card);
-            //mic_card.loadMicData(i);
+            }));
         }
-
-        loadMic(0);
-
+        $('#sv-mic-pts button').on('click', function () {
+            svMicSetParticles($(this).data('value'));
+        });
+        svMicShow(Array.from({length: svMic.pageSize}, (_, i) => i + 1));  // first page
     });
 })(window, document, window.jQuery);
-
 </script>
+{% endif %}

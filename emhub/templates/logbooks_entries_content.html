@@ -1,136 +1,211 @@
-{% import "entry_macros.html" as macros %}
+{# Entries panel of the logbook entries page, also loaded on demand
+   (content 'logbooks_entries_content') when the left panel changes. With
+   one logbook it starts with the logbook card (image, type, counts). #}
 
-{% macro logbook_title_cell(logbook_title, resource_id) -%}
-    {% if resource_id > 0 %}
-        {% set r = resources_dict[resource_id] %}
-        {{ macros.resource(r) }}
-    {% else %}
-        {{ logbook_title }}
-    {% endif %}
-{%- endmacro %}
-
-{% macro default_entry_type(entries_menu) -%}
-    {%- for entry in entries_menu if entry -%}
-        {%- if loop.first %}{{ entry[0] }}{% endif -%}
-    {%- endfor -%}
-{%- endmacro %}
-
-
+{% from 'logbooks_macros.html' import thumb, add_entry, counts %}
 {% set is_manager = current_user.is_manager %}
+{% set urgencies = ['critical', 'high', 'medium', 'low', 'solved'] %}
+{% set n_new = logentries|selectattr('pending')|list|length %}
+{% set n_solved = logentries|selectattr('status', 'equalto', 'solved')|list|length %}
+{% set n_open = logentries|selectattr('status', 'in', ['critical', 'high', 'medium', 'low'])|list|length %}
 
-<div class="col-12 mb-3 ml-0 pl-0">
-    {% if is_manager %}
-        {% set n = logbooks|length %}
-        {% if n > 1 %}
-            {% set ns = namespace(has_entry=false) %}
-            {% for logbook in logbooks %}
-                {% if default_entry_type(logbook.extra.get('entries_menu') or []) %}
-                    {% set ns.has_entry = true %}
-                {% endif %}
-            {% endfor %}
-            {% if ns.has_entry %}
-                <a class="btn btn-primary dropdown-toggle" href="#" role="button" id="addEntryBtn" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-                    <i class="fas fa-plus-circle"></i> Add Entry </a>
-                <div class="dropdown-menu dropdown-menu-left" aria-labelledby="addEntryBtn">
-                    {% for logbook in logbooks %}
-                        {% set entry_type = default_entry_type(logbook.extra.get('entries_menu') or []) %}
-                        {% if entry_type %}
-                            <a class="dropdown-item" href="javascript:showEntryForm(null, {{ logbook.id }}, '{{ entry_type }}')">{{ logbook.title }}</a>
-                        {% endif %}
-                    {% endfor %}
+<style>
+.lbe-chip { border: 1px solid #ced4da; border-radius: 999px; padding: .25rem .8rem; font-size: 13px; background: #fff;
+    color: #3d405c; cursor: pointer; }
+.lbe-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+.lbe-search { border: 1px solid #d5d8e3; border-radius: 8px; background: #fff; padding: 4px 10px; color: #71748d; }
+.lbe-search input { border: 0; outline: 0; font-size: 13px; width: 190px; }
+.lbe-table { overflow-x: auto; }
+.lbe-table table.dataTable { margin: 0 !important; font-size: 13px; border-collapse: collapse !important; }
+.lbe-table th { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d;
+    background: #fafbfd; border-top: 0 !important; border-bottom: 1px solid #e4e6ef !important; }
+.lbe-table td { vertical-align: top; border-top: 1px solid #f0f1f6 !important; }
+.lbe-table tr:hover td { background: #f8f9fc; }
+.lbe-table tr.lbe-solved td { color: #71748d; }
+.lbe-table .lb-thumb, .lbe-table .lb-icon { width: 22px; height: 22px; flex: 0 0 22px; font-size: 10px; border-radius: 5px; }
+.lbe-title { font-weight: 600; color: #3d405c; }
+.lbe-title:hover { color: #5969ff; }
+.lbe-desc { color: #71748d; margin-top: 2px; max-width: 640px; }
+.lbe-actions > a { color: #71748d; padding: 2px 6px; border-radius: 6px; }
+.lbe-actions > a:hover { color: #3d405c; background: #f0f1f6; }
+.lbe-foot .dataTables_info { font-size: 12px; color: #71748d; padding: 10px 14px; }
+.lbe-foot .dataTables_paginate { padding: 6px 10px; }
+.lbe-views { display: inline-flex; border: 1px solid #d5d8e3; border-radius: 8px; background: #fff; overflow: hidden; }
+.lbe-viewbtn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 30px; color: #71748d; }
+.lbe-viewbtn + .lbe-viewbtn { border-left: 1px solid #d5d8e3; }
+.lbe-viewbtn:hover { color: #3d405c; background: #f5f6fa; text-decoration: none; }
+.lbe-viewbtn.active { background: #eef0ff; color: #3f4fe0; }
+</style>
+
+{# View toolbar of the header card: entries table or insights #}
+{% macro view_button() -%}
+    <span class="lbe-views" role="group" aria-label="View">
+        {% for v, icon, label in [('entries', 'fa-list-ul', 'Entries'), ('insights', 'fa-chart-bar', 'Insights')] %}
+            <a class="lbe-viewbtn{{ ' active' if view == v }}" href="javascript:setLogbookView('{{ v }}')"
+               title="{{ label }}" aria-label="{{ label }}" aria-pressed="{{ 'true' if view == v else 'false' }}"><i class="fas {{ icon }}"></i></a>
+        {% endfor %}
+    </span>
+{%- endmacro %}
+
+{# Header: the logbook card with one logbook, a summary with several #}
+<div class="lb-panel d-flex flex-wrap align-items-center mb-3" style="gap: 16px; padding: 14px 18px">
+    {% if one_logbook %}
+        {% set lb = one_logbook %}
+        {{ thumb(lb) }}
+        <div style="flex: 1 1 220px; min-width: 0">
+            <div style="font-size: 18px; font-weight: 700">{{ lb.name }}</div>
+            {% if lb.type_label %}<div class="lb-muted" style="font-size: 13px">{{ lb.type_label }}</div>{% endif %}
+        </div>
+        <div class="d-flex flex-wrap align-items-center" style="gap: 6px 16px; font-size: 13px">{{ counts(lb.count) }}</div>
+        {{ view_button() }}
+        {% if is_manager %}
+            {{ add_entry(lb.id, lb.entries_menu, 'Add entry', 'btn btn-primary btn-sm') }}
+        {% endif %}
+    {% else %}
+        <div style="flex: 1 1 220px">
+            <div style="font-size: 18px; font-weight: 700">{{ 'All logbooks' if logbook_param == '0' else logbooks|length ~ ' logbooks' }}</div>
+            <div class="lb-muted" style="font-size: 13px">{{ logbooks|map(attribute='title')|join(', ') if logbook_param != '0' else 'Entries of every logbook' }}</div>
+        </div>
+        {{ view_button() }}
+        {% if is_manager %}
+            {% set addable = [] %}
+            {% for lb in logbooks %}{% set item = logbook_items.get(lb.id) %}{% if item and item.entries_menu|select|list %}{% set _ = addable.append(item) %}{% endif %}{% endfor %}
+            {% if addable %}
+                <div class="dropdown">
+                    <a class="btn btn-primary btn-sm dropdown-toggle" href="#" role="button" id="addEntryBtn" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                        <i class="fas fa-plus mr-1"></i>Add entry</a>
+                    <div class="dropdown-menu dropdown-menu-right" aria-labelledby="addEntryBtn">
+                        {% for item in addable %}
+                            {% set entry = item.entries_menu|select|first %}
+                            <a class="dropdown-item" href="javascript:showEntryDialog(null, {{ item.id }}, '{{ entry[0] }}')">{{ item.name }}</a>
+                        {% endfor %}
+                    </div>
                 </div>
-            {% endif %}
-        {% elif n == 1 %}
-            {% set entry_type = default_entry_type(entries_menu) %}
-            {% if entry_type %}
-                <a class="btn btn-primary" href="javascript:showEntryForm(null, {{ logbooks[0].id }}, '{{ entry_type }}')" role="button" id="addEntryBtn">
-                    <i class="fas fa-plus-circle"></i> Add Entry </a>
             {% endif %}
         {% endif %}
     {% endif %}
 </div>
 
-<div class="table-responsive">
+{% if view == 'insights' %}
+    {% include 'logbooks_insights.html' %}
+{% else %}
+{# Filters on the loaded entries #}
+<div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px">
+    {% for key, label, n in [('all', 'All', logentries|length), ('new', 'New', n_new), ('open', 'Open', n_open), ('solved', 'Solved', n_solved)] %}
+        <button type="button" class="lbe-chip{{ ' active' if key == 'all' }}" data-filter="{{ key }}">{{ label }} · {{ n }}</button>
+    {% endfor %}
+    {% if start or end %}
+        <span class="lb-muted ml-2" style="font-size: 13px"><i class="far fa-calendar-alt mr-1"></i>{{ start or '…' }} – {{ end or '…' }}</span>
+    {% endif %}
+    <label class="lbe-search ml-auto mb-0"><i class="fas fa-search mr-1"></i>
+        <input type="search" id="lbe-search" placeholder="Search entries" aria-label="Search entries"></label>
+</div>
 
+{% macro view_action(e) -%}
+    {%- if e.type == 'booking' -%}javascript:showBookingForm({booking_id: {{ e.id }}, read_only: 1})
+    {%- elif e.type == 'session' -%}javascript:showSessionForm({{ e.id }}, {{ e.session_id }})
+    {%- else -%}javascript:showEntryDialog({{ e.id }}, {{ e.logbook_id }}, null, 'view'){%- endif -%}
+{%- endmacro %}
+
+<div class="lb-panel lbe-table">
     {% if logbooks %}
-        <table id="entries-table" class="table table-striped table-bordered" style="width:100%">
+        <table id="entries-table" class="table" style="width: 100%">
             <thead>
             <tr>
-                <th> actions </th>
-                <th>date</th>
-                <th>logbook</th>
-                <th>status</th>
-                <th>title</th>
-                <th>creator</th>
-                <td>last_update</td>
-
+                <th style="width: 86px">Date</th>
+                {% if not one_logbook %}<th style="width: 120px">Logbook</th>{% endif %}
+                <th style="min-width: 260px">Entry</th>
+                <th style="width: 110px">Urgency</th>
+                <th style="width: 110px">Reported by</th>
+                <th style="width: 86px">Updated</th>
+                <th style="width: 32px"><span class="sr-only">Actions</span></th>
             </tr>
             </thead>
             <tbody>
-                {% for e in logentries %}
-                    {% set eid = e['id'] %}
-                    {% set etype = e['type'] %}
-                    {% set logbook_id = e['logbook_id'] %}
-                    {% set resource_id = e['resource_id'] %}
-                <tr>
+            {% for e in logentries %}
+                {% set eid = e.id %}
+                {% set status = e.status if e.type not in ['booking', 'session'] else '' %}
+                <tr class="{{ 'lbe-solved' if status == 'solved' }}" data-new="{{ 1 if e.pending else 0 }}" data-status="{{ status }}">
+                    <td class="text-nowrap" data-order="{{ e.date.isoformat() if e.date else '' }}">{{ e.date|pretty_date }}</td>
+                    {% if not one_logbook %}
+                        {% set item = logbook_items.get(e.logbook_id) %}
+                        <td><span class="d-inline-flex align-items-center" style="gap: 8px">
+                            {% if item %}{{ thumb(item) }}{% endif %}{{ item.name if item else e.logbook_title }}</span></td>
+                    {% endif %}
                     <td>
-                        <div class="row">
-                        {% if etype == 'booking' %}
-                            {% if current_user.is_manager %}
-                                <div class="col-1"><a href="javascript:showBookingForm({booking_id: {{ eid }}})"><i class="fas fa-edit"></i>   </a></div>
-                                <div class="col-1"><a href="javascript:deleteBooking({id: {{ eid }} })"><i class="fas fa-trash-alt"></i></a></div>
-                            {% endif %}
-                            <div class="col-1"><a href="javascript:showBookingForm({booking_id: {{ eid }}, read_only: 1})"><i class="fas fa-eye"></i>   </a></div>
-                        {% elif etype == 'session' %}
-                            {% if current_user.is_manager %}
-                                <div class="col-1"><a href="javascript:showSessionForm({{ eid }}, {{ e['session_id'] }})"><i class="fas fa-edit"></i>   </a></div>
-                                <div class="col-1"><a href="javascript:deleteSession({{ e['session_id'] }})"><i class="fas fa-trash-alt"></i></a></div>
-                            {% endif %}
-                            <div class="col-1"><a href="javascript:showSessionForm({{ eid }}, {{ e['session_id'] }})"><i class="fas fa-eye"></i>   </a></div>
-                        {% else %}
-                            {% if current_user.is_manager %}
-                                <div class="col-1"><a href="javascript:showEntryForm({{ eid }}, {{ logbook_id }})"><i class="fas fa-edit"></i>   </a></div>
-                                <div class="col-1"><a href="javascript:deleteEntry({{ eid }}, '{{ e['title'] }}')"><i class="fas fa-trash-alt"></i></a></div>
-                            {% endif %}
-                            <div class="col-1"><a href="javascript:showEntryReport({{ eid }})"><i class="fas fa-eye"></i>   </a></div>
-
-                        {% endif %}
+                        <a class="lbe-title" href="{{ view_action(e) }}">
+                            {% if e.type == 'booking' %}<i class="far fa-calendar mr-1 lb-muted"></i>{% elif e.type == 'session' %}<i class="fas fa-play-circle mr-1 lb-muted"></i>{% endif %}{{ e.title }}</a>
+                        {% if e.desc %}<div class="lbe-desc">{{ e.desc|truncate(140) }}</div>{% endif %}
+                    </td>
+                    <td class="text-nowrap" data-order="{{ urgencies.index(status) if status in urgencies else 9 }}">
+                        {% if status %}<span class="lb-dot lb-{{ status }}"></span>{{ status }}{% endif %}
+                        {% if e.pending %}<span class="lb-new ml-1">new</span>{% endif %}
+                    </td>
+                    <td>{{ e.user.name if e.user else '–' }}</td>
+                    <td class="lb-muted text-nowrap" data-order="{{ e.last_update_date.isoformat() if e.last_update_date else '' }}">{{ e.last_update_date|pretty_date if e.last_update_date else '–' }}</td>
+                    <td class="text-right">
+                        <div class="dropdown lbe-actions">
+                            <a href="#" role="button" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" title="Actions"><i class="fas fa-ellipsis-v"></i></a>
+                            <div class="dropdown-menu dropdown-menu-right">
+                                <a class="dropdown-item" href="{{ view_action(e) }}">View</a>
+                                {% if is_manager %}
+                                    {% if e.type == 'booking' %}
+                                        <a class="dropdown-item" href="javascript:showBookingForm({booking_id: {{ eid }}})">Edit</a>
+                                        <a class="dropdown-item" href="javascript:deleteBooking({id: {{ eid }} })">Delete</a>
+                                    {% elif e.type == 'session' %}
+                                        <a class="dropdown-item" href="javascript:showSessionForm({{ eid }}, {{ e.session_id }})">Edit</a>
+                                        <a class="dropdown-item" href="javascript:deleteSession({{ e.session_id }})">Delete</a>
+                                    {% else %}
+                                        <a class="dropdown-item" href="javascript:showEntryDialog({{ eid }}, {{ e.logbook_id }})">Edit</a>
+                                        <a class="dropdown-item" href="javascript:deleteEntry({{ eid }}, {{ e.title|tojson|forceescape }})">Delete</a>
+                                    {% endif %}
+                                {% endif %}
+                            </div>
                         </div>
-
                     </td>
-                    <td>{{ e['date']|pretty_date }}</td>
-                    <td>
-                        {{ logbook_title_cell(e['logbook_title'], resource_id) }}
-                    </td>
-                    <td>{{ macros.logbook_entry_status(e['status']) }}</td>
-                    <td>{{ e['title'] }} </td>
-                    <td>{{ e['user'].name }}</td>
-                    <td>{{ e['last_update_date']|pretty_datetime }} </td>
-
                 </tr>
             {% endfor %}
-
             </tbody>
         </table>
+    {% else %}
+        <p class="lb-muted p-3 mb-0">Select at least one logbook.</p>
     {% endif %}
-
 </div>
 
 <script>
     (function(window, document, $, undefined) {
     "use strict";
 
-        // initLogbookEntriesTable();
-        $('#entries-table').DataTable({
-            order: [[1, "desc"]],
-            pageLength: 50
+        // Filter chips: one filter function for the page, using the chip
+        // that is active when the table is drawn
+        if (!window.lbeFilterAdded) {
+            window.lbeFilterAdded = true;
+            $.fn.dataTable.ext.search.push(function (settings, data, index) {
+                if (settings.nTable.id !== 'entries-table') return true;
+                var f = $('.lbe-chip.active').data('filter') || 'all';
+                var tr = $(settings.aoData[index].nTr), status = tr.data('status');
+                return f === 'all' || (f === 'new' && tr.data('new') == 1) ||
+                    (f === 'solved' && status === 'solved') ||
+                    (f === 'open' && status && status !== 'solved');
+            });
+        }
+
+        var table = $('#entries-table').DataTable({
+            order: [[0, "desc"]],
+            pageLength: 50,
+            autoWidth: false,
+            dom: 't<"lbe-foot d-flex justify-content-between align-items-center"ip>',
+            columnDefs: [{targets: -1, orderable: false}]
         });
+
+        $('.lbe-chip').on('click', function () {
+            $('.lbe-chip').removeClass('active');
+            $(this).addClass('active');
+            table.draw();
+        });
+        $('#lbe-search').on('input', function () { table.search(this.value).draw(); });
 
     })(window, document, window.jQuery);
 
-    function showEntryReport(entry_id) {
-        show_modal_from_ajax('entry-modal',
-            get_ajax_content("entry_report", {entry_id: entry_id}));
-    }
-
 </script>
+{% endif %}

@@ -1,108 +1,138 @@
 {% import "entry_macros.html" as macros %}
-
-<!-- ============================================================== -->
-<!-- Project Form Modal Content -->
-<!-- ============================================================== -->
+{# Entry dialog (content 'entry_form' in dc_projects.py, opened with
+   showEntryForm / showEntryDialog): the Date in the header, Title and
+   Description (each one if its form config shows it) and the dynamic form of
+   the entry type in one panel: section pills on top, the params two per row
+   and the section scrolling inside the panel. The element ids are read by
+   onEntryOkButtonClick (emhub_forms.js). #}
 {% set project = entry.project %}
-{% set pi = project.user.get_pi() %}
 {% set is_manager = current_user.is_manager %}
 {% set read_only = read_only or False %}
 {% set can_edit = not read_only and current_user.can_edit_project(project) %}
 {% set readonly_str = '' if can_edit else 'readonly' %}
-{% set disabled = '' if can_edit else 'disabled' %}
+{% set is_new = not entry.id %}
+{% set show_date = form_config.get('show_date', True) %}
+{% set entry_status = ((entry.extra or {}).get('data') or {}).get('status') %}
 
-  <div class="modal-dialog modal-dialog-centered modal-xl" role="document" style="max-width: 80%">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3 class="modal-title" id="entry-modal-title"> {{ entry_type_label }} (id = {{ entry.id }})</h3>
-        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-          <span aria-hidden="true">&times;</span>
-        </button>
-      </div>
-      <div class="modal-body">
-        <div class="row">
+<div class="modal-dialog modal-dialog-centered modal-xl ef-form{{ ' ef-has-general' if form_config['show_title'] or form_config['show_desc'] else '' }}" role="document" data-tab-fit="off">
+  <div class="modal-content">
 
-            <!-- Entry Form -->
-            <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12 col-12">
-                <form id="entry-form" data-parsley-validate="" novalidate="">
-                    <input type="hidden" id="entry-id" name="entry-id" value="{{ entry.id }}">
-                    <input type="hidden" id="entry-type" name="entry-type" value="{{ entry.type }}">
-                    <input type="hidden" id="entry-project-id" name="entry-project-id" value="{{ project.id }}">
-                    {{ macros.hidden_hour_id() }}
+    <style>
+    .ef-form .modal-header { padding: 12px 20px; align-items: center; }
+    .ef-form .modal-body { padding: 16px 20px; }
+    .ef-form .modal-footer { padding: 10px 20px; }
+    .ef-form .ef-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #71748d; margin-bottom: 4px; }
+    .ef-form .ef-sub { font-size: 13px; color: #71748d; margin-top: 2px; }
+    .ef-form .ef-badge { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 11px; font-weight: 600; background: #fff4d6; color: #7a5600; vertical-align: 3px; }
+    .ef-form .ef-panel { border: 1px solid #e6e6f2; border-radius: 6px; padding: 14px 16px; }
+    .ef-form .ef-panel + .ef-panel { margin-top: 16px; }
+    .ef-form .ef-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; }
+    .ef-form .form-control { height: 32px; font-size: 13px; padding: 4px 10px; min-width: 0 !important; }
+    .ef-form .form-control[readonly] { background: #f3f3f7; }
+    .ef-form textarea.form-control { height: auto; min-height: 56px; resize: vertical; }
+    .ef-form .bootstrap-select { width: 100% !important; }
+    .ef-form .bootstrap-select .dropdown-toggle { background: #fff; border: 1px solid #ced4da; height: 32px; padding-top: 4px; font-size: 13px; }
+    .ef-form .ef-date { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+    .ef-form .ef-date .ef-label { margin: 0; }
+    .ef-form .ef-date .form-control { width: 130px; }
+    /* Dynamic form: section pills, params two per row with labels on top */
+    .ef-form #dynamic-form-panel > div { padding: 0; }
+    .ef-form #sections-tab-nav { border: 0; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .ef-form #sections-tab-nav .nav-link { border: 1px solid #d5d8e3 !important; border-radius: 14px; padding: 4px 12px; font-size: 12px; font-weight: 600; color: #71748d; background: #fff; }
+    .ef-form #sections-tab-nav .nav-link.active { border-color: #9aa3f5 !important; background: #eef0ff; color: #3d405c; }
+    /* Sections: same height for every section (no jumps), scrolling inside */
+    .ef-form #sections-tab-content { height: min(520px, calc(100vh - 340px)); overflow-y: auto; overflow-x: hidden; padding-right: 6px; }
+    .ef-form.ef-has-general #sections-tab-content { height: min(440px, calc(100vh - 460px)); min-height: 150px; }
+    .ef-form #dynamic-form > .dynamic-params { max-height: min(520px, calc(100vh - 300px)); overflow-y: auto; overflow-x: hidden; padding-right: 6px; }
+    .ef-form #sections-tab-content > .active, .ef-form .dynamic-params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; align-content: start; }
+    .ef-form .dp-param { margin: 0; display: block; }
+    .ef-form .dp-param > [class*="col-"] { max-width: 100%; padding: 0; text-align: left !important; }
+    .ef-form .dp-param > label { font-size: 12px; font-weight: 600; color: #3d405c; margin-bottom: 4px; }
+    .ef-form .dp-wide, .ef-form .dp-full, .ef-form .dp-text, .ef-form .dp-table, .ef-form .dp-label { grid-column: span 2; }
+    .ef-form .dp-nolabel > label { display: none; }
+    .ef-form .dp-label > div { font-size: 12px; line-height: 17px; color: #555872; }
+    .ef-form .dp-label > div > div { background: #f4f5fa; padding: 8px 10px; border-radius: 4px; }
+    .ef-form .dp-param .custom-control-inline { margin-right: 14px; font-size: 13px; }
+    .ef-form .dp-param .custom-control { font-size: 13px; }
+    </style>
 
-                    <!-- Date (kept hidden when show_date is false, it is still sent) -->
-                    <div class="form-group row" {% if not form_config.get('show_date', True) %}style="display: none;"{% endif %}>
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Date</label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            {% if is_manager %}
-                             <input type="text" class="form-control datetimepicker-input" data-target="#entry-date" id="entry-date" value="{{ entry.date|pretty_date }}" data-toggle="datetimepicker" />
-                            {% else %}
-                                <input type="text" class="form-control" id="entry-date" value="{{ entry.date|pretty_date }}" readonly_st />
-                            {% endif %}
-                        </div>
-                    </div>
-
-                    <!-- Title Row -->
-                    {% if form_config['show_title'] %}
-                        <div class="form-group row">
-                            <label class="col-12 col-sm-3 col-form-label text-sm-right">Title</label>
-                            <div class="col-12 col-sm-8 col-lg-6">
-                                <input type="text" {{ readonly_st }} required="" placeholder="Enter Title" id="entry-title" class="form-control" value="{{ entry.title }}">
-                            </div>
-                        </div>
-                    {% endif %}
-
-                    <!-- Description Row -->
-                    {% if form_config['show_desc'] %}
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Description </label>
-                        <div class="col-12 col-sm-8 col-lg-6">
-                            <textarea {{ readonly_st }} required="" class="form-control" id="entry-description">{{ entry.description }}</textarea>
-                        </div>
-                    </div>
-                    {% endif %}
-
-                </form>
-            </div>
-            <!-- end Entry Form -->
-
-            {% if definition %}
-                <div class="simple-outline-card col-11 ml-4">
-
-                {% include "dynamic_form.html" %}
-
-                </div>
-            {% endif %}
-
+    <!-- Modal header -->
+    <div class="modal-header">
+        <div style="min-width: 0">
+            <h3 class="modal-title" id="entry-modal-title">{{ entry_type_label }} <span style="font-weight: 400; color: #71748d">({{ 'New' if is_new else 'Id = %s'|format(entry.id) }})</span>
+                {% if entry_status %}<span class="ef-badge">{{ entry_status }}</span>{% endif %}
+                {% if not can_edit %}<span class="ef-badge" style="background: #eceef4; color: #555872">Read-only</span>{% endif %}
+            </h3>
+            <div class="ef-sub">Project {{ project.title }}{% if project.user %} &middot; {{ project.user.name }}{% endif %}</div>
         </div>
 
-      </div>
+        <!-- Date (kept hidden when show_date is false, it is still sent) -->
+        <div class="ef-date" {% if not show_date %}style="display: none;"{% endif %}>
+            <label class="ef-label" for="entry-date">Date</label>
+            {% if is_manager %}
+                <input type="text" class="form-control datetimepicker-input" data-target="#entry-date" id="entry-date" value="{{ entry.date|pretty_date }}" data-toggle="datetimepicker" />
+            {% else %}
+                <input type="text" class="form-control" id="entry-date" value="{{ entry.date|pretty_date }}" readonly />
+            {% endif %}
+        </div>
 
-      <div class="modal-footer">
+        <button type="button" class="close {{ '' if show_date else 'ml-auto' }}" data-dismiss="modal" aria-label="Close" style="margin-left: 12px">
+            <span aria-hidden="true">&times;</span>
+        </button>
+    </div>
 
-        {% set btnCancelText = "Cancel" if can_edit else "Close" %}
-          <button type="button" id="entry-btn-cancel"  class="btn btn-outline-secondary" data-dismiss="modal">{{ btnCancelText }}</button>
+    <!-- Modal body -->
+    <div class="modal-body">
+        <form id="entry-form" data-parsley-validate="" novalidate="" onsubmit="return false;">
+            <input type="hidden" id="entry-id" name="entry-id" value="{{ entry.id }}">
+            <input type="hidden" id="entry-type" name="entry-type" value="{{ entry.type }}">
+            <input type="hidden" id="entry-project-id" name="entry-project-id" value="{{ project.id }}">
+            {{ macros.hidden_hour_id() }}
 
-          {% if can_edit %}
-              {% set btnOkText = "Update" if entry.id else "Create" %}
-               <button class="btn btn-outline-dark" onclick="onEntryOkButtonClick()">{{ btnOkText }}</button>
-          {% endif %}
+            {% if form_config['show_title'] or form_config['show_desc'] %}
+            <section class="ef-panel" aria-label="General">
+                <div class="ef-grid">
+                    {% if form_config['show_title'] %}
+                    <div {% if not form_config['show_desc'] %}style="grid-column: span 2"{% endif %}>
+                        <label class="ef-label" for="entry-title">Title</label>
+                        <input type="text" {{ readonly_str }} required="" placeholder="Enter a title" id="entry-title" class="form-control" value="{{ entry.title or '' }}">
+                    </div>
+                    {% endif %}
+                    {% if form_config['show_desc'] %}
+                    <div {% if not form_config['show_title'] %}style="grid-column: span 2"{% endif %}>
+                        <label class="ef-label" for="entry-description">Description</label>
+                        <textarea {{ readonly_str }} class="form-control" id="entry-description" rows="2">{{ entry.description or '' }}</textarea>
+                    </div>
+                    {% endif %}
+                </div>
+            </section>
+            {% endif %}
+        </form>
 
-      </div>
+        {% if definition %}
+            <section class="ef-panel" id="dynamic-form-panel" aria-label="{{ entry_type_label }}">
+                {% include "dynamic_form.html" %}
+            </section>
+        {% endif %}
+    </div>
+
+    <!-- Modal footer -->
+    <div class="modal-footer">
+        {% if can_edit %}
+            <button type="button" id="entry-btn-cancel" class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
+            <button type="button" id="entry-btn-ok" class="btn btn-outline-dark" onclick="onEntryOkButtonClick()">{{ 'Create' if is_new else 'Update' }}</button>
+        {% else %}
+            <button type="button" id="entry-btn-cancel" class="btn btn-outline-secondary" data-dismiss="modal">Close</button>
+        {% endif %}
     </div>
   </div>
-<!-- ============================================================== -->
-<!-- End of Application Modal Content -->
-<!-- ============================================================== -->
+</div>
 
 <script>
-
     (function(window, document, $, undefined) {
     "use strict";
-        // entry-date-picker
     var entry_date = new Date("{{ entry.date|pretty_date }}");
-    $('#entry-date').datetimepicker({format: 'YYYY/MM/DD', date: entry_date});
+    $('#entry-date.datetimepicker-input').datetimepicker({format: 'YYYY/MM/DD', date: entry_date});
 
 })(window, document, window.jQuery);
 </script>
-
