@@ -536,20 +536,20 @@ def build_iteration_volumes_pane(root, data, it):
     class volumes (Class3D) of the iteration, re-using the viewer of the 3D
     classes (Classes3D outputs). """
     # Imported here: the viewers are in the blueprints, that import this package
-    from emhub.blueprints.api_viewers import (build_volume_viewer_pane_content,
+    from emhub.blueprints.api_viewers import (build_map_pane_content,
                                               build_volume_output_pane_content,
-                                              MAP_VIEWER_CONFIG, with_relion_mask)
-    from emhub.blueprints.api_viewers_spa import CLASS3D_MAX_VOXELS
+                                              MAP_VIEWER_CONFIG, MAPS_MAX_SIZE,
+                                              with_relion_mask)
 
     cells = _class_volume_cells(it)
     if not cells:
         raise Exception(f'No volumes in {it.model}')
 
-    def _volume(title, volume, max_voxels):
+    def _volume(title, volume, **kwargs):
         # The job's reference mask, with the Mask button
-        return build_volume_viewer_pane_content(
-            root, volume, title=title, slices=False, density='inline',
-            max_voxels=max_voxels, viewer_config=with_relion_mask(root, volume, MAP_VIEWER_CONFIG))
+        return build_map_pane_content(
+            root, volume, title=title,
+            viewer_config=with_relion_mask(root, volume, MAP_VIEWER_CONFIG), **kwargs)
 
     if data.refine:
         title, volume = cells[0]
@@ -566,14 +566,13 @@ def build_iteration_volumes_pane(root, data, it):
         return content
 
     if len(cells) == 1:
-        return _volume(f'{it.label} — {cells[0][0]}', cells[0][1], CLASS3D_MAX_VOXELS)
+        return _volume(f'{it.label} — {cells[0][0]}', cells[0][1])
     slots = ('topLeft', 'topRight', 'bottomLeft', 'bottomRight')
-    max_voxels = CLASS3D_MAX_VOXELS // len(cells)
 
     def _cell(title, volume):
         # Small cells: the viewer takes the cell (no dimensions line, less
         # padding), the box in the title
-        content = _volume(title, volume, max_voxels)
+        content = _volume(title, volume, max_size=MAPS_MAX_SIZE)
         dims = content.get('dimensions') or []
         if dims:
             box = f'{dims[0]}³' if len(set(dims)) == 1 else ' × '.join(map(str, dims))

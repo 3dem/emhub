@@ -27,13 +27,25 @@ export class Trackball {
     this.attach();
   }
 
-  /** Oblique view of `target` from distance `radius`. */
-  reset(target: THREE.Vector3, radius: number) {
+  /**
+   * The first view of `target` from distance `radius`, with x to the right
+   * and y up, as the slices are shown. The world is the voxel space, which
+   * is right handed.
+   * - `front`: down the Z axis (from the last Z slices), as ChimeraX opens a
+   *   map and as the Z section is drawn: the same picture as there.
+   * - Else an oblique view (planes): the sections of the Slices tab are
+   *   views from the last Z slices (x right, y up), from the first Y (x
+   *   right, z up) and from the first X (z right, y up), and the camera is
+   *   on those three sides, so each plane is seen as its section is drawn.
+   */
+  reset(target: THREE.Vector3, radius: number, front = false) {
     this.target.copy(target);
     this.radius = radius;
     const th = 0.7, ph = 1.1;
     const c = new THREE.PerspectiveCamera();
-    c.position.set(Math.sin(ph) * Math.sin(th), Math.cos(ph), Math.sin(ph) * Math.cos(th));
+    c.up.set(0, 1, 0);
+    if (front) c.position.set(0, 0, 1);
+    else c.position.set(-Math.sin(ph) * Math.sin(th), -Math.cos(ph), Math.sin(ph) * Math.cos(th));
     c.lookAt(0, 0, 0);
     this.quat = c.quaternion.clone();
   }

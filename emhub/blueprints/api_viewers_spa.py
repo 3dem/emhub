@@ -54,7 +54,7 @@ from .api_viewers import (
     _resolve_data_path,
     _build_plotly_scatter_figure,
     processing_project_manager,
-    build_volume_viewer_pane_content,
+    build_map_pane_content,
     analyze_results_link,
     build_overlays_pane_content,
     map_color,
@@ -62,7 +62,6 @@ from .api_viewers import (
     with_relion_mask,
     _volume_dimensions,
     _volume_voxel_size,
-    map_iterations_source,
     MAP_VIEWER_CONFIG,
     _table_view_action_payload,
     _table_view_column_actions,
@@ -930,27 +929,18 @@ def build_classes3d_table(full_path, root=None):
     return table
 
 
-
-# Most voxels of the density grid of a 3D class (e.g. 158^3 at full size)
-CLASS3D_MAX_VOXELS = 4_000_000
-
-
 def build_class3d_volume_pane_content(root, row_cells):
-    """VolumeViewer of the volume of a 3D class: iso-surface and slices from
-    one density grid, sent once with the pane (see MAP_VIEWER_CONFIG)."""
+    """VolumeViewer of the volume of a 3D class, as every map (see
+    build_map_pane_content), with the reference mask of its job and the
+    class at every iteration of the job, to play it through them."""
     volume = row_cells.get('volumePath')
     if not volume:
         raise Exception('Missing class volume path')
     title = f"Class {row_cells.get('classId')} — {row_cells.get('particles')} particles"
-    content = build_volume_viewer_pane_content(
-        root, volume, title=title, slices=False, density='inline',
-        max_voxels=CLASS3D_MAX_VOXELS,
+    return build_map_pane_content(
+        root, volume, title=title, iterations=True,
         viewer_config=with_map_color(with_relion_mask(root, volume, MAP_VIEWER_CONFIG),
                                      row_cells.get('color')))
-    # The class at every iteration of the job, to play it through them
-    if its := map_iterations_source(root, volume):
-        content['iterations'] = its
-    return content
 
 
 def build_class3d_gallery_pane_content(root, row_cells):
@@ -1036,9 +1026,8 @@ def build_volumes_volume_pane_content(root, row_cells):
     if not volume:
         raise Exception('Missing volume path')
     title = f"Class {row_cells.get('classId')}: {row_cells.get('volume')}"
-    return build_volume_viewer_pane_content(
-        root, volume, title=title, slices=False, density='inline',
-        max_voxels=CLASS3D_MAX_VOXELS,
+    return build_map_pane_content(
+        root, volume, title=title,
         viewer_config=with_map_color(MAP_VIEWER_CONFIG, row_cells.get('color')))
 
 

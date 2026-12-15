@@ -218,13 +218,14 @@
                  tools: { ruler: false } },
       });
 
-      // 3D class: as build_class3d_volume_pane_content sends it (CLASS3D_VIEWER_CONFIG)
+      // 3D class: the viewer of a map, as EMhub sends it (MAP_VIEWER_CONFIG of api_viewers.py;
+      // there the density is a request, loaded by the viewer)
       window.devClass = EMFlow.mount("VolumeViewer", {
         container: "#vol-class",
         props: { data: { kind: "imageSlider", layout: "volume", dimensions: [64, 64, 64], voxelSize: 2.1,
                          density: mapDensity(64, 64, 64, 1, 0.3) },
                  tabs: { view3d: false }, initialTab: "volume3d",
-                 tools: { crosshair: false, particles: false }, defaults: { iso: { dust: 100 } },
+                 tools: { select: false, crosshair: false, particles: false }, defaults: { iso: { dust: 100 } },
                  mask: { type: "sphere", diameter: 100 } },
       });
       // A soft 0-1 mask (ellipsoid with a cosine edge) as a density grid
@@ -247,7 +248,7 @@
         props: { data: { kind: "imageSlider", layout: "volume", dimensions: [64, 64, 64], voxelSize: 2.1,
                          density: mapDensity(64, 64, 64, 1, 0.3) },
                  tabs: { view3d: false }, initialTab: "volume3d",
-                 tools: { crosshair: false, particles: false }, defaults: { iso: { dust: 100 } },
+                 tools: { select: false, crosshair: false, particles: false }, defaults: { iso: { dust: 100 } },
                  mask: { type: "map", label: "mask.mrc",
                          density: { path: "/api/fetch_volume_density", payload: { root: "/dev", path: "mask.mrc" } } } },
       });
@@ -262,7 +263,7 @@
         props: { data: { kind: "imageSlider", layout: "volume", dimensions: [64, 64, 64], voxelSize: 2.1,
                          density: mapDensity(64, 64, 64, 1, 0.3) },
                  tabs: { view3d: false }, initialTab: "volume3d",
-                 tools: { crosshair: false, particles: false },
+                 tools: { select: false, crosshair: false, particles: false },
                  overlaysMainLabel: "Map of the poses",
                  overlaysMainDescription: "Refine3D/job223/run_class001.mrc",
                  overlays: [11, 23, 37].map((seed, i) => ({
@@ -332,7 +333,7 @@
                    voxelSize: 0.7894,
                    density: { path: "/api/fetch_volume_density", payload: { root: "/dev", path: "m/apoferritin_filtsharp.mrc", maxSize: 256 } },
                    viewerConfig: { tabs: { view3d: false }, initialTab: "volume3d",
-                                   tools: { crosshair: false, particles: false }, defaults: { iso: { dust: 100 } } } },
+                                   tools: { select: false, crosshair: false, particles: false }, defaults: { iso: { dust: 100 } } } },
             right: fsc || { kind: "empty", title: "FSC", message: "No node_modules/.dev-data/fsc.json" },
           } } },
         });

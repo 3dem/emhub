@@ -1,21 +1,27 @@
 // src/components/viewers/VolumeViewer.tsx
 //
 // Config-driven volume viewer (tomograms, maps) with up to three tabs:
-//   - Slices: linked X/Y/Z sections (volume/VolumeSlices.tsx) with select,
-//     ruler, zoom and pan tools, contrast, crosshair and particles (and, with
+//   - Slices: linked X/Y/Z sections (volume/VolumeSlices.tsx) with select
+//     and ruler tools, contrast, crosshair and particles (and, with
 //     a host `onDrawing`, the mask drawing tools: contours on Z sections,
 //     lamella borders as lines on Y / X sections and moving the whole
-//     drawing, e.g. MaskDrawWizard); zoomed,
+//     drawing, e.g. MaskDrawWizard). With every tool the mouse wheel zooms
+//     and a drag moves the zoomed view (no tools for them; the ? button of
+//     the toolbar says how), the Y and X sections following the zoom of the
+//     Z section (`linkedZoom`); zoomed,
 //     the host's full-resolution crop of the view (`crop`) is drawn over the
-//     slice image. With the crops, `everySlice` shows the slice of the
-//     position (not the nearest slice image), a slab the mean of some slices
-//     around it (Display panel) and `linkedZoom` makes the Y and X sections
-//     follow the zoom of the Z section. With a host `onPicks`, the pick tool
-//     adds, moves and removes points (`picks`, e.g. the particles picked by
-//     hand in ManualPickWizard), each one drawn as a fine circle of
+//     slice image, and the select tool shows the position enlarged in the
+//     free cell right of the Y section (volume/PickZoom.tsx, at full
+//     resolution: only with the crops). With the crops, `everySlice` shows
+//     the slice of the position (not the nearest slice image) and a slab the
+//     mean of some slices around it (Display panel).
+//     With a host `onPicks`, the pick tool adds, moves and removes points
+//     (`picks`, e.g. the particles picked by hand in ManualPickWizard), each
+//     one drawn as a fine circle of
 //     `pickDiameter`; the free cell right of the Y section is then the zoom
 //     view of the selected pick (volume/PickZoom.tsx), where it is placed
-//     finely, and the toolbar has the help of the tool (? button).
+//     finely. The sections leave the zoom view the room of its smallest size
+//     (also while another tool is the active one).
 //   - 3D planes: three orthogonal planes in a rotatable scene, at most two
 //     shown, the volume around them (its densest voxels, from the `density`
 //     grid) and the particles as dots, spheres (oriented by an arrow) or
@@ -73,7 +79,6 @@ import {
   RefreshCw,
   Ruler as RulerIcon,
   Undo2,
-  ZoomIn,
 } from "lucide-react";
 import styles from "./VolumeViewer.module.css";
 import { useDataLoader, useLoad } from "@/data/DataLoaderContext";
@@ -266,8 +271,10 @@ export type VolumeViewerConfig = {
   /** Tab shown first (the first shown tab). */
   initialTab?: VolumeViewerTab;
   /** Tools (all on by default; particles "auto": only if there are particles,
-   * false: neither drawn nor in the toolbar). ruler and zoom exist only in
-   * Slices; volume only in 3D planes. crosshair false: no slice lines at all
+   * false: neither drawn nor in the toolbar). ruler exists only in Slices;
+   * volume and pan (Move the volume) only in 3D planes. The Slices have no
+   * zoom or move tools (the wheel and a drag do it with every tool): `zoom`
+   * is kept for older hosts and does nothing. crosshair false: no slice lines at all
    * (and no button to show or hide them, as with lines false). invert, lines,
    * denoise, volume, box and background are options of the Display (eye)
    * panel of each tab: the eye is hidden when a tab has none of them. */
@@ -299,10 +306,9 @@ export type VolumeViewerConfig = {
    * host, as the zoomed ones). */
   everySlice?: boolean;
   /** Slices: the Y and X sections follow the zoom of the Z section, centred
-   * on the position (false). */
+   * on the position (true). */
   linkedZoom?: boolean;
-  /** Slices: the mouse wheel zooms the section under the pointer (by
-   * default with the pick tool, onPicks). */
+  /** Slices: the mouse wheel zooms the section under the pointer (true). */
   wheelZoom?: boolean;
   /** Mask over the 3D volume and the slices (with a toolbar button and its
    * options there). */
@@ -328,6 +334,19 @@ export type VolumeViewerConfig = {
    * to load and to decode, for debugging (DEBUG_TIMING, off, by default). */
   debug?: boolean;
 };
+
+/**
+ * The viewer of a map (not a tomogram): its iso-surface first and the
+ * slices drawn from the same density; no 3D planes, select, crosshair nor
+ * particles. The wizards that show a map use it; EMhub sends the same with
+ * the maps of a project (MAP_VIEWER_CONFIG of api_viewers.py), so a map
+ * looks the same wherever it is opened.
+ */
+export const MAP_VIEWER_CONFIG = {
+  tabs: { slices: true, view3d: false, volume3d: true },
+  initialTab: "volume3d",
+  tools: { particles: false, select: false, crosshair: false },
+} satisfies VolumeViewerConfig;
 
 export type VolumeViewerProps = VolumeViewerConfig & {
   /** The volume; or `source` to load it. */
@@ -386,7 +405,24 @@ export type VolumeViewerHandle = {
   setTool: (tool: Mode) => void;
 };
 
-const MODES: Exclude<Mode, null>[] = ["select", "ruler", "zoom", "pan", "contour", "border", "move", "pick"];
+const MODES: Exclude<Mode, null>[] = ["select", "ruler", "pan", "contour", "border", "move", "pick"];
+/** Screen px per voxel of the zoom view of the select tool (and at least
+ * twice those of the sections, when they are that large). */
+const ZOOM_VIEW_PX = 2;
+/** The zoom view of the select tool follows the position this long (ms)
+ * after it stops moving: dragging a slider does not ask for every slice. */
+const ZOOM_SETTLE_MS = 150;
+/** The mark of the position in the zoom view of the select tool: the color
+ * of the slice lines (white is lost on a tomogram). */
+const POSITION_COLOR = "#00e5ff";
+/** The zoom view (of the select tool, or of the picks), in the corner of
+ * the Slices: its smallest and largest side, and the height of its head
+ * (px). It is as wide as the X section when that is no smaller. */
+const ZOOM_MIN = 120;
+const ZOOM_MAX = 380;
+const ZOOM_HEAD = 24;
+/** Gaps between the rows and between the columns of the sections (px). */
+const GRID_GAP = [6, 14];
 // Volume of the 3D planes: opacity and share of the voxels start in the
 // middle of their sliders (5-100%, 1-40%)
 const VOL_OPACITY = 0.52;
@@ -620,7 +656,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       volume3d: Boolean(volume.density) && props.tabs?.volume3d !== false,
     };
     const toolsCfg = {
-      select: true, ruler: true, zoom: true, pan: true, particles: "auto" as boolean | "auto",
+      select: true, ruler: true, pan: true, particles: "auto" as boolean | "auto",
       volume: true, invert: true, lines: true, crosshair: true, denoise: true, box: true, background: true,
       slab: Boolean(props.everySlice), contrast: true,
       ...props.tools,
@@ -1215,15 +1251,13 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       history.current.push({ type: "lines" });
       setHideLines((v) => !v);
     };
-    /* Every zoom, ruler, contrast and drawing change is one step; each click goes back
+    /* Every ruler, contrast and drawing change is one step; each click goes back
        one step. With nothing left to undo it only deactivates the tool. */
     const clean = () => {
       const h = history.current.pop();
       if (!h) {
         setMode(null);
         slicesRef.current?.clearPending();
-      } else if (h.type === "zoom") {
-        slicesRef.current?.setWindow(h.a, h.win);
       } else if (h.type === "ruler") {
         setRulers((r) => ({ ...r, [h.a]: h.prev }));
         slicesRef.current?.clearPending();
@@ -1286,7 +1320,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       document.addEventListener("keydown", onKey);
       return () => document.removeEventListener("keydown", onKey);
     }, [pickKeys, dim, setPos]);
-    // The help of the pick tool
+    // The help of the Slices (the mouse)
     const [helpOpen, setHelpOpen] = useState(false);
     const helpRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
@@ -1407,17 +1441,32 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     // The last measured values of extra, per tab (see the measure below)
     const extraSeen = useRef<Record<VolumeViewerTab, { e: number; t: number }[]>>({ slices: [], view3d: [], volume3d: [] });
     const avail = (t: VolumeViewerTab) => Math.max(40, box.room - extra[t] - 4);
+    // The corner of the Slices (right of the Y slider and the Y section)
+    // holds the zoom view, of the picks or of the select tool (only with
+    // the host's crops): its room is kept also while another tool is the
+    // active one, so the sections do not change size with the tool
+    const zoomCorner = !props.onDrawing && (Boolean(props.onPicks) || (Boolean(loadCrop) && Boolean(toolsCfg.select)));
+    // The height of the row of the Y slider (measured, see below)
+    const [sliderRow, setSliderRow] = useState(32);
+    // What the smallest zoom view needs of the row of the Y section
+    const zoomNeed = zoomCorner ? Math.max(0, ZOOM_MIN + ZOOM_HEAD - sliderRow - GRID_GAP[0]) : 0;
     // Screen px per voxel of the sections
     const scale = useMemo(() => {
       const availW = Math.max(60, box.width - 40);
       const cap = full ? Infinity : viewSize / Math.max(X, Y);
+      // The Y and Z sections, or the Z section under the smallest zoom view
+      // when the Y section (as high as the volume is thick) is lower than it.
       // In a very short container the sections keep a usable size (the
       // viewer scrolls there; expand it for more)
-      const byHeight = Math.max(avail("slices") / (Y + Z), MIN_SECTION / Math.max(X, Y));
-      return Math.max(0.05, Math.min(cap, byHeight, (availW - 14) / (X + Z)));
+      const room = avail("slices");
+      const byHeight = Math.max(Math.min(room / (Y + Z), (room - zoomNeed) / Y), MIN_SECTION / Math.max(X, Y));
+      // The Z and X sections side by side, or the Z section and the zoom view
+      const byWidth = Math.min((availW - GRID_GAP[1]) / (X + Z),
+                               zoomCorner ? (availW - GRID_GAP[1] - ZOOM_MIN) / X : Infinity);
+      return Math.max(0.05, Math.min(cap, byHeight, byWidth));
       // avail reads box and extra
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [box, full, viewSize, X, Y, Z, extra.slices]);
+    }, [box, full, viewSize, X, Y, Z, extra.slices, zoomNeed, zoomCorner]);
     // 3D planes: the scene and its controls beside it. As expanded, the
     // scene takes all the room (no height cap, up to 1.4 times as wide as
     // high), as the Slices do
@@ -1480,14 +1529,17 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     }, []);
 
     // Measured after each render of the shown tab: from the top of the first
-    // element to the bottom of the output bar, but the sections (their height
-    // is (Y + Z) * scale) or the 3D box; it does not change with their size
+    // element to the bottom of the output bar, but the sections (the Z
+    // section and the row of the Y section, which is as high as it or as
+    // the corner needs) or the 3D box; it does not change with their size
     useLayoutEffect(() => {
       const el = rootRef.current;
       if (!el?.firstElementChild || !el.lastElementChild) return;
       const content = el.lastElementChild.getBoundingClientRect().bottom
         - el.firstElementChild.getBoundingClientRect().top;
-      const main = tab === "slices" ? (Y + Z) * scale
+      const rows = tab === "slices" ? slicesRef.current?.rows() ?? null : null;
+      if (rows && Math.abs(rows.slider - sliderRow) > 1) setSliderRow(rows.slider);
+      const main = tab === "slices" ? Y * scale + Math.max(Z * scale, rows?.y ?? 0)
         : (tab === "view3d" ? view3dBox : isoBox).current?.offsetHeight ?? 0;
       if (!content || !main) return;
       const e = Math.ceil(content - main);
@@ -1794,28 +1846,59 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     const modeButton = (t: Exclude<Mode, null>, title: string, icon: ReactNode) =>
       toolsCfg[t] && <ToolButton title={title} active={mode === t} onClick={() => setTool(t)}>{icon}</ToolButton>;
 
-    // How the pick tool is used, with what the host turned on
-    const pickHelp = toolsCfg.pick && (
+    // The Move tool of the 3D planes is no tool on the sections
+    const sliceMode: Mode = mode === "pan" ? null : mode;
+    // The zoom view of the select tool: the position at full resolution
+    // (the host's crops), where the drawing box and the picks are not
+    const pointZoom = sliceMode === "select" && Boolean(loadCrop) && !props.onDrawing && !props.onPicks;
+    // The slices of the zoom view: those of the position itself, also when
+    // the sections show the nearest slice with an image (no everySlice). That
+    // one can be far from the point clicked (half the gap between two slice
+    // images: e.g. beside a gold bead, in its dark halo, and not through
+    // it). It is one crop per position, once the position settles
+    const [zoomPos, setZoomPos] = useState<Vec3>(pos);
+    useEffect(() => {
+      const t = window.setTimeout(() => setZoomPos(pos), ZOOM_SETTLE_MS);
+      return () => window.clearTimeout(t);
+    }, [pos]);
+    // How the mouse is used on the sections, with what the host turned on
+    const drags = toolsCfg.pick ? "off the picks " : props.onDrawing ? "off the points " : "";
+    const sliceHelp = (
       <span className={styles.panelAnchor} data-help-button>
-        <ToolButton title="Help: how to pick, zoom and move the view" active={helpOpen}
-                    onClick={() => setHelpOpen((v) => !v)}>
+        <ToolButton title={`Help: how to ${toolsCfg.pick ? "pick, " : ""}zoom and move the view`}
+                    active={helpOpen} onClick={() => setHelpOpen((v) => !v)}>
           <CircleHelp size={16} />
         </ToolButton>
         {helpOpen && tab === "slices" && (
           <div ref={helpRef} className={`${styles.panel} ${styles.helpPanel}`} role="dialog" aria-label="Help">
             <dl>
-              <dt>Pick</dt>
-              <dd>Click a particle, on any section.</dd>
-              <dt>Move</dt>
-              <dd>Click a pick to select it, drag it (on Y or X: along Z).</dd>
-              <dt>Remove</dt>
-              <dd>Right-click a pick, or Delete the selected one.</dd>
-              <dt>Zoom view</dt>
-              <dd>Drag a pick, or click where its centre is. Drag elsewhere to move its view.</dd>
+              {toolsCfg.pick ? (
+                <>
+                  <dt>Pick</dt>
+                  <dd>Click a particle, on any section.</dd>
+                  <dt>Move</dt>
+                  <dd>Click a pick to select it, drag it (on Y or X: along Z).</dd>
+                  <dt>Remove</dt>
+                  <dd>Right-click a pick, or Delete the selected one.</dd>
+                  <dt>Zoom view</dt>
+                  <dd>Drag a pick, or click where its centre is. Drag elsewhere to move its view.</dd>
+                </>
+              ) : toolsCfg.select && (
+                <>
+                  <dt>Select a point</dt>
+                  <dd>Click, on any section.</dd>
+                  {Boolean(loadCrop) && !props.onDrawing && (
+                    <>
+                      <dt>Zoom view</dt>
+                      <dd>The selected point enlarged. Click to go to a point, drag to move its view.</dd>
+                    </>
+                  )}
+                </>
+              )}
               <dt>Zoom</dt>
-              <dd>Mouse wheel. Drag off the picks (left or right button) to move the view.</dd>
+              <dd>Mouse wheel. Drag {drags}(left or right button) to move the view.</dd>
               <dt>Slices</dt>
-              <dd>Sliders, or ↑ / ↓ along Z (Shift: ten).</dd>
+              <dd>{toolsCfg.pick ? "Sliders, or ↑ / ↓ along Z (Shift: ten)." : "Sliders."}</dd>
             </dl>
           </div>
         )}
@@ -1825,10 +1908,10 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       <div className={styles.toolbar}>
         {modeButton("pick", "Pick particles: click to pick, drag to move, right-click to remove (see the help)",
           <MousePointerClick size={16} />)}
-        {modeButton("select", "Select a point: moves the sliders there", <Crosshair size={16} />)}
+        {modeButton("select", loadCrop && !props.onDrawing
+          ? "Select a point: moves the sliders there and shows it in the zoom view"
+          : "Select a point: moves the sliders there", <Crosshair size={16} />)}
         {modeButton("ruler", "Ruler: click two points to measure", <RulerIcon size={16} />)}
-        {modeButton("zoom", "Zoom: drag a rectangle over the region to enlarge", <ZoomIn size={16} />)}
-        {modeButton("pan", "Move the zoomed section: drag it with the mouse", <Move size={16} />)}
         {displayButton("slices", {
           title: "Display: contrast, slice lines, denoise, slab",
           lines: true,
@@ -1847,13 +1930,13 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         {particlesButton(false)}
         {maskButton("slices")}
         {resolutionButton("slices")}
-        {(toolsCfg.ruler || toolsCfg.zoom || toolsCfg.pan || toolsCfg.invert || toolsCfg.pick) && (
-          <ToolButton title="Clean: undo the last zoom, measurement, contrast change or pick, or deactivate the tool"
+        {(toolsCfg.ruler || toolsCfg.invert || toolsCfg.pick || toolsCfg.contour) && (
+          <ToolButton title="Clean: undo the last measurement, contrast change, drawing or pick, or deactivate the tool"
                       onClick={clean}>
             <Undo2 size={16} />
           </ToolButton>
         )}
-        {pickHelp}
+        {sliceHelp}
       </div>
     );
     const view3dToolbar = (
@@ -1978,6 +2061,15 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     }, [tab, sceneError]);
 
     /* ---------- layout ---------- */
+    // The zoom view (of the picks, or of the select tool): as wide as the X
+    // section, over it (it fits beside the Y slider and the Y section),
+    // within its limits; and the CSS filter of the section images
+    const zoomSide = Math.round(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.floor(Z * scale))));
+    const imageFilter = [
+      toolsCfg.contrast && contrast !== 1 ? `contrast(${contrast})` : "",
+      toolsCfg.contrast && brightness !== 1 ? `brightness(${brightness})` : "",
+      inverted ? "invert(1)" : "",
+    ].filter(Boolean).join(" ");
     const rootClass = full ? `${styles.root} ${styles.full}` : styles.root;
     const TAB_LABELS: Record<VolumeViewerTab, string> = { slices: "Slices", view3d: "3D planes", volume3d: "3D volume" };
     const tabs = shownTabs.map((t) => [t, TAB_LABELS[t]] as const);
@@ -2030,7 +2122,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
               scale={scale}
               pos={pos}
               sel={sel}
-              mode={mode}
+              mode={sliceMode}
               partsOn={partsOn}
               particles={particles}
               tolerance={nearSlices ? tolerance : Infinity}
@@ -2055,14 +2147,14 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
               pickTemplate={props.pickTemplate}
               everySlice={Boolean(props.everySlice)}
               slab={hasSlab ? slab : 1}
-              linkedZoom={Boolean(props.linkedZoom)}
-              wheelZoom={props.wheelZoom ?? Boolean(props.onPicks)}
+              linkedZoom={props.linkedZoom ?? true}
+              wheelZoom={props.wheelZoom ?? true}
               contrast={toolsCfg.contrast ? contrast : 1}
               brightness={toolsCfg.contrast ? brightness : 1}
               corner={props.onDrawing
                 ? <><DrawPanel mode={mode} drawing={props.drawing ?? null} onTool={drawTool} />{sliceKey}</>
                 : props.onPicks
-                  ? <><PickZoom dim={dim} side={Math.round(Math.max(120, Math.min(380, Z * scale - 26)))}
+                  ? <><PickZoom dim={dim} side={zoomSide}
                                 pos={pos} picks={picks} selected={props.selectedPick ?? -1}
                                 onPicks={mode === "pick" ? onPicks : undefined}
                                 onSelect={props.onSelectPick}
@@ -2070,13 +2162,23 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
                                 pickRadius={pickRadius} pickColors={pickColors} pickTemplate={props.pickTemplate}
                                 loadCrop={loadCrop} sigma={shownSigma} slab={hasSlab ? slab : 1}
                                 thumbBinning={thumbBinning}
-                                filter={[
-                                  toolsCfg.contrast && contrast !== 1 ? `contrast(${contrast})` : "",
-                                  toolsCfg.contrast && brightness !== 1 ? `brightness(${brightness})` : "",
-                                  inverted ? "invert(1)" : "",
-                                ].filter(Boolean).join(" ")}
+                                filter={imageFilter}
                                 angpix={vs?.x ?? null} />{sliceKey}</>
-                  : sliceKey}
+                  : pointZoom
+                    ? <><PickZoom dim={dim} side={zoomSide} half={zoomSide / (2 * Math.max(ZOOM_VIEW_PX, 2 * scale))}
+                                  pos={pos} shown={zoomPos} picks={null} selected={-1}
+                                  onPoint={(p) => { setSel(-1); setPos(p, true); }}
+                                  particles={partsOn && particles ? {
+                                    coords: particles, tolerance: nearSlices ? tolerance : Infinity,
+                                    color: particleColor, set: particleSet, setColors: colorSets,
+                                    setShown: shownSets, selected: sel, onSelect: selectParticle,
+                                  } : null}
+                                  pickRadius={pickRadius} pickColors={null}
+                                  positionColor={POSITION_COLOR}
+                                  loadCrop={loadCrop} sigma={shownSigma} slab={hasSlab ? slab : 1}
+                                  thumbBinning={thumbBinning} filter={imageFilter}
+                                  angpix={vs?.x ?? null} />{sliceKey}</>
+                    : sliceKey}
               voxelSize={vs}
               getImage={getImage}
               loadImage={loadImage}

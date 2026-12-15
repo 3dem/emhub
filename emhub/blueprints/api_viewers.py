@@ -959,10 +959,11 @@ def volume_crop_source(root, rel_path):
                                      'version': _file_version(root, rel_path)}}
 
 
-def map_iterations_source(root, rel_path):
+def map_iterations_source(root, rel_path, max_size=None):
     """ Request of the iterations of a Relion map (emhub.data.processing.relion_iterations)
     for the 3D volume tab of emflow's VolumeViewer (to play the map through
-    them), or None when the file name is not one of a Relion map. """
+    them), or None when the file name is not one of a Relion map. max_size:
+    longest side of their density grids (as the map's). """
     from emhub.data.processing.relion_iterations import is_relion_map
     if not is_relion_map(os.path.basename(rel_path)):
         return None
@@ -970,7 +971,10 @@ def map_iterations_source(root, rel_path):
         url = flask.url_for('api.fetch_map_iterations')
     except RuntimeError:  # outside a request
         url = '/api/fetch_map_iterations'
-    return {'path': url, 'payload': {'root': root, 'path': rel_path}}
+    payload = {'root': root, 'path': rel_path}
+    if max_size:
+        payload['maxSize'] = int(max_size)
+    return {'path': url, 'payload': payload}
 
 
 def build_map_iterations(root, rel_path, max_size=None):
@@ -1081,11 +1085,14 @@ def build_image_slider_pane_content(full_path, root, title=None, axes=('z',)):
     if not vol_path:
         raise Exception('Reconstructed tomogram file not found for this series')
 
-    return build_volume_image_slider_pane_content(
+    content = build_volume_image_slider_pane_content(
         vol_path,
         title=title or f'Slices — {os.path.basename(vol_rel or vol_path)}',
         axes=axes,
     )
+    # A tomogram: drawn with y up, as the volume viewer and 3dmod show it
+    content['yUp'] = True
+    return content
 
 
 def build_aligned_stack_slider_pane_content(root, stack_rel, title=None):
@@ -1440,16 +1447,27 @@ def build_tilt_series_grid_pane_content(root, row_cells, star_rel, row_label,
     }
 
 
-# VolumeViewer of a map (3D classes, species of a population): its iso-surface
-# first and the slices drawn from the same density; no 3D planes, crosshair
-# nor particles (no dust hidden at first: the viewer's Hide dust slider)
+# VolumeViewer of a map (a 3D class, a refined map, a mask, a species of a
+# population...), wherever it is opened (see build_map_pane_content): its
+# iso-surface first and the slices drawn from the same density; no 3D
+# planes, select, crosshair nor particles (no dust hidden at first: the
+# viewer's Hide dust slider). The wizards that show a map use the same
+# (emflow's MAP_VIEWER_CONFIG)
 MAP_VIEWER_CONFIG = {
     'tabs': {'view3d': False},
     'initialTab': 'volume3d',
-    'tools': {'crosshair': False, 'particles': False},
+    'tools': {'select': False, 'crosshair': False, 'particles': False},
 }
+# Longest side of the density grid of a map: a longer map is Fourier scaled
+# to it. Maps are never binned (block means), so a map looks the same
+# wherever it is opened
+MAP_MAX_SIZE = 256
+# The same for maps shown together (the overlays of a map, the cells of a
+# grid of maps): several grids are loaded at once
+MAPS_MAX_SIZE = 192
 
-# Tomograms in the TableViewer (Tomograms, TomoCoordinates, TomoParticles):
+# Tomograms in the TableViewer (Tomograms, TomoCoordinates, TomoParticles)
+# and in the OTF dashboard (which spreads the viewerConfig of the pane):
 # slices and 3D planes, no 3D volume tab (the density, a block-mean grid, is
 # only the volume drawn in the 3D planes)
 TOMOGRAM_VIEWER_CONFIG = {
@@ -1513,6 +1531,21 @@ def build_volume_viewer_pane_content(
         content['viewerConfig'] = viewer_config
     if coordinates:
         content['coordinates'] = coordinates
+    return content
+
+
+def build_map_pane_content(root, vol_rel, title=None, viewer_config=None,
+                           max_size=MAP_MAX_SIZE, iterations=False):
+    """ Pane content of a map of the project for emflow's VolumeViewer: the
+    one way a map is shown (MAP_VIEWER_CONFIG, or a viewer_config made from
+    it). The viewer loads its density, on a grid of max_size at most (see
+    MAP_MAX_SIZE, MAPS_MAX_SIZE), and draws the slices from it.
+    iterations: a Relion map can be played through its iterations. """
+    content = build_volume_viewer_pane_content(
+        root, vol_rel, title=title, slices=False, density='lazy',
+        max_size=max_size, viewer_config=viewer_config or MAP_VIEWER_CONFIG)
+    if iterations and (its := map_iterations_source(root, vol_rel, max_size)):
+        content['iterations'] = its
     return content
 
 
@@ -1617,11 +1650,6 @@ def coordinates_mask_sets(root, coordinates, mask, threshold=0.5):
     return dict(coordinates, set=np.where(inside, 0, 1).tolist(), sets=MASK_SETS)
 
 
-# Longest side of the density grids of the overlays of a map (other maps
-# on its box, drawn over it in the 3D volume tab)
-OVERLAY_MAX_SIZE = 192
-
-
 # Colors of the maps of a list (the classes of an iteration, the volumes of
 # a table), by their position: the one of the volume in emflow's VolumeViewer
 # (ChimeraX's map color) and then its OVERLAY_COLORS, so the maps drawn
@@ -1660,7 +1688,7 @@ def build_overlays_pane_content(root, main, overlays, title=None, main_label=Non
     of the map and of each overlay (see map_color), else the viewer's. """
     config = dict(MAP_VIEWER_CONFIG,
                   overlays=[{'label': label, 'description': rel,
-                             'density': volume_density_source(root, rel, OVERLAY_MAX_SIZE)}
+                             'density': volume_density_source(root, rel, MAPS_MAX_SIZE)}
                             for label, rel in overlays],
                   overlaysMainLabel=main_label or os.path.basename(main),
                   overlaysMainDescription=main_description or main)
@@ -1670,20 +1698,8 @@ def build_overlays_pane_content(root, main, overlays, title=None, main_label=Non
         config = with_map_color(config, colors[0])
         for o, color in zip(config['overlays'], colors[1:]):
             o['color'] = color
-    return build_volume_viewer_pane_content(
-        root, main, title=title or main, slices=False, density='lazy',
-        max_size=OVERLAY_MAX_SIZE, viewer_config=config)
-
-
-# Volume and VolumeMask outputs (emflow's volume viewer dialog): 3D volume
-# first and the slices, as the mask wizard (VolumeMaskWizard) shows them
-VOLUME_OUTPUT_VIEWER_CONFIG = {
-    'tabs': {'view3d': False},
-    'initialTab': 'volume3d',
-    'tools': {'select': False, 'crosshair': False, 'particles': False},
-}
-# Longest side of their density grid (maps are Fourier scaled to it)
-VOLUME_OUTPUT_MAX_SIZE = 256
+    return build_map_pane_content(root, main, title=title or main,
+                                  viewer_config=config, max_size=MAPS_MAX_SIZE)
 
 
 def _mask_source_map(root, mask_rel):
@@ -1743,7 +1759,7 @@ def with_relion_mask(root, vol_rel, viewer_config):
         return viewer_config
     return dict(viewer_config, mask={
         'type': 'map', 'label': os.path.basename(mask), 'show': False,
-        'density': volume_density_source(root, mask, VOLUME_OUTPUT_MAX_SIZE)})
+        'density': volume_density_source(root, mask, MAP_MAX_SIZE)})
 
 
 def analyze_results_link(root, file_path, row_id=None):
@@ -1779,26 +1795,22 @@ def build_volume_output_pane_content(root, rel_path, pointer_class='Volume'):
     drawn from it. A map of a Relion job with Analyze Results (Refine3D,
     initial model, 3D classification) has a link to them (`links`, a button
     of the viewer dialog), at the row of its iteration. """
-    vol_rel, config = rel_path, dict(VOLUME_OUTPUT_VIEWER_CONFIG)
+    vol_rel, config = rel_path, dict(MAP_VIEWER_CONFIG)
     title = rel_path
     if pointer_class == 'VolumeMask' and (source := _mask_source_map(root, rel_path)):
         vol_rel = source
         config['mask'] = {
             'type': 'map',
-            'density': volume_density_source(root, rel_path, VOLUME_OUTPUT_MAX_SIZE),
+            'density': volume_density_source(root, rel_path, MAP_MAX_SIZE),
             'label': os.path.basename(rel_path),
         }
         title = f'Mask {rel_path} over {source}'
     elif pointer_class != 'VolumeMask':
         # A Relion map: the mask of its job, with the Mask button
         config = with_relion_mask(root, rel_path, config)
-    content = build_volume_viewer_pane_content(
-        root, vol_rel, title=title, slices=False, density='lazy',
-        max_size=VOLUME_OUTPUT_MAX_SIZE, viewer_config=config)
     # A Relion map (Refine3D, InitialModel...): its iterations can be played
-    if pointer_class != 'VolumeMask' and (its := map_iterations_source(root, vol_rel)):
-        its['payload']['maxSize'] = VOLUME_OUTPUT_MAX_SIZE
-        content['iterations'] = its
+    content = build_map_pane_content(root, vol_rel, title=title, viewer_config=config,
+                                     iterations=pointer_class != 'VolumeMask')
     if pointer_class != 'VolumeMask':
         from emhub.data.processing.relion_iterations import map_optimiser
         vol_path = _resolve_data_path(root, vol_rel)

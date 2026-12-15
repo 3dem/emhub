@@ -4,9 +4,11 @@
 // page: no classes on <html>/<body>, no stylesheet rewriting. The "dark" class
 // is only toggled on the widget shell element (.emflow-root). The theme chosen
 // in the widget (toggleTheme) is remembered in localStorage (THEME_STORAGE_KEY)
-// and used instead of the mode given by the host. Every theme change is told
-// to the host with a window event (THEME_EVENT, detail {theme}), so a page can
-// follow it (EMhub darkens the content area of the Tomography pages).
+// and used instead of the host page's ("auto"). A host that gives a theme
+// ("light" or "dark": it has its own, e.g. EMhub's OTF dashboard) gets it,
+// whatever was chosen in the widget on another page. Every theme change is
+// told to the host with a window event (THEME_EVENT, detail {theme}), so a
+// page can follow it (EMhub darkens the content area of the Tomography pages).
 
 import type React from "react";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
@@ -56,12 +58,19 @@ function storeTheme(theme: Theme) {
   }
 }
 
+/** The mode at first: the host's theme when it gives one, else the theme
+ * chosen in the widget, else the host page's ("auto"). */
+function firstMode(mode: ThemeMode): ThemeMode {
+  return mode === "auto" ? readStoredTheme() ?? mode : mode;
+}
+
 function resolveTheme(mode: ThemeMode): Theme {
   return mode === "auto" ? (getHostIsDark() ? "dark" : "light") : mode;
 }
 
 type ThemeProviderProps = {
-  /** "auto" follows the host page (class/data-theme "dark" on html/body). */
+  /** "auto" follows the host page (class/data-theme "dark" on html/body),
+   * unless a theme was chosen in the widget; "light" / "dark": that one. */
   mode?: ThemeMode;
   /** Elements that receive the "dark" class (widget shell and overlay root). */
   rootElements?: HTMLElement[];
@@ -73,11 +82,12 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   rootElements,
   children,
 }) => {
-  const [mode, setMode] = useState<ThemeMode>(() => readStoredTheme() ?? initialMode);
-  const [theme, setTheme] = useState<Theme>(() => resolveTheme(readStoredTheme() ?? initialMode));
+  const [mode, setMode] = useState<ThemeMode>(() => firstMode(initialMode));
+  const [theme, setTheme] = useState<Theme>(() => resolveTheme(firstMode(initialMode)));
 
-  // The theme chosen in the widget wins over the host's mode
-  useEffect(() => setMode(readStoredTheme() ?? initialMode), [initialMode]);
+  // The theme chosen in the widget wins over the host page's, not over a
+  // theme the host gives
+  useEffect(() => setMode(firstMode(initialMode)), [initialMode]);
 
   // followHostThemeWhenAuto
   useEffect(() => {
