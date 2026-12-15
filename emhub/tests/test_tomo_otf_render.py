@@ -142,8 +142,8 @@ def check_downstream(otf, env, dc, project_path):
         # An alignment and reconstruction of that other motion correction
         ('WarpTsAlign/job022', 'emw-warp-tsalign', ['WarpMctf/job020/tilt_series.star'],
          ['WarpTsAlign/job022/aligned_tilt_series.star']),
-        ('WarpCtfRec/job023', 'emw-warp-ctfrec', ['WarpTsAlign/job022/aligned_tilt_series.star'],
-         ['WarpCtfRec/job023/tomograms.star']),
+        ('WarpReconstruct/job023', 'emw-warp-reconstruct', ['WarpTsAlign/job022/aligned_tilt_series.star'],
+         ['WarpReconstruct/job023/tomograms.star']),
         # A newer alignment of the analyzed tilt series, through a subset
         ('EMwrap/job024', 'emw-subset-ts', [mctf], ['EMwrap/job024/tilt_series.star']),
         ('WarpTsAlign/job025', 'emw-warp-tsalign', ['EMwrap/job024/tilt_series.star'],
@@ -180,7 +180,7 @@ def check_downstream(otf, env, dc, project_path):
     expect(f'{first} no reconstruction asked for', s.stages()['tomogram'], None)
     s = otf.OtfSession(proj, analysis_job='EMwrap/job021')
     expect('job021 alignment options', ids(s, 'align'), ['WarpTsAlign/job022'])
-    expect('job021 reconstruction shown', s.stages()['tomogram'].id, 'WarpCtfRec/job023')
+    expect('job021 reconstruction shown', s.stages()['tomogram'].id, 'WarpReconstruct/job023')
     expect('job021 motion correction', s.stages()['motioncorr'].id, 'WarpMctf/job020')
 
     # Rendered with the pickers
