@@ -2462,14 +2462,16 @@ def export_workflow():
 
 def _workflows_dir(category, pm=None):
     """ Folder of the workflows of a category (see data/workflow_store.py):
-    builtin (emwrap), site (<instance>/workflows) or the project
-    (<project>/.emhub/workflows, pm is its ProjectManager). """
+    builtin (emwrap), site (the 'workflows' folder of the emwrap site
+    config, or <instance>/workflows when EMWRAP_CONFIG is an inline JSON)
+    or the project (<project>/.emhub/workflows, pm is its ProjectManager). """
+    from emwrap.base import ProcessingConfig
     category = workflow_store.check_category(category)
     if category == workflow_store.BUILTIN:
-        from emwrap.base import ProcessingConfig
         return ProcessingConfig.get_workflows_dir()
     if category == workflow_store.SITE:
-        return os.path.join(app.instance_path, 'workflows')
+        return (ProcessingConfig.get_site_workflows_dir()
+                or os.path.join(app.instance_path, 'workflows'))
     if pm is None:
         raise Exception("A project is required for the project workflows")
     return os.path.join(pm.join('.emhub'), 'workflows')
