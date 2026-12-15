@@ -25,7 +25,7 @@
 // all with the same camera: they turn, move and zoom together.
 // The world is the voxel space of the full volume, as it is in the file
 // (right handed, as in ChimeraX): the map is not mirrored. The camera
-// starts with y up, as the slices are shown (see Trackball.reset).
+// starts as in ChimeraX: down Z, x to the right, y up (Trackball.reset).
 import * as THREE from "three";
 import { Trackball } from "./trackball";
 import { densityValues } from "./densityGrid";
@@ -661,7 +661,8 @@ export class IsoSurfaceScene {
     if (box.isEmpty()) box.copy(whole);
 
     const center = box.getCenter(new THREE.Vector3());
-    this.ball.reset(center, 1);
+    // As ChimeraX opens a map: down Z, x to the right, y up
+    this.ball.reset(center, 1, true);
     const q = this.ball.quat;
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
