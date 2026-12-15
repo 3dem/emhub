@@ -147,18 +147,22 @@ def _population_species(population_file):
 
 
 def _listed(species, guid, name, first=False):
-    """ The species of a list with that GUID (or name); with 'first' and
-    neither of them, the first one. None when it is not in the list. """
-    for s in species:
-        if s['id'] == guid or s['name'] == name or (first and not (guid or name)):
-            return s
-    return None
+    """ The species of a list with that GUID; by name only without a GUID
+    (two species can have the same name: one added to a population that had
+    one called so); with 'first' and neither of them, the first one. None
+    when it is not in the list. """
+    if guid:
+        return next((s for s in species if s['id'] == guid), None)
+    if name:
+        return next((s for s in species if s['name'] == name), None)
+    return species[0] if first and species else None
 
 
 def _species_in(population_file, guid, name, first=False):
-    """ The species file of a population with that GUID (or name); with
-    'first' and neither of them, its first species. None when the population
-    cannot be read, does not list the species or its file is gone. """
+    """ The species file of a population with that GUID (by name only
+    without a GUID, see _listed); with 'first' and neither of them, its
+    first species. None when the population cannot be read, does not list
+    the species or its file is gone. """
     s = _listed(_population_species(population_file) or [], guid, name, first)
     path = os.path.join(os.path.dirname(population_file), s['path']) if s else None
     return path if path and os.path.exists(path) else None
@@ -205,8 +209,10 @@ def _species_before(job_folder, options, guid, name):
     # the species was taken from it)
     if not taken_from or options.get(SPECIES_ORIGIN, SPECIES_ORIGIN_M) != SPECIES_ORIGIN_M:
         return None
+    # The option is the name or the GUID of the species (empty: the first)
     wanted = options.get(SPECIES_NAME) or None
-    species = _species_in(taken_from, wanted, wanted, first=True)
+    species = (_species_in(taken_from, None, wanted, first=True)
+               or (_species_in(taken_from, wanted, None) if wanted else None))
     if not species:
         return None
     p = species_params(species)

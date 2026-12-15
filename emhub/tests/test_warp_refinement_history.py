@@ -186,6 +186,55 @@ class TestRefinementHistory(unittest.TestCase):
             ('WarpMCore/job006', 'M refinement', 'r3'),
             ('WarpMSubset/job007', 'Subset species', 'r3')])
 
+    def test_same_name_species(self):
+        """ A species added to a population that has one with its name is
+        not that one: it is followed by its GUID, into the population it
+        was taken from, and each step has its own values. """
+        old = 'nuc-old-guid'
+        self.job('WarpMCreatePopulation/job013', 'emw-warp-mtools_create', {},
+                 'Ribo', [(RIBO, 'Ribo', 'r1', '', 8.0),
+                          (old, 'Nuc', 'o1', '', 20.0)])
+        self.job('WarpMCore/job014', 'emw-warp-mcore',
+                 {'mcore.population': 'WarpMCreatePopulation/job013/m/Ribo.population'},
+                 'Ribo', [(RIBO, 'Ribo', 'r2', 'r1', 3.3),
+                          (old, 'Nuc', 'o2', 'o1', 15.0)])
+        self.job('WarpMAddSpecies/job015', 'emw-warp-mtools_add_species',
+                 {'input_population': 'WarpMCore/job014/m/Ribo.population',
+                  'species_origin': '1', 'input_species': '""',
+                  'input_species_population': 'WarpMCore/job002/m/Nuc.population'},
+                 'Ribo', [(RIBO, 'Ribo', 'r2', 'r1', 3.3),
+                          (old, 'Nuc', 'o2', 'o1', 15.0),
+                          (NUC_ADDED, 'Nuc', 'a1', '', 9.9)])
+        self.job('WarpMCore/job016', 'emw-warp-mcore',
+                 {'mcore.population': 'WarpMAddSpecies/job015/m/Ribo.population'},
+                 'Ribo', [(RIBO, 'Ribo', 'r3', 'r2', 3.2),
+                          (old, 'Nuc', 'o3', 'o2', 14.0),
+                          (NUC_ADDED, 'Nuc', 'a2', 'a1', 9.5)])
+        self.assertEqual(self.history('WarpMCore/job016', NUC_ADDED, 'Nuc'), [
+            ('WarpMCreatePopulation/job001', 'Create population', 'n1'),
+            ('WarpMCore/job002', 'M refinement', 'n2'),
+            ('WarpMAddSpecies/job015', 'Add species', 'a1'),
+            ('WarpMCore/job016', 'M refinement', 'a2')])
+        # The one the population had is followed in its own jobs
+        self.assertEqual(self.history('WarpMCore/job016', old, 'Nuc'), [
+            ('WarpMCreatePopulation/job013', 'Create population', 'o1'),
+            ('WarpMCore/job014', 'M refinement', 'o2'),
+            ('WarpMAddSpecies/job015', 'Add species', 'o2'),
+            ('WarpMCore/job016', 'M refinement', 'o3')])
+
+    def test_species_by_guid_in_the_options(self):
+        """ The species to take can be named by its GUID in the options. """
+        self.job('WarpMAddSpecies/job017', 'emw-warp-mtools_add_species',
+                 {'input_population': 'WarpMCore/job004/m/Ribo.population',
+                  'species_origin': '1', 'input_species': NUC,
+                  'input_species_population': 'WarpMCore/job002/m/Nuc.population'},
+                 'Ribo', [(RIBO, 'Ribo', 'r2', 'r1', 3.3),
+                          (NUC_ADDED, 'Nuc', 'a1', '', 9.9)])
+        self.assertEqual(
+            [s[0] for s in self.history('WarpMAddSpecies/job017', NUC_ADDED, 'Nuc')],
+            ['WarpMCreatePopulation/job001', 'WarpMCore/job002',
+             'WarpMAddSpecies/job017'])
+
     def test_species_without_map(self):
         """ A species made from RELION particles has no resolution until M
         refines it, whatever jobs come before. """
