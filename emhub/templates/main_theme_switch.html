@@ -1,0 +1,11 @@
+{# Light / dark theme of the content area (the top bar and the sidebar stay
+   light): first item of the top bar's right side, see emhToggleTheme in
+   emhub.js. Included by main_topbar.html (also by the instances' own). #}
+<li class="nav-item d-flex align-items-center">
+    <button type="button" id="emh-theme-switch" class="emh-theme-switch" role="switch"
+            aria-checked="false" aria-label="Dark theme" title="Dark theme"
+            onclick="emhToggleTheme()">
+        <i class="fas fa-sun"></i><i class="fas fa-moon"></i>
+        <span class="emh-theme-knob"><i class="fas fa-sun"></i><i class="fas fa-moon"></i></span>
+    </button>
+</li>

@@ -1306,11 +1306,16 @@ function escapeHtml(value) {
         .replace(/"/g, '&#34;').replace(/'/g, '&#39;');
 }
 
-/* ---------------- Page theme (Tomography pages) ------------------
- * Pages with a light / dark switch mark their root with .emh-theme-page
- * (emhub.css darkens the content area around it). The choice is shared
- * with the emflow project page through its localStorage key, and that page
- * tells its changes with the 'emflow:themechange' window event.
+/* ---------------- Page theme (light / dark content) ------------------
+ * The switch of the top bar (#emh-theme-switch) toggles the class
+ * .emh-theme-dark on <html>: emhub-dark.css darkens the content area with it
+ * (the top bar and the sidebar stay light). main.html sets that class from
+ * the stored choice before the first paint. Pages with their own dark styles
+ * mark their root with .emh-theme-page and get .emh-dark too (Tomography
+ * pages). The choice is shared with the emflow widgets through their
+ * localStorage key: they tell their changes with the 'emflow:themechange'
+ * window event and follow ours with 'emflow:settheme'. Pages that redraw
+ * something on a change listen to the jQuery window event 'emh:themechange'.
  */
 var EMH_THEME_KEY = 'emflow:theme';
 
@@ -1323,22 +1328,33 @@ function emhStoredTheme() {
     }
 }
 
-/** Apply a theme to the theme pages of the content (and remember it if store). */
+/** Apply a theme to the content (and remember it if store). */
 function emhSetPageTheme(theme, store) {
     var dark = theme === 'dark';
+    theme = dark ? 'dark' : 'light';
+    document.documentElement.classList.toggle('emh-theme-dark', dark);
     $('.emh-theme-page').toggleClass('emh-dark', dark);
+    $('#emh-theme-switch').attr({'aria-checked': dark,
+                                 title: dark ? 'Light theme' : 'Dark theme'});
     if (store) {
-        try { localStorage.setItem(EMH_THEME_KEY, dark ? 'dark' : 'light'); } catch (e) {}
+        try { localStorage.setItem(EMH_THEME_KEY, theme); } catch (e) {}
     }
-    return dark ? 'dark' : 'light';
+    $(window).trigger('emh:themechange', [theme]);
+    return theme;
 }
 
-/** Switch the theme of the theme pages, remembered for the next visits. */
+/** Switch the theme, remembered for the next visits; the emflow widgets of
+ * the page follow it. */
 function emhToggleTheme() {
-    return emhSetPageTheme(emhStoredTheme() === 'dark' ? 'light' : 'dark', true);
+    var theme = emhSetPageTheme(emhStoredTheme() === 'dark' ? 'light' : 'dark', true);
+    window.dispatchEvent(new CustomEvent('emflow:settheme', {detail: {theme: theme}}));
+    return theme;
 }
 
-// The emflow project page changes its theme with its header tile
+// The emflow widgets change the theme with their own buttons
 window.addEventListener('emflow:themechange', function (e) {
     emhSetPageTheme(e.detail && e.detail.theme, false);
 });
+
+// The state of the top bar switch
+$(function () { emhSetPageTheme(emhStoredTheme(), false); });

@@ -262,16 +262,24 @@ a:active {
     .dashboard-content { padding-bottom: 16px; }
 }
 
-/* ---------- Page theme (Tomography pages) ----------
-   Pages with a light / dark switch mark their root with .emh-theme-page and
-   get .emh-dark in dark (see emhSetPageTheme in emhub.js; the emflow project
-   page tells its changes with the 'emflow:themechange' event). The content
-   area around them goes dark too; the top bar and the sidebar do not change.
-   The marker leaves with the page content, so other pages stay light. */
-.dashboard-wrapper:has(.emh-theme-page.emh-dark),
-.dashboard-wrapper:has(.emh-theme-page.emh-dark) .footer { background: #111827; }
-.dashboard-wrapper:has(.emh-theme-page.emh-dark) .footer { color: #9ca3af; border-top-color: #1f2937; }
-.dashboard-wrapper:has(.emh-theme-page.emh-dark) .footer a { color: #9ca3af; }
+/* ---------- Page theme ----------
+   The dark theme of the content area is in emhub-dark.css (html.emh-theme-dark).
+   The light / dark switch of the top bar: */
+.emh-theme-switch { position: relative; width: 50px; height: 26px; margin-right: 14px; padding: 0 7px;
+    border: 1px solid #d5d8e3; border-radius: 13px; background: #f0f1f6; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: #b4b7c6; transition: background .15s, border-color .15s; }
+.emh-theme-switch:focus { outline: none; }
+.emh-theme-switch:focus-visible { box-shadow: 0 0 0 3px rgba(89, 105, 255, .3); }
+.emh-theme-switch:hover { border-color: #b9c0ff; }
+/* The knob shows the current theme: sun on the left, moon on the right */
+.emh-theme-knob { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); color: #f0a500;
+    display: flex; align-items: center; justify-content: center; transition: transform .15s, background .15s; }
+.emh-theme-knob .fa-moon, html.emh-theme-dark .emh-theme-knob .fa-sun { display: none; }
+html.emh-theme-dark .emh-theme-knob .fa-moon { display: inline; }
+html.emh-theme-dark .emh-theme-switch { background: #1f2937; border-color: #1f2937; color: #6b7280; }
+html.emh-theme-dark .emh-theme-knob { transform: translateX(24px); background: #374151; color: #fbbf24; }
 
 /* ---------- Compact dialogs (dl-*) ----------
    Shared look of the small dialogs restyled after the Booking dialog: error and

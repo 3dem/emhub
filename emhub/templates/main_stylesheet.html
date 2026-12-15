@@ -4,6 +4,15 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/circular-std/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='libs/css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='libs/css/emhub.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='libs/css/emhub-dark.css') }}">
+    {# Light / dark content (emhub-dark.css): the stored choice before the first
+       paint, so dark pages do not flash light (see emhSetPageTheme in emhub.js) #}
+    <script>
+        try {
+            if (localStorage.getItem('emflow:theme') === 'dark')
+                document.documentElement.classList.add('emh-theme-dark');
+        } catch (e) {}
+    </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fontawesome/css/fontawesome-all.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/vector-map/jqvmap.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/jvectormap/jquery-jvectormap-2.0.2.css') }}">

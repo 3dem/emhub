@@ -502,8 +502,9 @@ button.tp-icon:focus-visible { outline: 2px solid #5969ff; outline-offset: 2px; 
 
     function tpToggleTheme() {
         emhToggleTheme();
-        tpRenderTheme();
     }
+    // Also changed by the switch of the top bar
+    $(window).off('emh:themechange.tp').on('emh:themechange.tp', tpRenderTheme);
     tpRenderTheme();
 
     function toggleTagFilter(id) {

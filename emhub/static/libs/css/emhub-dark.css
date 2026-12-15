@@ -1,0 +1,1327 @@
+/* ==========================================================================
+   EMhub dark theme of the content area
+
+   On with the class .emh-theme-dark on <html>: the switch of the top bar
+   (emhToggleTheme in emhub.js), set before the first paint by main.html from
+   the stored choice (localStorage 'emflow:theme', shared with the emflow
+   widgets). Only the content area and the dialogs change: the top bar and
+   the left sidebar keep their style.
+
+   Colors are the ones of the Tomography pages in dark (processing_tomo_list
+   .emh-dark rules and the emflow project header). Pages with their own dark
+   styles mark their root with .emh-theme-page and get .emh-dark too.
+   Bootstrap classes also used inside the emflow widgets (.emflow-root, with
+   their own dark theme) skip them.
+   ========================================================================== */
+
+html.emh-theme-dark {
+    --dk-bg: #111827;        /* page background */
+    --dk-panel: #1f2937;     /* cards, dialogs, menus */
+    --dk-panel-2: #172033;   /* table headers, card headers, read-only inputs */
+    --dk-hover: #273244;     /* hovered rows and items */
+    --dk-raised: #374151;    /* light buttons, chips, meters */
+    --dk-border: #2d3748;
+    --dk-border-2: #4b5563;  /* inputs, outlined buttons */
+    --dk-input: #111827;
+    --dk-text: #d1d5db;      /* body text (#71748d in light) */
+    --dk-head: #f3f4f6;      /* titles and strong text (#3d405c in light) */
+    --dk-muted: #9ca3af;
+    --dk-faint: #6b7280;
+    --dk-link: #8b96ff;
+    --dk-accent: #b3baff;
+    --dk-accent-bg: rgba(109, 123, 255, .16);
+    color-scheme: light;     /* the top bar and the sidebar stay light */
+}
+
+/* ---------- Page and footer ---------- */
+html.emh-theme-dark .dashboard-wrapper { background: var(--dk-bg); color: var(--dk-text); color-scheme: dark; }
+html.emh-theme-dark .dashboard-wrapper .footer { background: var(--dk-bg); color: var(--dk-muted); border-top-color: var(--dk-panel); }
+html.emh-theme-dark .dashboard-wrapper .footer a { color: var(--dk-muted); }
+html.emh-theme-dark .modal { color: var(--dk-text); color-scheme: dark; }
+
+/* Everything below: inside the content area or a dialog */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal, .daterangepicker, .bootstrap-datetimepicker-widget) {
+
+    /* ---------- Text ---------- */
+    h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6,
+    .pageheader-title, .card-title, .modal-title { color: var(--dk-head); }
+    .text-dark, .text-body, .text-black { color: var(--dk-head) !important; }
+    .text-muted:not(.emflow-root *), .text-secondary, .pageheader-text, .card-subtitle, .form-text,
+    small.text-muted, .blockquote-footer { color: var(--dk-muted) !important; }
+    label, .col-form-label, legend { color: var(--dk-text); }
+    /* :where() keeps them weak, so the rules of the pages win */
+    a:where(:not(.btn, .nav-link, .dropdown-item, .page-link, .badge, .list-group-item)) { color: var(--dk-link); }
+    a:where(:not(.btn, .nav-link, .dropdown-item, .page-link, .badge, .list-group-item)):hover { color: var(--dk-accent); }
+    hr { border-top-color: var(--dk-border); }
+    code { color: #f9a8d4; }
+    pre, kbd { background: var(--dk-input); color: var(--dk-text); border-color: var(--dk-border); }
+    mark, .mark { background: rgba(251, 191, 36, .3); color: var(--dk-head); }
+
+    /* ---------- Page header ---------- */
+    .page-header { border-bottom-color: var(--dk-border); }
+    .page-header.no-crumbs { border-bottom-color: var(--dk-border); }
+    .page-breadcrumb .breadcrumb, .breadcrumb { background: transparent; }
+    .breadcrumb-item, .breadcrumb-item.active, .breadcrumb-item + .breadcrumb-item::before { color: var(--dk-muted); }
+    .breadcrumb-item a, a.breadcrumb-link { color: var(--dk-link); }
+
+    /* ---------- Surfaces ---------- */
+    .card:not(.emflow-root *) { background: var(--dk-panel); border-color: var(--dk-border); box-shadow: none; }
+    .card-header, .card-footer { background: transparent; border-color: var(--dk-border); color: var(--dk-head); }
+    .card-body { color: var(--dk-text); }
+    .bg-white:not(.emflow-root *), .bg-light:not(.emflow-root *) { background-color: var(--dk-panel) !important; }
+    .border, .border-top, .border-bottom, .border-left, .border-right { border-color: var(--dk-border) !important; }
+    .jumbotron { background: var(--dk-panel); }
+    .shadow, .shadow-sm { box-shadow: 0 2px 8px rgba(0, 0, 0, .4) !important; }
+    /* Inline white backgrounds of the templates */
+    [style*="background: white"], [style*="background-color: white"], [style*="background:white"],
+    [style*="background: #fff;"], [style*="background-color: #fff;"], [style*="background: #ffffff"],
+    [style*="background-color: #ffffff"] { background: var(--dk-panel) !important; }
+
+    /* ---------- Tables (Bootstrap, DataTables) ---------- */
+    .table:not(.emflow-root *) { color: var(--dk-text); }
+    .table:not(.emflow-root *) td, .table:not(.emflow-root *) th { border-color: var(--dk-border); }
+    .table:not(.emflow-root *) thead th { border-bottom-color: var(--dk-border); color: var(--dk-head); }
+    .table .thead-light th, .table thead.bg-light th { background: var(--dk-panel-2); color: var(--dk-muted); border-color: var(--dk-border); }
+    .table .thead-dark th { background: #0b1220; border-color: var(--dk-border); }
+    .table-bordered, .table-bordered td, .table-bordered th { border-color: var(--dk-border); }
+    .table-striped tbody tr:nth-of-type(odd) { background-color: rgba(255, 255, 255, .03); }
+    .table-hover tbody tr:hover { background-color: var(--dk-hover); color: var(--dk-head); }
+    .table-active, .table-active > td, .table-active > th, .table-light, .table-light > td, .table-light > th { background-color: var(--dk-hover); }
+    .table-secondary, .table-secondary > td, .table-secondary > th { background-color: #2b3445; }
+    .table-info, .table-info > td, .table-info > th { background-color: rgba(37, 165, 217, .16); }
+    .table-success, .table-success > td, .table-success > th { background-color: rgba(33, 174, 65, .16); }
+    .table-warning, .table-warning > td, .table-warning > th { background-color: rgba(240, 165, 0, .16); }
+    .table-danger, .table-danger > td, .table-danger > th { background-color: rgba(214, 32, 47, .18); }
+    .table-primary, .table-primary > td, .table-primary > th { background-color: var(--dk-accent-bg); }
+    table.dataTable tbody tr { background-color: transparent; }
+    table.dataTable tbody tr.selected, table.dataTable tbody tr.selected > td { background-color: #3b47a8 !important; color: #fff; }
+    .dataTables_wrapper .dataTables_info, .dataTables_wrapper .dataTables_length,
+    .dataTables_wrapper .dataTables_filter, .dataTables_wrapper .dataTables_processing { color: var(--dk-muted); }
+    .dataTables_wrapper .dataTables_processing { background: var(--dk-panel); border-color: var(--dk-border); }
+    table.dataTable.fixedHeader-floating, table.dataTable.fixedHeader-locked { background: var(--dk-panel); }
+    .page-link { background: var(--dk-panel); border-color: var(--dk-border); color: var(--dk-link); }
+    .page-link:hover { background: var(--dk-hover); border-color: var(--dk-border); color: var(--dk-accent); }
+    .page-item.active .page-link { background: #5969ff; border-color: #5969ff; color: #fff; }
+    .page-item.disabled .page-link { background: var(--dk-panel); border-color: var(--dk-border); color: var(--dk-faint); }
+
+    /* ---------- Forms ---------- */
+    .form-control, .custom-select, .custom-file-label, select, textarea,
+    input[type="text"], input[type="number"], input[type="email"], input[type="password"],
+    input[type="search"], input[type="date"], input[type="datetime-local"], input[type="time"], input[type="url"] {
+        background-color: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text);
+    }
+    .form-control:focus, .custom-select:focus {
+        background-color: var(--dk-input); border-color: #6d7bff; color: var(--dk-head);
+        box-shadow: 0 0 0 .2rem rgba(109, 123, 255, .25);
+    }
+    .form-control:disabled, .form-control[readonly], .custom-select:disabled { background-color: var(--dk-panel-2); color: var(--dk-muted); }
+    .form-control::placeholder, input::placeholder, textarea::placeholder { color: var(--dk-faint); }
+    select option, select optgroup { background: var(--dk-panel); color: var(--dk-text); }
+    .custom-select { background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='4' height='5' viewBox='0 0 4 5'%3e%3cpath fill='%239ca3af' d='M2 0L0 2h4zm0 5L0 3h4z'/%3e%3c/svg%3e"); }
+    .input-group-text, .input-group-prepend .input-group-text { background: var(--dk-panel-2); border-color: var(--dk-border-2); color: var(--dk-muted); }
+    .custom-control-label::before { background-color: var(--dk-input); border-color: var(--dk-border-2); }
+    .custom-control-input:checked ~ .custom-control-label::before { background-color: #5969ff; border-color: #5969ff; }
+    .custom-control-input:disabled ~ .custom-control-label::before { background-color: var(--dk-panel-2); }
+    .custom-file-label::after { background: var(--dk-raised); color: var(--dk-text); border-color: var(--dk-border-2); }
+    .is-invalid, .form-control.is-invalid { border-color: #f87183; }
+    .invalid-feedback { color: #f87183; }
+
+    /* ---------- Buttons ---------- */
+    .btn-light:not(.emflow-root *) { background: var(--dk-raised); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .btn-light:not(.emflow-root *):hover, .btn-light:not(.emflow-root *):focus,
+    .btn-light.active, .show > .btn-light.dropdown-toggle { background: #445064; border-color: var(--dk-border-2); color: var(--dk-head); }
+    .btn-outline-light, .btn-outline-secondary, .btn-outline-dark { border-color: var(--dk-border-2); color: var(--dk-text); }
+    .btn-outline-light:hover, .btn-outline-secondary:hover, .btn-outline-dark:hover,
+    .btn-outline-light.active, .btn-outline-secondary.active, .btn-outline-dark.active { background: var(--dk-raised); border-color: var(--dk-border-2); color: var(--dk-head); }
+    .btn-outline-primary { border-color: #6d7bff; color: var(--dk-accent); }
+    .btn-outline-primary:hover, .btn-outline-primary.active { background: #5969ff; color: #fff; }
+    .btn-link { color: var(--dk-link); }
+    .btn-white, .btn-default { background: var(--dk-raised); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .close { color: var(--dk-text); text-shadow: none; opacity: .7; }
+    .close:hover { color: var(--dk-head); }
+
+    /* ---------- Navigation: tabs, pills, list groups, menus ---------- */
+    .nav-tabs { border-bottom-color: var(--dk-border); }
+    .nav-tabs .nav-link { color: var(--dk-muted); background: transparent; }
+    .nav-tabs .nav-link:hover { border-color: var(--dk-border) var(--dk-border) transparent; color: var(--dk-head); }
+    .nav-tabs .nav-link.active, .nav-tabs .nav-item.show .nav-link {
+        background: var(--dk-panel); border-color: var(--dk-border) var(--dk-border) var(--dk-panel); color: var(--dk-head);
+    }
+    .tab-content, .tab-regular .tab-content, .tab-vertical .tab-content { background: var(--dk-panel); border-color: var(--dk-border); color: var(--dk-text); }
+    .tab-regular .nav.nav-tabs .nav-link, .tab-vertical .nav.nav-tabs .nav-link { background: var(--dk-panel-2); border-color: var(--dk-border); color: var(--dk-muted); }
+    .tab-regular .nav.nav-tabs .nav-link.active, .tab-vertical .nav.nav-tabs .nav-link.active { background: var(--dk-panel); color: var(--dk-head); }
+    .nav-pills .nav-link:not(.active) { color: var(--dk-muted); }
+    .nav-pills .nav-link:not(.active):hover { color: var(--dk-head); }
+    .list-group-item { background: var(--dk-panel); border-color: var(--dk-border); color: var(--dk-text); }
+    .list-group-item-action:hover, .list-group-item-action:focus { background: var(--dk-hover); color: var(--dk-head); }
+    .list-group-item.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+    .dropdown-menu { background: var(--dk-panel); border-color: var(--dk-border-2); color: var(--dk-text); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+    .dropdown-item { color: var(--dk-text); }
+    .dropdown-item:hover, .dropdown-item:focus { background: var(--dk-hover); color: var(--dk-head); }
+    .dropdown-item.active, .dropdown-item:active { background: #5969ff; color: #fff; }
+    .dropdown-item.disabled, .dropdown-item:disabled { color: var(--dk-faint); }
+    .dropdown-divider { border-top-color: var(--dk-border); }
+    .dropdown-header { color: var(--dk-muted); }
+
+    /* bootstrap-select */
+    .bootstrap-select > .dropdown-toggle, .bootstrap-select > .dropdown-toggle.bs-placeholder,
+    .dl-form .bootstrap-select .dropdown-toggle {
+        background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text);
+    }
+    .bootstrap-select > .dropdown-toggle:hover, .bootstrap-select.show > .dropdown-toggle { color: var(--dk-head); }
+    .bootstrap-select .dropdown-menu li a { color: var(--dk-text); }
+    .bootstrap-select .dropdown-menu li a:hover, .bootstrap-select .dropdown-menu li.active a { background: var(--dk-hover); color: var(--dk-head); }
+    .bootstrap-select .dropdown-menu li.selected a { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .bootstrap-select .bs-searchbox .form-control { background: var(--dk-input); }
+    .bootstrap-select .no-results { background: var(--dk-panel-2); color: var(--dk-muted); }
+
+    /* ---------- Badges, alerts, progress ---------- */
+    .badge-light { background: var(--dk-raised); color: var(--dk-text); }
+    .badge-dark { background: #0b1220; color: var(--dk-text); }
+    .alert-primary { background: var(--dk-accent-bg); border-color: #4651c9; color: var(--dk-accent); }
+    .alert-secondary, .alert-light { background: var(--dk-panel-2); border-color: var(--dk-border); color: var(--dk-text); }
+    .alert-info { background: rgba(37, 165, 217, .14); border-color: rgba(37, 165, 217, .4); color: #7dd3fc; }
+    .alert-success { background: rgba(33, 174, 65, .14); border-color: rgba(33, 174, 65, .4); color: #86efac; }
+    .alert-warning { background: rgba(240, 165, 0, .14); border-color: rgba(240, 165, 0, .4); color: #fcd34d; }
+    .alert-danger { background: rgba(214, 32, 47, .16); border-color: rgba(214, 32, 47, .45); color: #fca5a5; }
+    .alert .alert-link { color: inherit; }
+    .progress { background: var(--dk-raised); }
+
+    /* ---------- Dialogs ---------- */
+    .modal-content { background: var(--dk-panel); border-color: var(--dk-border); color: var(--dk-text); }
+    .modal-header, .modal-footer { border-color: var(--dk-border); }
+
+    /* ---------- Calendar (FullCalendar) ---------- */
+    .fc-unthemed th, .fc-unthemed td, .fc-unthemed thead, .fc-unthemed tbody, .fc-unthemed .fc-divider,
+    .fc-unthemed .fc-row, .fc-unthemed .fc-content, .fc-unthemed .fc-popover, .fc-unthemed .fc-list-view,
+    .fc-unthemed .fc-list-heading td { border-color: var(--dk-border); }
+    .fc-unthemed .fc-divider, .fc-unthemed .fc-popover .fc-header, .fc-unthemed .fc-list-heading td { background: var(--dk-panel-2); }
+    .fc-unthemed .fc-popover { background: var(--dk-panel); }
+    .fc-unthemed td.fc-today { background: rgba(251, 191, 36, .1); }
+    .fc-unthemed .fc-disabled-day { background: var(--dk-panel-2); }
+    .fc-unthemed .fc-list-item:hover td { background: var(--dk-hover); }
+    .fc-toolbar h2, .fc-day-header, .fc-day-number, .fc-axis, .fc-widget-header { color: var(--dk-text); }
+    .fc-button, .fc-button-primary:not(.fc-button-active) { background: var(--dk-raised); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .fc-button-primary:not(:disabled).fc-button-active, .fc-button-primary:not(:disabled):active { background: #5969ff; border-color: #5969ff; color: #fff; }
+    .fc-button-primary:disabled { background: var(--dk-panel-2); border-color: var(--dk-border); color: var(--dk-faint); }
+
+    /* ---------- Charts (c3, chartist, morris) ---------- */
+    .c3 text, .ct-label, .morris-hover { fill: var(--dk-muted); color: var(--dk-muted); }
+    .c3 path.domain, .c3 .tick line, .c3-axis line, .ct-grid { stroke: var(--dk-border-2); }
+    .c3-tooltip, .c3-tooltip th, .c3-tooltip td, .morris-hover.morris-default-style {
+        background: var(--dk-panel); border-color: var(--dk-border-2); color: var(--dk-text);
+    }
+
+    /* ---------- Date pickers ---------- */
+    &.daterangepicker, &.bootstrap-datetimepicker-widget { background: var(--dk-panel); border-color: var(--dk-border-2); color: var(--dk-text); }
+    &.daterangepicker .calendar-table { background: var(--dk-panel); border-color: var(--dk-panel); }
+    &.daterangepicker td.off, &.daterangepicker td.off.in-range { background: var(--dk-panel); color: var(--dk-faint); }
+    &.daterangepicker td.available:hover, &.daterangepicker th.available:hover,
+    &.bootstrap-datetimepicker-widget table td.day:hover, &.bootstrap-datetimepicker-widget table td span:hover { background: var(--dk-hover); color: var(--dk-head); }
+    &.daterangepicker td.in-range { background: var(--dk-accent-bg); color: var(--dk-head); }
+    &.daterangepicker .calendar-table .next span, &.daterangepicker .calendar-table .prev span { border-color: var(--dk-text); }
+    &.daterangepicker .drp-buttons, &.daterangepicker .ranges li:hover { border-color: var(--dk-border); background: transparent; }
+
+    /* ======================================================================
+       EMhub page classes (emhub.css)
+       ====================================================================== */
+
+    /* Compact dialogs (dl-*) */
+    .dl-sub, .dl-label, .dl-note, .dl-icon-question, .dl-dynform .dp-param > label { color: var(--dk-muted); }
+    .dl-panel { border-color: var(--dk-border); }
+    .dl-panel.dl-muted-bg, .dl-banner { background: var(--dk-panel-2); }
+    .dl-panel-title, .dl-ro, .dl-msg { color: var(--dk-head); }
+    .dl-banner { color: var(--dk-text); }
+    .dl-errbox { background: rgba(214, 32, 47, .16); border-color: rgba(214, 32, 47, .45); color: #fca5a5; }
+    .dl-pre { background: var(--dk-input); border-color: var(--dk-border); color: var(--dk-text); }
+    .dl-link { color: var(--dk-link); }
+    .dl-invalid { color: #f87183; }
+    .dl-seg { border-color: var(--dk-border-2); }
+    .dl-seg button, .dl-seg a, .mc-pts .dl-seg label { background: var(--dk-input); color: var(--dk-text); }
+    .dl-seg button + button, .dl-seg a + a, .mc-pts .dl-seg label + input + label { border-left-color: var(--dk-border-2); }
+    .dl-seg a:hover { background: var(--dk-hover); color: var(--dk-head); }
+    .dl-seg button.active, .dl-seg a.active, .mc-pts .dl-seg input:checked + label { background: #6d7bff; color: #fff; }
+    .dl-chip { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .dl-chip.active { background: var(--dk-accent-bg); border-color: #6d7bff; color: var(--dk-accent); }
+    .dl-chip-sub, .dl-chip.active .dl-chip-sub { color: var(--dk-muted); }
+    .dl-badge-ok, .mp-ok:not(.mp-dot) { background: rgba(33, 174, 65, .18); color: #86efac; }
+    .dl-badge-danger, .mp-danger:not(.mp-dot) { background: rgba(214, 32, 47, .2); color: #fca5a5; }
+    .dl-badge-muted, .mp-neutral { background: var(--dk-raised); color: var(--dk-muted); }
+    .dl-prefix { background: var(--dk-panel-2); border-color: var(--dk-border-2); color: var(--dk-muted); }
+    .dl-dynform #sections-tab-nav .nav-link, .bedit-tabs .nav-pills .nav-link {
+        background: var(--dk-input); border-color: var(--dk-border-2) !important; color: var(--dk-muted);
+    }
+    .dl-dynform #sections-tab-nav .nav-link.active, .bedit-tabs .nav-pills .nav-link.active {
+        background: var(--dk-accent-bg); border-color: #6d7bff !important; color: var(--dk-accent);
+    }
+
+    /* Session dialogs (sv-*, mc-*, gs-*) */
+    .sv-toolbar, .mc-row > span:last-child, .gs-name { color: var(--dk-head); }
+    .sv-muted, .sv-empty, .sv-steps th, .mc-row > span:first-child, .gs-count { color: var(--dk-muted); }
+    .sv-steps td, .sv-steps tr.sv-total td, .mc-row { border-top-color: var(--dk-border); }
+    .sv-bar, .mc-card canvas, .gs-card .figure img { background: var(--dk-raised); }
+    .mc-card, .gs-card { background: var(--dk-panel); border-color: var(--dk-border); }
+    .mc-btn { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .mc-btn:hover { background: var(--dk-hover); }
+
+    /* Manager pages (mp-*) and admin pages (rw-*) */
+    .mp-page, .mp-table, .mp-chip { color: var(--dk-text); }
+    .mp-panel, .mp-tile { background: var(--dk-panel); border-color: var(--dk-border); }
+    .mp-ptitle, .mp-muted, .mp-small, .mp-table th, .mp-chip b, .mp-urow, .mp-tile .mp-k,
+    .mp-tile .mp-v small, .mp-note, .mp-empty, .mp-ib, .rw-json, .rw-kv > div:nth-child(odd),
+    .mp-page .dataTables_wrapper .dataTables_info { color: var(--dk-muted); }
+    .mp-tile .mp-v { color: var(--dk-head); }
+    .mp-table th { background: var(--dk-panel); border-bottom-color: var(--dk-border); }
+    .mp-table td, .mp-table tfoot td { border-color: var(--dk-border); }
+    .mp-table tbody tr:hover td, .mp-table td.rw-child-cell { background: var(--dk-hover); }
+    .mp-table tr.mp-warn td { background: rgba(240, 165, 0, .1); }
+    .mp-table tr.mp-err td { background: rgba(214, 32, 47, .12); }
+    .mp-table tr.rw-open > td { background: var(--dk-accent-bg); }
+    .mp-chip, .mp-usage { background: var(--dk-raised); }
+    .mp-warning:not(.mp-dot) { background: rgba(240, 165, 0, .18); color: #fcd34d; }
+    .mp-info:not(.mp-dot) { background: rgba(37, 165, 217, .18); color: #7dd3fc; }
+    .mp-accent:not(.mp-dot) { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .mp-ib:hover, .rw-json:hover { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .mp-ib.mp-ib-danger:hover { background: rgba(214, 32, 47, .2); color: #fca5a5; }
+    .mp-banner.mp-danger { border-color: rgba(214, 32, 47, .45); }
+    .mp-card:hover { border-color: #6d7bff; }
+    .mp-tabs button { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .mp-tabs button:hover { border-color: #6d7bff; color: var(--dk-head); }
+    .mp-tabs button.active { background: var(--dk-accent-bg); border-color: #6d7bff; color: var(--dk-accent); }
+    .mp-tab-n { background: var(--dk-raised); color: var(--dk-muted); }
+    .mp-tabs button.active .mp-tab-n { background: rgba(109, 123, 255, .3); color: var(--dk-head); }
+    .mp-tab-n.mp-tab-bad, .mp-tabs button.active .mp-tab-n.mp-tab-bad { background: rgba(214, 32, 47, .2); color: #fca5a5; }
+}
+
+/* ==========================================================================
+   Pages with their own styles (the <style> blocks of the templates)
+   Each block overrides the light colors of one page or family of pages.
+   ========================================================================== */
+
+/* ---------- Shared parts ---------- */
+
+/* ---------- lb-* pages (logbooks_macros.html): Logbooks, Inventories, Booking calendar,
+   Resources, Sessions, Projects ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .lb-page { color: var(--dk-text); }
+    .lb-section, .lb-sub, .lb-muted { color: var(--dk-muted); }
+    .lb-panel { background: var(--dk-panel); border-color: var(--dk-border); }
+    .lb-name { color: var(--dk-head); }
+    .lb-name:hover { color: var(--dk-link); }
+    .lb-icon { background: var(--dk-raised); color: var(--dk-muted); }
+    .lb-actions > a, .lb-actions .dropdown > a { color: var(--dk-muted); }
+    .lb-actions > a:hover, .lb-actions .dropdown > a:hover { color: var(--dk-head); background: var(--dk-hover); }
+    .lb-new { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    /* Urgency scale: critical stays red, the dark-to-light grays are inverted */
+    .lb-high { background: #e5e7eb; }
+    .lb-medium { background: #9ca3af; }
+    .lb-low { background: #4b5563; }
+    .lb-solved { background: transparent; border-color: var(--dk-muted); }
+}
+
+/* ---------- lbe-* lists (logbooks_macros.html): chips, search box, DataTables list, title links,
+   row actions; Logbooks, Inventories, Users, News, Projects and Sessions pages ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .lbe-chip { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .lbe-chip:hover { border-color: #6d7bff; color: var(--dk-head); }
+    .lbe-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+    .lbe-search { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-muted); }
+    .lbe-search input { background: transparent; color: var(--dk-text); }
+    .lbe-table th, .lbe-table table.table thead th { background: var(--dk-panel-2); color: var(--dk-muted); border-bottom-color: var(--dk-border) !important; }
+    .lbe-table td { border-top-color: var(--dk-border) !important; }
+    .lbe-table tr:hover td { background: var(--dk-hover); }
+    .lbe-table tr.lbe-solved td { color: var(--dk-muted); }
+    .lbe-title { color: var(--dk-head); }
+    .lbe-title:hover { color: var(--dk-link); }
+    .lbe-desc { color: var(--dk-muted); }
+    .lbe-actions > a { color: var(--dk-muted); }
+    .lbe-actions > a:hover { color: var(--dk-head); background: var(--dk-hover); }
+    .lbe-actions > a.nws-delete:hover { color: #fca5a5; background: rgba(214, 32, 47, .2); }
+    .lbe-foot .dataTables_info { color: var(--dk-muted); }
+    .lbe-views { background: var(--dk-input); border-color: var(--dk-border-2); }
+    .lbe-viewbtn { color: var(--dk-muted); }
+    .lbe-viewbtn + .lbe-viewbtn { border-left-color: var(--dk-border-2); }
+    .lbe-viewbtn:hover { color: var(--dk-head); background: var(--dk-hover); }
+    .lbe-viewbtn.active { background: var(--dk-accent-bg); color: var(--dk-accent); }
+}
+
+/* ---------- Dashboard, booking, resources, sessions, projects ---------- */
+
+/* ---------- dashboard_top.html: News and Status today cards ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .dn-card { background: var(--dk-panel); border-color: var(--dk-border); color: var(--dk-text); }
+    .dn-label { color: var(--dk-muted); }
+    .dn-empty { color: var(--dk-faint); }
+    .dn-news:hover { filter: brightness(1.18); }
+    .dn-news-info { background: rgba(37, 165, 217, .14); border-color: rgba(37, 165, 217, .4); color: #7dd3fc !important; }
+    .dn-news-warning { background: rgba(240, 165, 0, .14); border-color: rgba(240, 165, 0, .4); color: #fcd34d !important; }
+    .dn-news-danger { background: rgba(214, 32, 47, .16); border-color: rgba(214, 32, 47, .45); color: #fca5a5 !important; }
+    .dn-news-success { background: rgba(33, 174, 65, .14); border-color: rgba(33, 174, 65, .4); color: #86efac !important; }
+    .dn-news-other { background: var(--dk-panel-2); border-color: var(--dk-border); color: var(--dk-head) !important; }
+    .dn-status-item { color: var(--dk-head) !important; }
+    .dn-status-item:hover { background: var(--dk-hover); color: var(--dk-head) !important; }
+    .dn-status { color: var(--dk-muted); }
+    .dn-status i { color: var(--dk-muted); }
+    /* after .dn-status: same specificity */
+    .dn-st-down, .dn-st-down i { color: #fca5a5; }
+    .dn-st-repair, .dn-st-repair i { color: #fdba74; }
+}
+
+/* ---------- dashboard_tabs.html: instruments panel, dashboard tabs and week selector ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .dn-panel { background: var(--dk-panel); border-color: var(--dk-border); color: var(--dk-text); }
+    .dn-panel b { color: var(--dk-head); }
+    .dn-tabbar { border-bottom-color: var(--dk-border); }
+    .dn-tab { color: var(--dk-muted) !important; }
+    .dn-tab:hover, .dn-tab.active { color: var(--dk-head) !important; }
+    .dn-panel-title { color: var(--dk-muted); }
+    .dn-faces span { background: var(--dk-raised); border-color: var(--dk-panel); }
+    .dn-count { background: var(--dk-raised); color: var(--dk-muted); }
+    .dn-tab.active .dn-count { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .dn-week-dates { color: var(--dk-muted); }
+    .dn-thisweek { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .dn-goto { background: var(--dk-raised); color: var(--dk-muted) !important; }
+    .dn-goto:hover { color: var(--dk-accent) !important; }
+}
+
+/* ---------- dashboard_right.html: instrument cards (bookings of this / next week) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    /* row of the booking active today (inline style from the template) */
+    .dn-instrument-grid tr[style*="#ededed"] { background-color: var(--dk-hover) !important; }
+}
+
+/* ---------- booking_calendar.html: Booking Calendar (month view, day panel) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    #bc-page .bootstrap-select > .dropdown-toggle { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .bc-step { background: var(--dk-input); border-color: var(--dk-border-2); }
+    .bc-step button { color: var(--dk-muted); }
+    .bc-step button:hover { background: var(--dk-hover); color: var(--dk-head); }
+    .bc-step span { border-color: var(--dk-border-2); color: var(--dk-head); }
+    .bc-btn { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .bc-btn:hover { background: var(--dk-hover); color: var(--dk-head); }
+    .bc-btn.on { background: var(--dk-accent-bg); border-color: #6d7bff; color: var(--dk-accent); }
+
+    /* FullCalendar month view */
+    #booking_calendar .fc-head th { color: var(--dk-muted); }
+    #booking_calendar .fc-unthemed td, #booking_calendar .fc-unthemed th, #booking_calendar .fc-unthemed .fc-row,
+    #booking_calendar .fc-unthemed thead { border-color: var(--dk-border); }
+    #booking_calendar .fc-day.fc-sat, #booking_calendar .fc-day.fc-sun { background: var(--dk-panel-2); }
+    #booking_calendar .fc-unthemed td.fc-today { background: rgba(109, 123, 255, .1); }
+    #booking_calendar .fc-day-number { color: var(--dk-head); }
+    #booking_calendar .fc-other-month .fc-day-number { color: var(--dk-faint); }
+    #booking_calendar td.fc-today .fc-day-number { color: #fff; }
+    #booking_calendar .fc-highlight { background: var(--dk-accent-bg); opacity: 1; }
+    #booking_calendar .fc-event.bc-slot { background: var(--dk-panel) !important; color: var(--dk-head) !important; }
+    #booking_calendar .fc-event.bc-down {
+        background: repeating-linear-gradient(135deg, rgba(214, 32, 47, .2) 0 6px, rgba(214, 32, 47, .32) 6px 12px) !important;
+        border-color: rgba(214, 32, 47, .55) !important; color: #fca5a5 !important;
+    }
+    #booking_calendar .fc-event.bc-cryo {
+        background: repeating-linear-gradient(135deg, rgba(240, 165, 0, .16) 0 6px, rgba(240, 165, 0, .28) 6px 12px) !important;
+        border-color: rgba(240, 165, 0, .5) !important; color: #fcd34d !important;
+    }
+    #booking_calendar .fc-event.bc-special { background: rgba(139, 92, 246, .22) !important; border-color: rgba(139, 92, 246, .5) !important; color: #c4b5fd !important; }
+    #booking_calendar .fc-more { color: var(--dk-link); }
+    #booking_calendar .fc-popover { box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
+
+    /* Day details panel (HTML built in renderPanel) */
+    .bc-panel-sec { color: var(--dk-muted); }
+    .bc-panel-sec[style*="#e4e6ef"] { border-top-color: var(--dk-border) !important; }
+    .bc-inst { border-top-color: var(--dk-border); }
+    .bc-inst-name { color: var(--dk-head); }
+    .bc-line:hover { background: var(--dk-hover); }
+    .bc-when { color: var(--dk-muted); }
+    .bc-now, .bc-badge { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .bc-free { color: #86efac; }
+}
+
+/* ---------- booking_form.html: Booking dialog ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .bk-form .bk-label { color: var(--dk-muted); }
+    .bk-form .bk-panel { border-color: var(--dk-border); }
+    .bk-form .bk-panel-title { color: var(--dk-head); }
+    .bk-form .bk-exp, .bk-form .bk-manager { background: var(--dk-panel-2); }
+    .bk-form .bk-exp-center { color: var(--dk-muted); }
+    .bk-form .bk-exp-body .form-group.row > label { color: var(--dk-muted); }
+    /* arrow between start and end (inline color) */
+    .bk-form .bk-when > span[style*="#71748d"] { color: var(--dk-muted) !important; }
+}
+
+/* ---------- resources_list.html: Resources page (cards and list) and its
+   Categories / Dashboards dialogs ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .rs-card { background: var(--dk-panel); border-color: var(--dk-border); }
+    .rs-card:hover { border-color: var(--dk-border-2); }
+    .rs-img { background: var(--dk-raised); }
+    .rs-img .rs-color { border-color: var(--dk-panel); }
+    .rs-foot { border-top-color: var(--dk-border); }
+    .rs-pill { background: var(--dk-raised); color: var(--dk-muted); }
+    .rs-pill.active { background: rgba(33, 174, 65, .18); color: #86efac; }
+    .rs-chip { background: var(--dk-raised); color: var(--dk-text); }
+    .rs-chip.slot { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .rs-filter .btn { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .rs-filter .btn:hover { color: var(--dk-head); }
+    .rs-filter .btn.active { background: var(--dk-accent-bg); border-color: #6d7bff; color: var(--dk-accent); }
+    .lb-table td.lb-group { color: var(--dk-muted); }
+    .lb-table table.table thead th { background: var(--dk-panel-2); color: var(--dk-muted); }
+
+    /* Categories and Dashboards dialogs */
+    :is(#categories-modal, #dashboards-modal) .modal-header { border-bottom-color: var(--dk-border) !important; }
+    :is(#categories-modal, #dashboards-modal) .modal-footer { background: var(--dk-panel-2) !important; border-top-color: var(--dk-border) !important; }
+    .rc-row { border-color: var(--dk-border); }
+    .rc-row.rc-other { background: var(--dk-panel-2); }
+    .rc-row.rc-target { border-color: #4651c9; background: rgba(109, 123, 255, .07); }
+    .rc-row.rc-over { border-color: #6d7bff; background: var(--dk-accent-bg); }
+    .rc-chip { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .rc-chip:hover { border-color: var(--dk-faint); }
+    .rc-chip.rc-sel { border-color: #6d7bff; box-shadow: 0 0 0 2px rgba(109, 123, 255, .35); }
+    .rc-chip.rc-before { box-shadow: -3px 0 0 #6d7bff; }
+    .rc-chip img { background: var(--dk-raised); }
+    .rc-empty, .rc-pos, .rc-hint { color: var(--dk-faint); }
+    .rc-status { color: var(--dk-faint); }
+}
+
+/* ---------- sessions_list.html: Sessions page (month groups, bars chart) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .ses-chip-sep { background: var(--dk-border-2); }
+    .ses-step { background: var(--dk-input); border-color: var(--dk-border-2); }
+    .ses-step button { color: var(--dk-muted); }
+    .ses-step button:hover:not(:disabled) { background: var(--dk-hover); color: var(--dk-head); }
+    .ses-step button:disabled { color: var(--dk-border-2); }
+    .ses-step span { border-color: var(--dk-border-2); color: var(--dk-head); }
+    .prj-month { color: var(--dk-muted); }
+    .prj-srow { border-left-color: rgba(109, 123, 255, .35); }
+    .prj-srow:hover { background: var(--dk-hover); }
+    .prj-sdate { color: var(--dk-muted); }
+    .ses-nostaff { color: var(--dk-faint); }
+    .ses-proj a { color: var(--dk-head) !important; }
+    .ses-proj a:hover { color: var(--dk-link) !important; }
+    .ses-proj a.ses-inactive { color: var(--dk-faint) !important; }
+    .ses-booking { background: var(--dk-accent-bg); border-color: #4651c9; color: var(--dk-accent) !important; }
+    .ses-booking:hover { background: rgba(109, 123, 255, .3); color: var(--dk-head) !important; }
+    .ses-extra { color: var(--dk-muted); border-left-color: rgba(109, 123, 255, .35); }
+    .ses-empty { color: var(--dk-muted); }
+    .ses-bars button { background: rgba(109, 123, 255, .35); }
+    .ses-bars button:hover:not(:disabled) { background: rgba(109, 123, 255, .6); }
+    .ses-bars button.active { background: #5969ff; }
+    .ses-bars button:disabled { background: var(--dk-raised); }
+    .ses-axis { color: var(--dk-muted); }
+}
+
+/* ---------- sessions_dialog_macros.html: sessions-by-month dialogs (sdl-*) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .sdl-head { color: var(--dk-muted); border-bottom-color: var(--dk-border); background: var(--dk-panel); }
+    .sdl-row { border-left-color: rgba(109, 123, 255, .35); }
+    .sdl-row:hover { background: var(--dk-hover); }
+    .sdl-month, .sdl-date, .sdl-res { color: var(--dk-muted); }
+    .sdl-nostaff { color: var(--dk-faint); }
+    .sdl-data .lb-muted { color: var(--dk-muted); }
+}
+
+/* ---------- sessions_overview.html: Sessions Overview (Morris donuts) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    /* labelColor '#2e2f39' and the white segment separators of Morris.Donut */
+    [id^="morris_donut"] svg text, [id^="morris_donut"] svg tspan { fill: var(--dk-head) !important; }
+    [id^="morris_donut"] svg path[stroke="#ffffff" i] { stroke: var(--dk-panel); }
+}
+
+/* ---------- session_form.html: Session dialog (JSON editor, ace textmate theme) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .sf-form #sf-json-editor { border-color: var(--dk-border); }
+    .sf-form #sf-json-editor.ace-tm { background: var(--dk-input); color: var(--dk-text); }
+    .sf-form .ace-tm .ace_gutter { background: var(--dk-panel-2); color: var(--dk-faint); }
+    .sf-form .ace-tm .ace_gutter-active-line { background: var(--dk-hover); }
+    .sf-form .ace-tm .ace_marker-layer .ace_active-line { background: rgba(255, 255, 255, .04); }
+    .sf-form .ace-tm .ace_marker-layer .ace_selection { background: rgba(109, 123, 255, .3); }
+    .sf-form .ace-tm .ace_marker-layer .ace_bracket { border-color: var(--dk-border-2); }
+    .sf-form .ace-tm .ace_cursor { color: var(--dk-head); }
+    .sf-form .ace-tm .ace_variable { color: var(--dk-accent); }   /* JSON keys */
+    .sf-form .ace-tm .ace_string { color: #86efac; }
+    .sf-form .ace-tm .ace_constant.ace_numeric { color: #7dd3fc; }
+    .sf-form .ace-tm .ace_constant.ace_language, .sf-form .ace-tm .ace_keyword { color: #f9a8d4; }
+    .sf-form .ace-tm .ace_invalid { background: rgba(214, 32, 47, .3); color: #fca5a5; }
+}
+
+/* ---------- projects_list.html, projects_list_table.html: Projects list ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .prj-table tr.prj-inactive td, .prj-table tr.prj-inactive .lbe-title { color: var(--dk-faint) !important; }
+    .prj-none { color: var(--dk-faint); }
+    .prj-zero { background: rgba(214, 32, 47, .2); color: #fca5a5; }
+    .prj-count { background: var(--dk-accent-bg); border-color: #4651c9; color: var(--dk-accent) !important; }
+    .prj-count:hover { background: rgba(109, 123, 255, .3); color: var(--dk-head) !important; }
+    .prj-bar { background: rgba(109, 123, 255, .35); }
+    .prj-bar-0 { background: var(--dk-raised); }
+    .prj-mbars button { background: rgba(109, 123, 255, .35); }
+    .prj-mbars button:hover:not(:disabled) { background: rgba(109, 123, 255, .6); }
+    .prj-mbars button.active { background: #5969ff; }
+    .prj-mbars button:disabled { background: var(--dk-raised); }
+    .prj-axis { color: var(--dk-muted); }
+}
+
+/* ---------- project_form.html: Project dialog ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .pf-form .pf-label, .pf-form .pf-sub { color: var(--dk-muted); }
+    .pf-form .pf-panel { border-color: var(--dk-border); }
+    .pf-form .pf-panel-title { color: var(--dk-head); }
+    .pf-form .bootstrap-select.disabled > .dropdown-toggle, .pf-form .bootstrap-select > .dropdown-toggle.disabled { background: var(--dk-panel-2); color: var(--dk-muted); }
+    .pf-form .pf-status, .pf-form .pf-manager { background: var(--dk-panel-2); }
+    .pf-form .pf-facts dt { color: var(--dk-muted); }
+    .pf-form .pf-facts dd { color: var(--dk-head); }
+    /* status badge (inline status_style) */
+    .pf-form .pf-badge[style*="#dff3e4"] { background: rgba(33, 174, 65, .18) !important; color: #86efac !important; }
+    .pf-form .pf-badge[style*="#fff4d6"] { background: rgba(240, 165, 0, .18) !important; color: #fcd34d !important; }
+    .pf-form .pf-badge[style*="#eceef4"] { background: var(--dk-raised) !important; color: var(--dk-muted) !important; }
+    .pf-form p[style*="#71748d"] { color: var(--dk-muted) !important; }
+}
+
+/* ---------- project_details.html: Project page (summary, timeline) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    /* inline 'color: gray' labels and 'color: black' names of the summary and the timeline */
+    .dashboard-content:has(#project-timeline-scroll) [style*="color: gray"] { color: var(--dk-muted) !important; }
+    .dashboard-content:has(#project-timeline-scroll) [style*="color: black"] { color: var(--dk-head) !important; }
+
+    /* Vertical timeline (cd-timeline of style.css) */
+    #project-timeline-scroll .cd-timeline__container::before { background: var(--dk-border-2); }
+    #project-timeline-scroll .cd-timeline__img { box-shadow: 0 0 0 4px var(--dk-bg), inset 0 2px 0 rgba(0, 0, 0, .08), 0 3px 0 4px rgba(0, 0, 0, .2); }
+    #project-timeline-scroll .cd-timeline__content { background: var(--dk-panel); color: var(--dk-text); box-shadow: 0 1px 2px 1px rgba(0, 0, 0, .35); }
+    /* the triangles next to the cards: only replace the white side */
+    #project-timeline-scroll .cd-timeline__content::before { border-right-color: var(--dk-panel); }
+    @media only screen and (min-width: 1170px) {
+        #project-timeline-scroll .cd-timeline__content::before { border-right-color: transparent; border-left-color: var(--dk-panel); }
+        #project-timeline-scroll .cd-timeline__block:nth-child(even) .cd-timeline__content::before { border-left-color: transparent; border-right-color: var(--dk-panel); }
+    }
+    #project-timeline-scroll.tl-single .cd-timeline__content::before,
+    #project-timeline-scroll.tl-single .cd-timeline__block:nth-child(even) .cd-timeline__content::before {
+        border-left-color: transparent; border-right-color: var(--dk-panel);
+    }
+}
+
+/* ---------- entry_form.html: Entry dialog (dynamic form with section pills) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .ef-form .ef-label, .ef-form .ef-sub { color: var(--dk-muted); }
+    .ef-form .ef-badge { background: rgba(240, 165, 0, .18); color: #fcd34d; }
+    .ef-form .ef-badge[style*="#eceef4"] { background: var(--dk-raised) !important; color: var(--dk-muted) !important; }
+    .ef-form .modal-title span[style*="#71748d"] { color: var(--dk-muted) !important; }
+    .ef-form .ef-panel { border-color: var(--dk-border); }
+    .ef-form #sections-tab-nav .nav-link { border-color: var(--dk-border-2) !important; background: var(--dk-input); color: var(--dk-muted); }
+    .ef-form #sections-tab-nav .nav-link:hover { color: var(--dk-head); }
+    .ef-form #sections-tab-nav .nav-link.active { border-color: #6d7bff !important; background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .ef-form .dp-param > label { color: var(--dk-text); }
+    .ef-form .dp-label > div { color: var(--dk-text); }
+    .ef-form .dp-label > div > div { background: var(--dk-panel-2); }
+}
+
+/* ---------- page_body.html: pages with a table of contents ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .page-content .toc { background: var(--dk-panel); border-color: var(--dk-border); }
+    .page-content .toc::before { color: var(--dk-head); }
+}
+
+/* ---------- create_session_form.html, entry_report.html, dashboard.html:
+   only generic Bootstrap parts (tabs, forms, modal, buttons), covered by
+   emhub-dark.css: no rules ---------- */
+
+/* ---------- Users, pucks, news, notifications, labs, instrument help ---------- */
+
+/* ---------- pucks_macros.html: Pucks storage page (pucks.html, pucks_cane*.html,
+   pucks_all_table.html, puck_details.html and the pk-dialog modals) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .pk-page { color: var(--dk-head); }
+    .pk-panel { background: var(--dk-panel); border-color: var(--dk-border); }
+    .pk-icon { background: var(--dk-raised); color: var(--dk-muted); }
+    .pk-muted, .pk-label { color: var(--dk-muted); }
+    .pk-bar { background: var(--dk-raised); }
+    .pk-chip { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .pk-chip:hover { background: var(--dk-hover); color: var(--dk-head); }
+    .pk-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+    .pk-view { border-color: var(--dk-border-2); }
+    .pk-view button { background: var(--dk-input); color: var(--dk-text); }
+    .pk-view button + button { border-left-color: var(--dk-border-2); }
+    .pk-view button.active { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .pk-iconbtn { color: var(--dk-muted); }
+    .pk-iconbtn:hover { color: var(--dk-head); background: var(--dk-hover); }
+    .pk-pill { background: var(--dk-panel); border-color: var(--dk-border-2); color: var(--dk-head); }
+    .pk-pill:hover { border-color: #6d7bff; }
+    .pk-pill.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+    .pk-pill-count { background: var(--dk-raised); color: var(--dk-muted); }
+    .pk-pill.active .pk-pill-count { background: rgba(255, 255, 255, .25); color: #fff; }
+    .pk-pill-edit:hover { background: rgba(255, 255, 255, .12); }
+    /* Dewars and canes rail (.pk-cane is an <a>) */
+    .pk-cane { color: var(--dk-head) !important; }
+    .pk-cane:hover { background: var(--dk-hover); color: var(--dk-head) !important; }
+    .pk-cane.active { background: var(--dk-accent-bg); box-shadow: inset 3px 0 0 #6d7bff; }
+    /* Cane table and puck card */
+    .pk-card-head { border-bottom-color: var(--dk-border); }
+    .pk-card-head h2, .pk-card-head h3 { color: var(--dk-head); }
+    .pk-count { background: var(--dk-accent-bg); border-color: #4651c9; color: var(--dk-accent); }
+    .pk-table th { background: var(--dk-panel-2); color: var(--dk-muted); border-bottom-color: var(--dk-border) !important; }
+    .pk-table td { border-top-color: var(--dk-border) !important; }
+    .pk-table tbody tr:hover td { background: var(--dk-hover); }
+    .pk-table tr.pk-selected td { background: var(--dk-accent-bg); }
+    .pk-table tr.pk-empty-row td { color: var(--dk-faint); }
+    .pk-puck { color: var(--dk-head) !important; }
+    .pk-puck:hover { color: var(--dk-accent) !important; }
+    .pk-swatch-round { box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); }
+    .pk-dot:hover:not(:disabled) { box-shadow: 0 0 0 2px var(--dk-panel), 0 0 0 4px #6d7bff; }
+    /* Empty gridbox dot (not the slots of the puck map, .pk-slot.pk-empty) */
+    .pk-dot.pk-empty { background: var(--dk-input); border-color: var(--dk-faint); }
+    .pk-legend { color: var(--dk-muted); }
+    .pk-addpuck { background: transparent; border-color: var(--dk-border-2); color: var(--dk-link); }
+    .pk-addpuck:hover { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    /* Puck card and map: the notches are holes, show the panel color */
+    .pk-tablefoot { background: var(--dk-panel-2); border-top-color: var(--dk-border); }
+    .pk-map { box-shadow: inset 0 0 0 4px rgba(0, 0, 0, .35), inset 0 0 0 11px rgba(255, 255, 255, .1), 0 2px 8px rgba(0, 0, 0, .5); }
+    .pk-notch { background: var(--dk-panel); }
+    .pk-slot:hover:not(:disabled), .pk-slot:focus { outline-color: #8b96ff; }
+    .pk-gbrow { color: var(--dk-text); }
+    .pk-gbrow:hover { background: var(--dk-hover); color: var(--dk-head); }
+    .pk-gbrow .pk-pos { color: var(--dk-muted); }
+    .pk-placeholder { color: var(--dk-muted); }
+    /* All gridboxes table */
+    .pk-search { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-muted); }
+    .pk-search input { background: transparent; color: var(--dk-text); }
+    .pk-alltable .dataTables_info { color: var(--dk-muted); }
+    /* Dialogs */
+    :is(&.pk-dialog, .pk-dialog) .pk-dpanel { border-color: var(--dk-border); }
+    :is(&.pk-dialog, .pk-dialog) .pk-dpanel.pk-alt { background: var(--dk-panel-2); }
+    :is(&.pk-dialog, .pk-dialog) .pk-dpanel-title { color: var(--dk-head); }
+    :is(&.pk-dialog, .pk-dialog) .pk-flabel, :is(&.pk-dialog, .pk-dialog) .pk-help, :is(&.pk-dialog, .pk-dialog) .pk-dpanel .form-group.row > label { color: var(--dk-muted); }
+    :is(&.pk-dialog, .pk-dialog) .pk-access:not(:has(tr))::before { color: var(--dk-muted); }
+}
+
+/* ---------- users_list.html (+ users_groups.html, users_labs.html): Users page,
+   All users list, Labs list and Labs cards ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    /* View switch */
+    .ul-switch { background: var(--dk-input); }
+    .ul-switch button { color: var(--dk-muted); }
+    .ul-switch button:hover { color: var(--dk-head); }
+    .ul-switch button.active { background: var(--dk-raised); color: var(--dk-head); box-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+    /* All users */
+    .usr-avatar, .ul-avatar { background: var(--dk-raised); }
+    .usr-sub { color: var(--dk-muted); }
+    .usr-pill { background: var(--dk-raised); color: var(--dk-text); }
+    .usr-pill.usr-role-pi { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .usr-pill.usr-role-staff { background: rgba(33, 174, 65, .18); color: #86efac; }
+    .usr-pill.usr-ind { background: rgba(240, 165, 0, .18); color: #fcd34d; }
+    .usr-pill.usr-restricted { background: rgba(214, 32, 47, .2); color: #fca5a5; }
+    .usr-none { color: var(--dk-faint); }
+    .usr-actions > a, .ul-actions > a { color: var(--dk-muted) !important; }
+    .usr-actions > a:hover, .ul-actions > a:hover { color: var(--dk-head) !important; background: var(--dk-hover); }
+    .usr-actions > a.usr-del:hover, .ul-actions > a.ul-del:hover { color: #fca5a5 !important; background: rgba(214, 32, 47, .2); }
+    .usr-actions > a.usr-off { color: var(--dk-border-2) !important; }
+    /* PI link of the users table: inline style="color: #3d405c" (users_list.html:174) */
+    .lbe-table a[style*="color: #3d405c"] { color: var(--dk-head) !important; }
+    /* Labs list and cards */
+    .ul-avatar-link:hover img { box-shadow: 0 0 0 2px var(--dk-border-2); }
+    .ul-empty { color: var(--dk-muted); }
+    .ul-nav-item { color: var(--dk-head); }
+    .ul-nav-item:hover { background: var(--dk-hover); }
+    .ul-nav-item.active { background: var(--dk-accent-bg); box-shadow: inset 3px 0 0 #6d7bff; }
+    .ul-nav-count { color: var(--dk-muted); }
+    .ul-lab-head, .ul-card-head { border-bottom-color: var(--dk-border); }
+    .ul-table th { background: var(--dk-panel-2); color: var(--dk-muted); border-bottom-color: var(--dk-border); }
+    .ul-table td { border-bottom-color: var(--dk-border); }
+    .ul-table tr:hover td { background: var(--dk-hover); }
+    .ul-count { background: var(--dk-accent-bg); border-color: #4651c9; color: var(--dk-accent) !important; }
+    .ul-count:hover { background: rgba(109, 123, 255, .28); color: #d4d8ff !important; }
+    .ul-row:hover { background: var(--dk-hover); }
+    .ul-row-name { color: var(--dk-head) !important; }
+    .ul-row-name:hover { color: var(--dk-accent) !important; }
+    .ul-card-foot { border-top-color: var(--dk-border); color: var(--dk-link); }
+    .ul-card-foot:hover { background: var(--dk-hover); color: var(--dk-accent); }
+}
+
+/* ---------- notifications.html: Notifications (events, rules, outbox) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .nt-status { color: var(--dk-muted); }
+    .nt-status.dirty { color: var(--dk-accent); }
+    .nt-tabs .btn.on { background: var(--dk-accent-bg); color: var(--dk-accent); border-color: #4651c9 !important; }
+    .nt-grp { color: var(--dk-muted); }
+    .nt-item:hover { background: var(--dk-hover); }
+    .nt-item.sel { background: var(--dk-accent-bg); }
+    .nt-item b { color: var(--dk-head); }
+    .nt-item small { color: var(--dk-muted); }
+    .nt-dot.off { background: var(--dk-border-2); }
+    .nt-last, .nt-id { color: var(--dk-faint); }
+    .nt-ed .f { color: var(--dk-muted); }
+    .nt-ed .hint { color: var(--dk-faint); }
+    .nt-ed .form-control { color: var(--dk-text); }
+    .nt-head h5 { color: var(--dk-head); }
+    .nt-tag { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .nt-tag.w { background: rgba(240, 165, 0, .18); color: #fcd34d; }
+    .nt-tag.b { background: rgba(214, 32, 47, .2); color: #fca5a5; }
+    .nt-tag.g { background: var(--dk-raised); color: var(--dk-muted); }
+    .nt-rc { border-bottom-color: var(--dk-border); }
+    .nt-rc b { color: var(--dk-head); }
+    .nt-rc small { color: var(--dk-faint); }
+    .nt-seg { border-color: var(--dk-border-2); }
+    .nt-seg button { background: var(--dk-input); color: var(--dk-muted); }
+    .nt-seg button + button { border-left-color: var(--dk-border-2); }
+    .nt-seg button.on { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .nt-vars code { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .nt-vars code:hover { background: var(--dk-hover); color: var(--dk-head); }
+    .nt-pv { background: var(--dk-panel-2); border-color: var(--dk-border); color: var(--dk-text); }
+    .nt-pv .hd { color: var(--dk-muted); border-bottom-color: var(--dk-border); }
+    .nt-pv pre { background: transparent; border: 0; color: var(--dk-text); }
+    /* Subject of the preview: <b style="color: #3d405c"> built in the page script */
+    .nt-pv [style*="color: #3d405c"] { color: var(--dk-head) !important; }
+    .nt-btn { color: var(--dk-muted); }
+    .nt-btn:hover { color: var(--dk-head); background: var(--dk-hover); }
+    .nt-btn.del:hover { color: #fca5a5; }
+    .nt-empty { color: var(--dk-muted); }
+    .nt-ob th { color: var(--dk-muted); background: var(--dk-panel); }
+    .nt-ob td, .nt-ob th { border-bottom-color: var(--dk-border); }
+    .nt-ob tbody tr:hover td { background: var(--dk-hover); }
+}
+
+/* ---------- news.html: News list (types and active switch) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .nws-table tr.nws-inactive td, .nws-table tr.nws-inactive .lbe-title { color: var(--dk-faint) !important; }
+    .nws-type-info { background: rgba(37, 165, 217, .18); border-color: rgba(37, 165, 217, .4); color: #7dd3fc; }
+    .nws-type-warning { background: rgba(240, 165, 0, .18); border-color: rgba(240, 165, 0, .4); color: #fcd34d; }
+    .nws-type-danger { background: rgba(214, 32, 47, .2); border-color: rgba(214, 32, 47, .45); color: #fca5a5; }
+    .nws-type-success { background: rgba(33, 174, 65, .18); border-color: rgba(33, 174, 65, .4); color: #86efac; }
+    .nws-type-other { background: var(--dk-raised); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .nws-switch { color: var(--dk-text); }
+    .nws-switch .nws-track { background: var(--dk-border-2); }
+    .nws-switch[aria-checked="true"] .nws-track { background: #5969ff; }
+}
+
+/* ---------- news_dialog.html: Create / update news dialog (editor + preview) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .nwd .nwd-label, .nwd .nwd-sub { color: var(--dk-muted); }
+    .nwd .nwd-fields { border-bottom-color: var(--dk-border); }
+    .nwd .nwd-chip.active { box-shadow: 0 0 0 2px #8b96ff; }
+    .nwd .nwd-type-info { background: rgba(37, 165, 217, .18); border-color: rgba(37, 165, 217, .4); color: #7dd3fc; }
+    .nwd .nwd-type-warning { background: rgba(240, 165, 0, .18); border-color: rgba(240, 165, 0, .4); color: #fcd34d; }
+    .nwd .nwd-type-danger { background: rgba(214, 32, 47, .2); border-color: rgba(214, 32, 47, .45); color: #fca5a5; }
+    .nwd .nwd-type-success { background: rgba(33, 174, 65, .18); border-color: rgba(33, 174, 65, .4); color: #86efac; }
+    .nwd .nwd-type-other { background: var(--dk-raised); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .nwd .nwd-switch { color: var(--dk-text); }
+    .nwd .nwd-track { background: var(--dk-border-2); }
+    .nwd .nwd-switch[aria-checked="true"] .nwd-track { background: #5969ff; }
+    .nwd .nwd-panes { background: var(--dk-panel-2); }
+    .nwd .nwd-bar { border-bottom-color: var(--dk-border); }
+    .nwd .nwd-tool { background: var(--dk-raised); color: var(--dk-text); }
+    .nwd .nwd-tool:hover { background: #445064; color: var(--dk-head); }
+    /* The original rule uses the id (.nwd #nwd-text): keep the id here */
+    .nwd #nwd-text { background: var(--dk-input); color: var(--dk-text); }
+    .nwd .nwd-opened { background: var(--dk-panel); border-color: var(--dk-border); box-shadow: 0 4px 14px rgba(0, 0, 0, .4); }
+    .nwd .nwd-opened-title { border-bottom-color: var(--dk-border); color: var(--dk-head); }
+    .nwd .nwd-opened-body { color: var(--dk-text); }
+    .nwd .nwd-empty { color: var(--dk-faint); }
+}
+
+/* ---------- labs_settings_list.html: Labs settings (prototype) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .ls-seg { background: var(--dk-input); border-color: var(--dk-border-2); }
+    .ls-seg button { color: var(--dk-muted); }
+    .ls-seg button + button { border-left-color: var(--dk-border-2); }
+    .ls-seg button.active { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .ls-count { color: var(--dk-muted); }
+    .ls-changes { color: var(--dk-text); }
+    .ls-table { color: var(--dk-text); }
+    .ls-table th { background: var(--dk-panel); color: var(--dk-muted); border-bottom-color: var(--dk-border); }
+    .ls-table td { border-bottom-color: var(--dk-border); }
+    .ls-table tr:hover td { background: var(--dk-hover); }
+    .ls-table tr.ls-changed td { background: rgba(240, 165, 0, .12); }
+    .ls-table tr.ls-inactive td { color: var(--dk-faint); }
+    .ls-lab b { color: var(--dk-head); }
+    .ls-mail, .ls-help, .ls-arrow { color: var(--dk-faint); }
+    .ls-sw, .ls-palette button { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18); }
+    .ls-tag { background: var(--dk-raised); color: var(--dk-muted); }
+    .ls-chip { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .ls-none { color: var(--dk-faint); }
+    .ls-edit { color: var(--dk-muted); }
+    .ls-edit:hover { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .ls-warn, .ls-warn code { color: var(--dk-text); }
+    .ls-warn b { color: #fcd34d; }
+    .ls-form label { color: var(--dk-muted); }
+    .ls-palette button.active { outline-color: var(--dk-head); }
+    .ls-ch td { color: var(--dk-text); }
+    .ls-ch td.ls-cfg { color: var(--dk-head); }
+    .ls-json { background: var(--dk-input); color: var(--dk-text); }
+}
+
+/* ---------- issues_settings.html: Instrument Help settings (problem areas,
+   symptoms, checks) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .is-status { color: var(--dk-muted); }
+    .is-status.dirty { color: var(--dk-accent); }
+    .is-head { border-bottom-color: var(--dk-border); }
+    .is-item:hover { background: var(--dk-hover); }
+    .is-item.sel { background: var(--dk-accent-bg); }
+    .is-item .is-label { color: var(--dk-head); }
+    .is-item small { color: var(--dk-muted); }
+    .is-count { background: var(--dk-raised); color: var(--dk-muted); }
+    .is-count.used { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .is-tag { color: var(--dk-muted); border-color: var(--dk-border-2); }
+    .is-editor label.f, .is-editor .f { color: var(--dk-muted); }
+    .is-editor .hint, .is-chip .n, .is-id { color: var(--dk-faint); }
+    .is-editor .form-control { color: var(--dk-text); }
+    /* Column titles built in the page script: style="font-size: 13px; color: #3d405c" */
+    .is-editor [style*="color: #3d405c"] { color: var(--dk-head) !important; }
+    .is-chip { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .is-chip:hover { background: var(--dk-hover); }
+    .is-chip.on { background: var(--dk-accent-bg); border-color: #4651c9; color: var(--dk-accent); }
+    .is-sym { border-color: var(--dk-border); }
+    .is-sym details summary { color: var(--dk-muted); }
+    .is-btn { color: var(--dk-muted); }
+    .is-btn:hover { color: var(--dk-head); background: var(--dk-hover); }
+    .is-btn.del:hover { color: #fca5a5; }
+    .is-empty { color: var(--dk-muted); }
+}
+
+/* ---------- issue_report_body.html (+ issue_report_view.html): Issue report and
+   history, with the staff composer ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .ird { color: var(--dk-text); }
+    .ird-h, .ird-dl dt, .ird-meta { color: var(--dk-muted); }
+    .ird-dl dd { color: var(--dk-text); }
+    .ird-panel { background: var(--dk-panel); border-color: var(--dk-border); }
+    /* Severity dots: high is #3d405c (dark navy) and low a light gray in light,
+       swapped to keep the order of contrast on the dark panel */
+    .ird-high { background: #e5e7eb; }
+    .ird-medium { background: #9ca3af; }
+    .ird-low { background: #4b5563; }
+    .ird-solved { border-color: #4ade80; }
+    .ird-new { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .ird-tag { background: var(--dk-raised); color: var(--dk-text); }
+    .ird-row { border-top-color: var(--dk-border); }
+    .ird-thumb { border-color: var(--dk-border-2); }
+    .ird-thumb:hover { border-color: #6d7bff; }
+    .ird-file { border-color: var(--dk-border-2); color: var(--dk-text) !important; }
+    .ird-file:hover { background: var(--dk-hover); color: var(--dk-head) !important; }
+    .ird-composer { background: var(--dk-panel-2); border-color: var(--dk-border); }
+    .ird-pill { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .ird-pill:hover { background: var(--dk-hover); color: var(--dk-head); }
+    .ird-pill.active { background: var(--dk-accent-bg); border-color: #6d7bff; color: var(--dk-accent); }
+}
+
+/* ---------- issue_report_dialog.html: Report an instrument problem (dialog) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .issue-report .ir-tile { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .issue-report .ir-tile:hover { border-color: var(--dk-muted); }
+    .issue-report .ir-tile.active { background: var(--dk-accent-bg); border-color: #6d7bff; color: var(--dk-head);
+        box-shadow: 0 0 0 2px rgba(109, 123, 255, .3); }
+    .issue-report .ir-chip { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .issue-report .ir-chip:hover { background: var(--dk-hover); color: var(--dk-head); }
+    .issue-report .ir-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+    /* Severity cards: the color comes from border-<color> (!important), only the base */
+    .issue-report .ir-sev { border-color: var(--dk-border-2); }
+    .issue-report .ir-sev:hover { background: var(--dk-hover); }
+    .issue-report .ir-sev.active { background: var(--dk-accent-bg); box-shadow: 0 0 0 3px rgba(109, 123, 255, .55); }
+    /* Step number circle (bg-light: dk-panel in emhub-dark, same as the card) */
+    .issue-report .ir-num.bg-light { background: var(--dk-raised) !important; color: var(--dk-head); }
+    .issue-report .ir-card.ir-missing { box-shadow: 0 0 0 2px #f87183; }
+    .issue-report .ir-for dt { color: var(--dk-muted); }
+    .issue-report .ir-for dd { color: var(--dk-head); }
+}
+
+/* ---------- Reports, computing, tomography OTF dashboard ---------- */
+
+/* ---------- period_macros.html: period selector of the reports (ps-*) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .ps-label > span { color: var(--dk-muted); }
+    .ps-chip { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .ps-chip.ps-y, .ps-chip.ps-q { background: var(--dk-raised); }
+    .ps-chip:hover { border-color: #6d7bff; color: var(--dk-accent); }
+    .ps-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+}
+
+/* ---------- report_data_generation.html (+ _content): Data Generation report (dg-*) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .dg-label > span, .dg-k, .dg-note, .dg-sub, .dg-grid span, .dg-col b, .dg-xlabels span,
+    .dg-table th, table.dg-mx thead th { color: var(--dk-muted); }
+    .dg-v, .dg-title, .dg-legend, .dg-table td, .dg-hbar b, .dg-mx-name, .dg-cell.dg-cell-tot { color: var(--dk-head); }
+    .dg-chip { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .dg-chip:hover:not(:disabled) { border-color: #6d7bff; color: var(--dk-accent); }
+    .dg-chip.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+    .dg-chip:disabled { color: var(--dk-faint); }
+    /* Stacked bars and histogram */
+    .dg-grid { border-top-color: var(--dk-border); }
+    .dg-grid.dg-base { border-top-color: var(--dk-border-2); }
+    .dg-seg:hover { filter: brightness(1.15); }
+    .dg-seg:focus-visible { outline-color: var(--dk-head); }
+    .dg-total:hover b, .dg-btn:hover { color: var(--dk-accent); }
+    .dg-hist { border-bottom-color: var(--dk-border-2); }
+    .dg-hbar div { background: #6d7bff; }
+    .dg-hbar:hover div { background: #8b96ff; }
+    .dg-hbar:disabled div { background: var(--dk-raised); }
+    /* Tables and lists */
+    .dg-table th { border-bottom-color: var(--dk-border); }
+    .dg-table td, .dg-table tr.dg-all td, .dg-labs > div { border-top-color: var(--dk-border); }
+    .dg-share { background: var(--dk-raised); }
+    /* SPA vs tomography bar when there is no data (inline #eef0f5) */
+    .dg-split span[style*="#eef0f5"] { background: var(--dk-raised) !important; }
+    /* Bars / matrix switch */
+    .dg-views { background: var(--dk-input); border-color: var(--dk-border-2); }
+    .dg-view { color: var(--dk-muted); }
+    .dg-view + .dg-view { border-left-color: var(--dk-border-2); }
+    .dg-view:hover { background: var(--dk-hover); color: var(--dk-head); }
+    .dg-view.active { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    /* Matrix: empty cells are the first step of HEAT_RAMP (#f4f5fa, inline) */
+    .dg-cell[style*="#f4f5fa"] { background: var(--dk-panel-2) !important; }
+    .dg-cell:hover:not(:disabled) { outline-color: #8b96ff; }
+    .dg-mx-all th, .dg-mx-all td { border-top-color: var(--dk-border); }
+}
+
+/* ---------- report_cluster_usage.html (+ _content, _lab): Cluster Usage report (cu-*) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .cu-label > span, .cu-k, .cu-v small, .cu-note, .cu-sub, .cu-grid span, .cu-col b, .cu-xlabels span,
+    .cu-table th, .cu-pct, .cu-empty { color: var(--dk-muted); }
+    .cu-v, .cu-title, .cu-legend, .cu-table td, .cu-group-name, .cu-pct b { color: var(--dk-head); }
+    /* Segmented buttons (metric, time step) */
+    .cu-seg { background: var(--dk-input); border-color: var(--dk-border-2); }
+    .cu-seg button { color: var(--dk-muted); }
+    .cu-seg button + button { border-left-color: var(--dk-border-2); }
+    .cu-seg button:hover:not(:disabled) { background: var(--dk-hover); color: var(--dk-head); }
+    .cu-seg button.active { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .cu-seg button:disabled { color: var(--dk-faint); }
+    .cu-stack .cu-seg-k { background: var(--dk-panel-2); border-right-color: var(--dk-border-2); color: var(--dk-muted); }
+    /* Meters, bars, grid */
+    .cu-meter, .cu-share { background: var(--dk-raised); }
+    .cu-grid { border-top-color: var(--dk-border); }
+    .cu-grid.cu-base { border-top-color: var(--dk-border-2); }
+    .cu-seg-bar:hover { filter: brightness(1.15); }
+    .cu-seg-bar:disabled { filter: none; }
+    .cu-seg-bar:focus-visible { outline-color: var(--dk-head); }
+    .cu-col.cu-nodata { background: repeating-linear-gradient(135deg, var(--dk-raised) 0 4px, transparent 4px 8px); }
+    .cu-steps { border-bottom-color: var(--dk-border-2); }
+    .cu-steps span { background: #6d7bff; }
+    .cu-steps span.cu-none { background: none; }
+    /* Labs grouped as 'Others': OTHERS_COLOR #c2c4d2 (report_data.py), inline */
+    .cu-seg-bar[style*="#c2c4d2"], .cu-sq[style*="#c2c4d2"], .cu-share span[style*="#c2c4d2"] { background: #6b7280 !important; }
+    /* Tables (the header is sticky: it needs the panel color, also in the dialog) */
+    .cu-table th { background: var(--dk-panel); border-bottom-color: var(--dk-border); }
+    .cu-table td, .cu-table tr.cu-all td, .cu-group { border-top-color: var(--dk-border); }
+    .cu-btn:hover { color: var(--dk-accent); }
+    .cu-red { color: #f87183; }
+    .cu-dim { color: var(--dk-faint); }
+}
+
+/* ---------- cluster_queues.html (+ cluster_queues_content*.html): Cluster LSF / SLURM (cl-*) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .cl-bar, .cl-k, .cl-v small, .cl-note, .cl-sub, .cl-meta, .cl-t th, .cl-num, .cl-lab, .cl-foot, .cl-empty { color: var(--dk-muted); }
+    .cl-missing, .cl-v, .cl-title, .cl-meta b, .cl-t { color: var(--dk-head); }
+    .cl-t td { color: var(--dk-text); }
+    /* "Updated <b>" and "<b> pending": inline color #3d405c */
+    .cl-bar b[style*="#3d405c"], .cl-note b[style*="#3d405c"] { color: var(--dk-head) !important; }
+    /* Warning icon of the missing data (inline #b26b00) */
+    .cl-missing i[style*="#b26b00"] { color: #fcd34d !important; }
+    /* View switch and Refresh button */
+    .cl-seg { border-color: var(--dk-border-2); }
+    .cl-seg a, .cl-seg button { background: var(--dk-input); color: var(--dk-text); }
+    .cl-seg a + a, .cl-seg button + button { border-left-color: var(--dk-border-2); }
+    .cl-seg a:hover, .cl-seg button:hover { background: var(--dk-hover); color: var(--dk-head); }
+    .cl-seg .active, .cl-seg .active:hover { background: #5969ff; color: #fff; }
+    .cl-btn { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .cl-btn:hover { border-color: #6d7bff; color: var(--dk-accent); }
+    .cl-stale { color: #fcd34d; }
+    /* Meters and pips */
+    .cl-meter, .cl-mini, .cl-pips > span { background: var(--dk-raised); }
+    .cl-meter > span, .cl-mini > span, .cl-pips > span.on { background: #6d7bff; }
+    .cl-down .cl-pips > span.on, .cl-down .cl-mini > span { background: var(--dk-faint); }
+    /* Cards and tables (also the tables of the node / account / lab dialog) */
+    .cl-head { border-bottom-color: var(--dk-border); }
+    .cl-foot { border-top-color: var(--dk-border); }
+    .cl-t th { background: var(--dk-panel-2); border-bottom-color: var(--dk-border); }
+    .cl-t td { border-bottom-color: var(--dk-border); }
+    .cl-row:hover td { background: var(--dk-hover); }
+    .cl-row.cl-down td { color: var(--dk-faint); }
+    /* Dialog rows of the account shown (inline background #eef0ff, set from JS) */
+    .cl-t tr[style*="#eef0ff"] { background: var(--dk-accent-bg) !important; }
+    /* State chips */
+    .cl-chip.full { background: rgba(214, 32, 47, .2); color: #fca5a5; }
+    .cl-chip.down { background: var(--dk-raised); color: var(--dk-muted); }
+    .cl-chip.idle { background: rgba(33, 174, 65, .18); color: #86efac; }
+    .cl-pend { color: #fca5a5; }
+}
+
+/* ---------- report_microscopes_usage.html (+ _content, _matrix): Microscopes Usage report (mu-*) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .mu-label > span, .mu-sub, .mu-used, .mu-col-title, .mu-table th, .mu-k, .mu-mx-sub,
+    table.mu-mx th.mu-mx-tot, .mu-loading { color: var(--dk-muted); }
+    .mu-name, .mu-used b, .mu-v, .mu-mx-name { color: var(--dk-head); }
+    .mu-table td, table.mu-mx td { color: var(--dk-text); }
+    .mu-table th { border-bottom-color: var(--dk-border); }
+    .mu-table td, .mu-table tr.mu-total td, table.mu-mx tfoot td { border-top-color: var(--dk-border); }
+    .mu-table .mu-zero { color: var(--dk-faint); }
+    .mu-eye { color: var(--dk-muted); }
+    .mu-eye:hover { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .mu-eye:disabled { background: none; color: var(--dk-faint); }
+    /* Pie / matrix switch */
+    .mu-views { background: var(--dk-input); border-color: var(--dk-border-2); }
+    .mu-view { color: var(--dk-muted); }
+    .mu-view + .mu-view { border-left-color: var(--dk-border-2); }
+    .mu-view:hover { background: var(--dk-hover); color: var(--dk-head); }
+    .mu-view.active { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    /* Matrix metric chips */
+    .mu-metric { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .mu-metric:hover { border-color: #6d7bff; color: var(--dk-accent); }
+    .mu-metric.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+    /* Matrix cells: muMatrixMetric sets them with .css() (serialized as rgb()):
+       empty #f4f5fa, text #3d405c on the light shades, #c2c4d2 without value */
+    .mu-cell { background: var(--dk-panel-2); color: var(--dk-head); }
+    .mu-cell.mu-empty { background: none; color: var(--dk-faint); }
+    .mu-cell.mu-total { background: none; }
+    .mu-cell[style*="rgb(244, 245, 250)"] { background: var(--dk-panel-2) !important; }
+    .mu-cell[style*="color: rgb(61, 64, 92)"] { color: var(--dk-head) !important; }
+    .mu-cell[style*="color: rgb(194, 196, 210)"] { color: var(--dk-faint) !important; }
+    .mu-cell:hover:not(:disabled) { outline-color: #8b96ff; }
+    /* Header bars and legend: the 'Unused' gray (inline #e1e2ee), legend text (inline #71748d) */
+    .mu-mx-bar span[style*="#e1e2ee"], .lb-dot[style*="#e1e2ee"] { background: var(--dk-raised) !important; }
+    .mu-card [style*="color: #71748d"] { color: var(--dk-muted) !important; }
+    /* Highcharts (pie and bars of each instrument card): colors set in the
+       chart options, as SVG attributes and inline styles */
+    .mu-card .highcharts-pie-series .highcharts-point { stroke: var(--dk-panel); }
+    .mu-card .highcharts-xaxis-labels text, .mu-card .highcharts-data-label text,
+    .mu-card .highcharts-drilldown-axis-label, .mu-card .highcharts-drilldown-data-label text { fill: var(--dk-head) !important; color: var(--dk-head) !important; }
+    .mu-card .highcharts-yaxis-labels text { fill: var(--dk-muted) !important; }
+    .mu-card .highcharts-grid-line { stroke: var(--dk-border); }
+    .mu-card .highcharts-axis-line { stroke: var(--dk-border-2); }
+    .mu-card .highcharts-tooltip-box { fill: var(--dk-panel); stroke: var(--dk-border-2); }
+    .mu-card .highcharts-tooltip text { fill: var(--dk-text) !important; }
+    .mu-card .highcharts-breadcrumbs-button text { fill: var(--dk-link) !important; }
+    .mu-card .highcharts-breadcrumbs-separator text, .mu-card .highcharts-breadcrumbs-button.highcharts-button-disabled text { fill: var(--dk-muted) !important; }
+    .mu-card .highcharts-button-box { fill: var(--dk-raised); stroke: var(--dk-border-2); }
+}
+
+/* ---------- report_sessions_distribution.html (+ _content): Sessions Overview report (sov-*) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .sov-k, .sov-sub, .sov-xlabels span, .sov-legend, .sov-table th { color: var(--dk-muted); }
+    .sov-value, .sov-title, .sov-col b, .sov-total { color: var(--dk-head); }
+    .sov-table td { color: var(--dk-text); }
+    .sov-chart { border-bottom-color: var(--dk-border-2); }
+    .sov-bar { background: #6d7bff; }
+    .sov-bar.sov-empty { background: var(--dk-raised); }
+    button.sov-col:hover .sov-bar { background: #8b96ff; }
+    .sov-seg:hover > span { filter: brightness(1.15); }
+    .sov-total:hover { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    /* Sticky header: the panel color */
+    .sov-table th { background: var(--dk-panel); border-bottom-color: var(--dk-border); }
+    .sov-table td { border-top-color: var(--dk-border); }
+    .sov-table .sov-zero { color: var(--dk-faint); }
+    .sov-link { color: var(--dk-link); }
+    .sov-link:hover { color: var(--dk-accent); }
+}
+
+/* ---------- report_labs_activity.html (+ _content): Labs Activity report (la-*) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .la-k, .la-label > span, .la-loading, .la-sub, .la-mx-sub, table.la-mx th.la-mx-tot, .la-proj { color: var(--dk-muted); }
+    .la-pi, .la-v, .la-title, .la-mx-name { color: var(--dk-head); }
+    .la-kpis { border-top-color: var(--dk-border); }
+    .la-metric { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .la-metric:hover { border-color: #6d7bff; color: var(--dk-accent); }
+    .la-metric.active { background: #5969ff; border-color: #5969ff; color: #fff; }
+    table.la-mx td { color: var(--dk-text); }
+    table.la-mx tfoot td { border-top-color: var(--dk-border); }
+    .la-tag { border-color: var(--dk-border-2); color: var(--dk-muted); }
+    /* Matrix cells, shaded from JS as in Microscopes Usage (rgb() in the style) */
+    .la-cell { background: var(--dk-panel-2); color: var(--dk-head); }
+    .la-cell.la-empty { background: none; color: var(--dk-faint); }
+    .la-cell.la-total { background: none; }
+    .la-cell[style*="rgb(244, 245, 250)"] { background: var(--dk-panel-2) !important; }
+    .la-cell[style*="color: rgb(61, 64, 92)"] { color: var(--dk-head) !important; }
+    .la-cell[style*="color: rgb(194, 196, 210)"] { color: var(--dk-faint) !important; }
+    .la-cell:hover:not(.la-empty), .la-cell.la-on { outline-color: #8b96ff; }
+    /* Active filter chip */
+    .la-filter, .la-clear { color: var(--dk-accent); }
+    .la-filter { background: var(--dk-accent-bg); }
+    .la-clear:hover { background: rgba(109, 123, 255, .3); }
+}
+
+/* ---------- computing_summary.html: computing resources of a processing project ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .computing-job-row .job-id { color: var(--dk-head); border-bottom-color: var(--dk-faint); }
+    .computing-job-row:hover .job-id { color: var(--dk-accent); border-bottom-color: #8b96ff; }
+    .cs-lists .mp-k { color: var(--dk-muted); }
+    /* Requested CPUs/GPUs (inline italic #71748d) and 'recording' (inline #3f4fe0) */
+    .computing-job-row span[style*="color: #71748d"] { color: var(--dk-muted) !important; }
+    .computing-job-row span[style*="color: #3f4fe0"] { color: var(--dk-link) !important; }
+}
+
+/* ---------- tomo_otf_dashboard.html (+ _content): on-the-fly CryoET dashboard (otf-*) ----------
+   The page has its own theme variables and its own dark mode (.otf-dark,
+   its own toggle). With the app in dark, the variables take the app's dark
+   palette, whatever the page's own choice. Hex values where the page's
+   JavaScript reads them for Plotly (otfCss): ink, faint, grid, plot-text,
+   connector. The status colors (data, good, review, bad, waiting) stay. */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .otf-page {
+        --otf-bg: transparent; --otf-surface: var(--dk-panel); --otf-surface-alt: var(--dk-panel-2);
+        --otf-border: var(--dk-border); --otf-ink: #f3f4f6; --otf-muted: var(--dk-muted);
+        --otf-secondary: var(--dk-muted); --otf-faint: #6b7280;
+        --otf-btn-border: var(--dk-border-2); --otf-hover: var(--dk-hover);
+        --otf-good-text: #86efac; --otf-warn-text: #fcd34d;
+        --otf-plot-text: #9ca3af; --otf-grid: #2d3748; --otf-connector: #34568c;
+        --otf-hint: #8b96ff; --otf-neutral: #8b99a4;
+    }
+    /* The page's own light/dark button does nothing with the app in dark */
+    .otf-tabs { border-color: var(--dk-border); }
+    /* The frame of the emflow viewers: white for their light theme; they
+       follow the app theme (emflow:theme), so dark here */
+    .otf-viewer-body > .emflow-root { background: var(--dk-panel); }
+    .otf-notice-success { color: #86efac; }
+    .otf-notice-info { background: rgba(37, 165, 217, .14); border-color: rgba(37, 165, 217, .4); color: #7dd3fc; }
+    .otf-auto-tag { background: var(--dk-raised); color: var(--dk-head); }
+    .otf-th-step { border-color: var(--dk-border-2); }
+    .otf-th-box { background: var(--dk-input); }
+}
+
+/* ---------- Logbooks, inventories, user and resource forms, admin ---------- */
+
+/* ---------- logbooks.html / inventories.html: logbook and inventory lists (cards / table) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .lb-card { background: var(--dk-panel); border-color: var(--dk-border); }
+    .lb-card:hover { border-color: var(--dk-border-2); }
+    .lb-counts { border-top-color: var(--dk-border); }
+    .lb-bar { background: var(--dk-raised); }
+    .lb-table { background: var(--dk-panel); border-color: var(--dk-border); }
+    .lb-table th { background: var(--dk-panel-2); color: var(--dk-muted); }
+    .lb-table td.lb-group { color: var(--dk-muted); }
+    .lb-view .btn.active { background: #445064; color: var(--dk-head); }
+    .lb-group-link, .inv-cols { color: var(--dk-muted); }
+    .lb-group-link:hover { color: var(--dk-link); }
+}
+
+/* ---------- logbook_content.html / inventory.html: left filter panel (lbf-*) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .lbf-group { color: var(--dk-muted); }
+    .lbf-item { color: var(--dk-text); }
+    .lbf-item:hover { background: var(--dk-hover); }
+    .lbf-links a { color: var(--dk-link); }
+}
+
+/* ---------- logbooks_insights.html: issue insights (tiles, bars, charts) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .lbi-k, .lbi-legend, .lbi-grid span, .lbi-xlabels span, .lbi-agelabels span { color: var(--dk-muted); }
+    .lbi-value, .lbi-title { color: var(--dk-head); }
+    .lbi-track { background: var(--dk-raised); }
+    .lbi-chart, .lbi-age { border-bottom-color: var(--dk-border-2); }
+    .lbi-grid { border-top-color: var(--dk-border); }
+    /* Urgency segments: same inverted gray scale as the lb-* dots */
+    .lbi-seg-high { background: #e5e7eb; }
+    .lbi-seg-medium { background: #9ca3af; }
+    .lbi-seg-low { background: #4b5563; }
+    .lbi-seg-none { background: var(--dk-raised); }
+    .lbi-table th { color: var(--dk-muted); border-bottom-color: var(--dk-border); }
+    .lbi-table td { border-top-color: var(--dk-border); }
+}
+
+/* ---------- logbook_form.html: logbook dialog (lf-form) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .lf-form [style*="color: #71748d"] { color: var(--dk-muted) !important; }
+}
+
+/* ---------- inventory.html / inventory_item_history.html: inventory items and stock history (inv-*) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .inv-table th { background: var(--dk-panel-2); color: var(--dk-muted); border-bottom-color: var(--dk-border) !important; }
+    .inv-table td { border-top-color: var(--dk-border); }
+    .inv-table tbody tr.inv-row:hover td, .inv-table tbody tr:hover td { background: var(--dk-hover); }
+    .inv-table td.inv-group { background: var(--dk-panel); color: var(--dk-muted); }
+    .inv-table tr.inv-colnames td { color: var(--dk-muted); }
+    .inv-table tfoot td { background: var(--dk-panel-2); color: var(--dk-head); }
+    .inv-name { color: var(--dk-head); }
+    .inv-actions a { color: var(--dk-muted); }
+    .inv-actions a:hover { color: var(--dk-head); background: var(--dk-hover); }
+    .inv-actions a.inv-add, .inv-add-op { color: var(--dk-link); }
+    .inv-actions a.inv-add:hover { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .inv-actions a.inv-remove, .inv-remove-op { color: #fca5a5; }
+    .inv-actions a.inv-remove:hover { background: rgba(214, 32, 47, .2); color: #fca5a5; }
+    .inv-actions .inv-sep { background: var(--dk-border-2); }
+    .inv-hist { background: var(--dk-raised); color: var(--dk-text); }
+    .inv-hist:hover { background: #445064; color: var(--dk-head); }
+}
+
+/* ---------- inventory_stock_dialog.html: add / remove stock dialog (ivs-*) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .inv-stock .ivs-ops { background: var(--dk-input); border-color: var(--dk-border-2); }
+    .inv-stock .ivs-op { background: var(--dk-input); color: var(--dk-text); }
+    .inv-stock .ivs-op + .ivs-op { border-left-color: var(--dk-border-2); }
+    .inv-stock .ivs-op:disabled { color: var(--dk-faint); }
+    .inv-stock .ivs-op.active[data-op="inventory_add"] { background: var(--dk-accent-bg); color: var(--dk-accent); }
+    .inv-stock .ivs-op.active[data-op="inventory_remove"] { background: rgba(214, 32, 47, .2); color: #fca5a5; }
+    .inv-stock .ivs-label { color: var(--dk-muted); }
+    .inv-stock .ivs-qty .btn { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .inv-stock .ivs-qty .btn:hover { background: var(--dk-hover); color: var(--dk-head); }
+    .inv-stock .ivs-balance { background: var(--dk-panel-2); border-color: var(--dk-border); }
+    .inv-stock .ivs-balance b { color: var(--dk-head); }
+    .inv-stock .ivs-warn { color: #fca5a5; }
+    .inv-stock .bootstrap-select .dropdown-toggle { background: var(--dk-input); border-color: var(--dk-border-2); }
+}
+
+/* ---------- inventory_form.html / inventory_item_view.html: inventory item dialogs ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .inv-form label { color: var(--dk-muted); }
+    .inv-form .bootstrap-select .dropdown-toggle { background: var(--dk-input); border-color: var(--dk-border-2); }
+    .inv-view .inv-dl dt { color: var(--dk-muted); }
+    .inv-view .inv-dl dd { color: var(--dk-text); }
+}
+
+/* ---------- register_user_form.html / resource_form.html: register user and resource dialogs (rf-form) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .rf-form .rf-sub, .rf-form .rf-label, .rf-form .rf-muted, .rf-form .rf-msg,
+    .rf-form .rf-image .rf-name { color: var(--dk-muted); }
+    .rf-form .rf-panel { border-color: var(--dk-border); }
+    .rf-form .rf-panel-title { color: var(--dk-head); }
+    .rf-form .rf-side, .rf-form .rf-rules { background: var(--dk-panel-2); }
+    .rf-form .form-control[readonly] { background: var(--dk-panel-2); }
+    .rf-form .input-group-text { background: var(--dk-panel-2); color: var(--dk-muted); }
+    .rf-form .bootstrap-select .dropdown-toggle { background: var(--dk-input); border-color: var(--dk-border-2); }
+    .rf-form .rf-line { background: var(--dk-panel-2); border-color: var(--dk-border-2); color: var(--dk-muted); }
+    .rf-form .rf-seg { border-color: var(--dk-border-2); }
+    .rf-form .rf-seg label { background: var(--dk-input); color: var(--dk-text); }
+    .rf-form .rf-seg label + label { border-left-color: var(--dk-border-2); }
+    .rf-form .rf-seg label:has(input:checked) { background: #6d7bff; color: #fff; }
+    .rf-form .rf-msg.ok { color: #86efac; }
+    .rf-form .rf-msg.warn { color: #fcd34d; }
+    .rf-form .rf-msg.err { color: #fca5a5; }
+    .rf-form .rf-chip { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .rf-form .rf-chip:has(input:checked) { background: var(--dk-accent-bg); border-color: #6d7bff; color: var(--dk-accent); }
+    /* resource_form.html */
+    .rf-form .rf-status { border-color: var(--dk-border-2); }
+    .rf-form .rf-status label { background: var(--dk-input); color: var(--dk-text); }
+    .rf-form .rf-status label + input + label { border-left-color: var(--dk-border-2); }
+    .rf-form .rf-status input[value="active"]:checked + label { background: rgba(33, 174, 65, .18); color: #86efac; }
+    .rf-form .rf-status input[value="inactive"]:checked + label { background: var(--dk-raised); color: var(--dk-head); }
+    .rf-form .rf-swatch { border-color: rgba(255, 255, 255, .2); }
+    .rf-form .rf-thumb { background: var(--dk-panel-2); border-color: var(--dk-border-2); color: var(--dk-muted); }
+    .rf-form .rf-thumb:hover { border-color: #6d7bff; }
+}
+
+/* ---------- user_form.html: user / my account dialog (uf-form) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .uf-form .uf-sub, .uf-form .uf-label, .uf-form .uf-muted, .uf-form .uf-none { color: var(--dk-muted); }
+    .uf-form .uf-panel { border-color: var(--dk-border); }
+    .uf-form .uf-panel-title { color: var(--dk-head); }
+    .uf-form .uf-side, .uf-form .uf-manager { background: var(--dk-panel-2); }
+    .uf-form .form-control[readonly] { background: var(--dk-panel-2); }
+    .uf-form .bootstrap-select .dropdown-toggle { background: var(--dk-input); border-color: var(--dk-border-2); }
+    .uf-form .uf-photo img { border-color: var(--dk-border-2); }
+    .uf-form .uf-line { background: var(--dk-panel-2); border-color: var(--dk-border-2); color: var(--dk-muted); }
+    .uf-form .uf-pill { background: var(--dk-raised); color: var(--dk-text); }
+    .uf-form .uf-members { color: var(--dk-text); }
+    .uf-form .uf-chip { background: var(--dk-input); border-color: var(--dk-border-2); color: var(--dk-text); }
+    .uf-form .uf-chip:has(input:checked) { background: var(--dk-accent-bg); border-color: #6d7bff; color: var(--dk-accent); }
+    /* Inline styles of the template (status badge, pills, links) */
+    .uf-badge[style*="#dff3e4"], .uf-pill[style*="#dff3e4"], .uf-pill[style*="#e2f4e6"] { background: rgba(33, 174, 65, .18) !important; color: #86efac !important; }
+    .uf-badge[style*="#fff4d6"] { background: rgba(240, 165, 0, .18) !important; color: #fcd34d !important; }
+    .uf-badge[style*="#eceef4"] { background: var(--dk-raised) !important; color: var(--dk-muted) !important; }
+    .uf-pill[style*="#fdecec"] { background: rgba(214, 32, 47, .2) !important; color: #fca5a5 !important; }
+    .uf-members a[style*="#3d405c"] { color: var(--dk-link) !important; }
+    a[style*="color: #b3261e"] { color: #fca5a5 !important; }
+}
+
+/* ---------- processing_tomo_workflows.html: workflow groups ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .wf-group td { background: var(--dk-panel-2); }
+}
+
+/* ---------- invoice_period.html: invoice period tabs (Concept .tab-outline) ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .tab-outline .nav.nav-tabs .nav-item .nav-link { background-color: var(--dk-panel-2); border-color: var(--dk-border); color: var(--dk-muted); }
+    .tab-outline .nav-tabs .nav-link.active { background-color: var(--dk-panel) !important; border-color: var(--dk-border) var(--dk-border) var(--dk-panel) !important; color: var(--dk-accent) !important; }
+    .tab-outline .tab-content { border-color: var(--dk-border); }
+}
