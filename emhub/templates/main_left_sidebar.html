@@ -7,10 +7,11 @@
                     <span class="navbar-toggler-icon"></span>
                 </button>
                 <div class="collapse navbar-collapse" id="navbarNav">
-                    <ul class="navbar-nav flex-column">
+                    <ul id="sidebar-sections" class="navbar-nav flex-column">
 
-                        <li class="nav-divider">
+                        <li class="nav-divider emh-sb-head">
                             MAIN
+                            {% include 'main_sidebar_toggle.html' %}
                         </li>
 
                         <ul class="nav flex-column submenu">

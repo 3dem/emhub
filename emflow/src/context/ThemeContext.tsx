@@ -8,7 +8,8 @@
 // ("light" or "dark": it has its own, e.g. EMhub's OTF dashboard) gets it,
 // whatever was chosen in the widget on another page. Every theme change is
 // told to the host with a window event (THEME_EVENT, detail {theme}), so a
-// page can follow it (EMhub darkens the content area of the Tomography pages).
+// page can follow it (EMhub darkens its content area), and the host can set
+// the theme with SET_THEME_EVENT (the light / dark switch of the EMhub top bar).
 
 import type React from "react";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
@@ -39,6 +40,7 @@ export function getHostIsDark(): boolean {
 
 const THEME_STORAGE_KEY = "emflow:theme";
 export const THEME_EVENT = "emflow:themechange";
+export const SET_THEME_EVENT = "emflow:settheme";
 
 /** The theme chosen in the widget, if any (storage might be unavailable). */
 function readStoredTheme(): Theme | null {
@@ -105,6 +107,19 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   useEffect(() => {
     rootElements?.forEach((el) => el.classList.toggle("dark", theme === "dark"));
   }, [rootElements, theme]);
+
+  // followHostThemeSwitch: the host page sets the theme with SET_THEME_EVENT
+  // (detail {theme}), e.g. the light / dark switch of the EMhub top bar. The
+  // host remembers the choice (same storage key), so it is not stored here.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onSetTheme = (e: Event) => {
+      const next = (e as CustomEvent<{ theme?: string }>).detail?.theme;
+      if (next === "light" || next === "dark") setMode(next);
+    };
+    window.addEventListener(SET_THEME_EVENT, onSetTheme);
+    return () => window.removeEventListener(SET_THEME_EVENT, onSetTheme);
+  }, []);
 
   // tellHostTheTheme (the host page decides what to do with it)
   useEffect(() => {
