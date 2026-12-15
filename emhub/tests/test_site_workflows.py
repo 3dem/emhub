@@ -1,0 +1,185 @@
+"""
+Built-in and site workflows in EMhub, with a site emwrap config folder
+(EMWRAP_CONFIG is the path of its emwrap_config.json): built-in workflows
+are never changed (saving one makes a site copy that overrides it), site
+copies can be deleted (revert to the built-in one), and the Workflows and
+Configuration pages show where each item comes from.
+
+    python -m unittest emhub.tests.test_site_workflows
+"""
+
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from emwrap.base import ProcessingConfig
+
+from emhub.data import DataManager
+from emhub.data.imports.test import TestData
+from emhub.tests.test_api_permissions import TEST_JSON
+
+WID = 'apof-warp-tutorial-part1'
+_instance = None
+
+
+def setUpModule():
+    """ An EMhub instance with the test dataset (its own one: other test
+    modules remove theirs when they finish). """
+    global _instance
+    _instance = tempfile.mkdtemp(prefix='emhub-site-workflows-test-')
+    dm = DataManager(_instance, cleanDb=True)
+    TestData(dm, TEST_JSON, fix_dates=True)
+    dm.close()
+
+
+def tearDownModule():
+    shutil.rmtree(_instance, ignore_errors=True)
+
+
+def _reset_config():
+    ProcessingConfig._config = None
+    ProcessingConfig._config_loaded = None
+    ProcessingConfig._config_sig = None
+    ProcessingConfig._merged = None
+    ProcessingConfig._merged_key = None
+
+
+class TestSiteWorkflows(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        os.environ['EMHUB_INSTANCE'] = _instance
+        from emhub import create_app
+        cls.app = create_app({'TESTING': True, 'SECRET_KEY': 'test'})
+        users = cls.app.dm.get_users()
+        cls.f = {
+            'manager_id': next(u for u in users
+                               if u.is_manager and not u.is_admin).id,
+            'user_id': next(u for u in users
+                            if u.roles == ['user'] and u.is_active).id,
+        }
+
+    def setUp(self):
+        self.site = tempfile.mkdtemp(prefix='emhub-site-config-')
+        self.addCleanup(shutil.rmtree, self.site, ignore_errors=True)
+        self.site_file = os.path.join(self.site, 'emwrap_config.json')
+        self.write(self.site_file, {'jobs': {'emw-maskseg': {'visible': False}},
+                                    'programs': {'X': {'launcher': '/bin/ls'}}})
+        patcher = mock.patch.dict(os.environ, {'EMWRAP_CONFIG': self.site_file})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        _reset_config()
+        self.addCleanup(_reset_config)
+        self.builtin_file = os.path.join(ProcessingConfig.get_workflows_dir(),
+                                         f'{WID}.json')
+        self.site_wf = os.path.join(self.site, 'workflows', f'{WID}.json')
+
+    def write(self, path, data):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w') as f:
+            f.write(data if isinstance(data, str) else json.dumps(data))
+        st = os.stat(path)
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1000))
+
+    def client(self, user_key):
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(self.f[user_key])
+            sess['_fresh'] = True
+        return client
+
+    def call(self, user_key, method, attrs):
+        r = self.client(user_key).post(f'/api/{method}', json={'attrs': attrs})
+        self.assertEqual(r.status_code, 200)
+        return json.loads(r.data)
+
+    def content(self, content_id, **kwargs):
+        r = self.client('manager_id').get('/get_content',
+                                          query_string=dict(content_id=content_id,
+                                                            **kwargs))
+        self.assertEqual(r.status_code, 200)
+        return r.data.decode()
+
+    def save(self, category, name='Changed'):
+        return self.call('manager_id', 'update_emwrap_workflow', {
+            'workflow_id': WID, 'category': category, 'name': name,
+            'jobs': []})
+
+    def test_save_builtin_makes_site_copy(self):
+        with open(self.builtin_file) as f:
+            builtin = f.read()
+        result = self.save('builtin')
+        self.assertNotIn('error', result)
+        self.assertTrue(result['workflow']['site_copy'])
+        self.assertEqual(result['workflow']['category'], 'site')
+        self.assertEqual(result['workflow']['workflow_file'], self.site_wf)
+        with open(self.builtin_file) as f:
+            self.assertEqual(f.read(), builtin)
+        self.assertEqual(ProcessingConfig.get_workflow(WID)['name'], 'Changed')
+
+        # A second copy is not made: the site one is edited instead
+        self.assertIn('already a site copy', self.save('builtin')['error'])
+        result = self.save('site', 'Changed again')
+        self.assertNotIn('error', result)
+        self.assertNotIn('site_copy', result['workflow'])
+        self.assertEqual(ProcessingConfig.get_workflow(WID)['name'], 'Changed again')
+
+    def test_builtin_editor_reads_builtin(self):
+        from emhub.data.workflow_widget import WorkflowEditor
+        self.save('builtin', 'Site copy')
+        editor = WorkflowEditor(WID)  # built-in (no folder)
+        self.assertEqual(editor.workflow_path, self.builtin_file)
+        self.assertNotEqual(editor.load().get('name'), 'Site copy')
+        # Without a category, a site copy overrides the built-in one
+        self.assertEqual(ProcessingConfig.get_workflow(WID)['name'], 'Site copy')
+
+    def test_delete_site_workflow(self):
+        self.save('builtin')
+        self.assertIn('error', self.call('user_id', 'delete_workflow',
+                                         {'workflow_id': WID, 'category': 'site'}))
+        self.assertIn('Only site', self.call('manager_id', 'delete_workflow',
+                                             {'workflow_id': WID, 'category': 'project'})['error'])
+        result = self.call('manager_id', 'delete_workflow',
+                           {'workflow_id': WID, 'category': 'site'})
+        self.assertEqual(result['workflow']['deleted'], self.site_wf)
+        self.assertFalse(os.path.exists(self.site_wf))
+        self.assertEqual(ProcessingConfig.get_workflow_file(WID), self.builtin_file)
+        self.assertIn('not found', self.call('manager_id', 'delete_workflow',
+                                             {'workflow_id': WID, 'category': 'site'})['error'])
+
+    def test_workflows_page(self):
+        self.save('builtin')
+        html = self.content('processing_tomo_workflows')
+        self.assertIn(os.path.join(self.site, 'workflows'), html)
+        self.assertIn('Overridden by site', html)
+        self.assertIn('Overrides built-in', html)
+        self.assertIn('Revert to the built-in workflow', html)
+        html = self.content('processing_tomo_workflows', workflow_id=WID,
+                            category='builtin')
+        self.assertIn('Built-in (overridden by site)', html)
+
+    def test_config_page(self):
+        self.write(os.path.join(self.site, 'forms', 'no-such-job.json'), '{}')
+        html = self.content('emwrap_config')
+        self.assertIn('id="cf-layers"', html)
+        self.assertIn('id="cf-queues"', html)
+        self.assertIn(self.site_file, html)
+        self.assertIn('site override', html)  # emw-maskseg
+        self.assertIn('no job with id no-such-job', html)
+
+        # A syntax error in the site file is shown, not a broken page
+        self.write(self.site_file, '{"jobs": ')
+        html = self.content('emwrap_config')
+        self.assertIn('The configuration can not be loaded', html)
+        self.assertIn('Invalid JSON', html)
+        self.write(self.site_file, {'jobs': {}})  # no programs
+        html = self.content('emwrap_config')
+        self.assertIn('&#39;programs&#39; is required', html)
+        self.assertIn(self.site_file, html)  # the layers are still shown
+
+
+if __name__ == '__main__':
+    unittest.main()

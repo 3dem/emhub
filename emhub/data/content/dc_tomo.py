@@ -373,6 +373,12 @@ def register_content(dc):
         """ Label of where a workflow is stored, for the editor pages. """
         info = dict(WORKFLOW_GROUPS)[args['category']]
         source = {'category': args['category'], 'label': info['label'], 'title': ''}
+        if args['category'] == workflow_store.BUILTIN:
+            # Its site copy is used instead (and is the one to edit)
+            site_dir = ProcessingConfig.get_site_workflows_dir()
+            if site_dir and os.path.exists(
+                    os.path.join(site_dir, f"{args['workflow_id']}.json")):
+                source['label'] += ' (overridden by site)'
         if entry_id := args.get('entry_id'):
             if entry := dc.app.dm.get_entry_by(id=entry_id):
                 data = entry.extra.get('data', {})
@@ -414,17 +420,27 @@ def register_content(dc):
         if kwargs.get('workflow_id'):
             return _get_workflow_widget_data(**kwargs)
 
+        from emhub.blueprints.api import workflow_editor_folder
         from emhub.data.workflow_widget import project_workflows_folder
         groups = []
         for category, info in WORKFLOW_GROUPS:
-            if category == workflow_store.BUILTIN:
-                folder = ProcessingConfig.get_workflows_dir()
-            elif category == workflow_store.SITE:
-                folder = os.path.join(dc.app.instance_path, 'workflows')
-            else:
+            if category == workflow_store.PROJECT:
                 continue
+            folder = (ProcessingConfig.get_workflows_dir()
+                      if category == workflow_store.BUILTIN
+                      else workflow_editor_folder(category=category))
             groups.append(dict(info, id=category, folder=folder,
                                workflows=workflow_store.list_workflows(folder, category)))
+        # A site workflow with the id of a built-in one overrides it (only
+        # with a site config folder: the inline EMWRAP_CONFIG has none)
+        if ProcessingConfig.get_site_workflows_dir():
+            builtin, site = groups[0]['workflows'], groups[1]['workflows']
+            site_ids = {wf['id'] for wf in site}
+            builtin_ids = {wf['id'] for wf in builtin}
+            for wf in builtin:
+                wf['overridden'] = wf['id'] in site_ids
+            for wf in site:
+                wf['overrides'] = wf['id'] in builtin_ids
 
         projects = []
         for e in _project_workflow_entries():
@@ -452,15 +468,26 @@ def register_content(dc):
         if not dc.app.user.is_manager:
             raise Exception("Invalid access")
 
-        report = ProcessingConfig.get_config_report()
+        data = {'python_env_rows': python_env_rows(dc.app.instance_path),
+                'config_error': None}
+        try:
+            report = ProcessingConfig.get_config_report()
+        except Exception as e:
+            # E.g. a syntax error in the site file: show it, not a broken page
+            report = {}
+            data['config_error'] = str(e)
 
-        return {
-            'python_env_rows': python_env_rows(dc.app.instance_path),
-            'config_summary': report['summary'],
-            'workflow_rows': report['workflow_rows'],
-            'job_rows': report['job_rows'],
-            'program_rows': report['program_rows'],
-        }
+        if 'layer_rows' not in report:
+            # The layers (files, site entries) help to find the error
+            try:
+                report['layer_rows'] = ProcessingConfig.get_layer_rows()
+            except Exception:
+                pass
+
+        for key in ['summary', 'workflow_rows', 'job_rows', 'program_rows',
+                    'queue_rows', 'layer_rows']:
+            data['config_summary' if key == 'summary' else key] = report.get(key, [])
+        return data
 
     @dc.content
     def emwrap_workflow_overview(**kwargs):

@@ -1,6 +1,7 @@
 {# EMhub configuration (System > Configuration): the checks of
    ProcessingConfig.check_config. The status tiles are the tabs; rows with a
-   warning or an error come first in each tab. #}
+   warning or an error come first in each tab. Site entries (additions or
+   overrides of the built-in config) are marked with their origin. #}
 {% set bad = ['warning', 'error'] %}
 {% set badges = {'ok': 'mp-ok', 'warning': 'mp-warning', 'error': 'mp-danger'} %}
 
@@ -8,10 +9,16 @@
     <span class="mp-badge {{ badges.get(status, 'mp-neutral') }}">{{ label or status }}</span>
 {%- endmacro %}
 
+{# Where a config entry comes from: nothing for the built-in ones #}
+{% macro origin(value) -%}
+    {% if value == 'site' %}<span class="mp-badge mp-accent ml-1" title="Added by the site config">site</span>
+    {% elif value == 'builtin+site' %}<span class="mp-badge mp-accent ml-1" title="Built-in entry changed by the site config">site override</span>{% endif %}
+{%- endmacro %}
+
 {% macro job_row(row) %}
     {% set probs = (row.programs or [])|selectattr('status', 'in', bad)|list %}
     <tr class="{{ 'mp-warn' if row.launcher_status in bad or row.form_status in bad or probs }}">
-        <td class="mp-strong">{{ row.name }}</td>
+        <td class="mp-strong">{{ row.name }}{{ origin(row.origin) }}</td>
         <td><span class="mp-mono">{{ row.launcher }}</span>
             {% for p in row.programs or [] %}
                 <div class="mp-small">{{ p.name }}: <span class="mp-mono">{{ p.display }}</span></div>
@@ -28,6 +35,10 @@
 {% set env_bad = python_env_rows|selectattr('status', 'in', bad)|list %}
 {% set cfg_bad = config_summary|selectattr('status', 'in', bad)|list %}
 {% set prog_bad = program_rows|selectattr('launcher_status', 'in', bad)|list %}
+{% set layer_bad = layer_rows|selectattr('status', 'in', bad)|list %}
+{% set wf_bad = workflow_rows|selectattr('parseError')|list %}
+{% set queue_bad = [] %}
+{% for row in queue_rows if row.checks|selectattr('status', 'in', bad)|list %}{% set _ = queue_bad.append(row) %}{% endfor %}
 {% set ns = namespace(jobs_bad=0, active='env') %}
 {% for row in job_rows %}
     {% if row.launcher_status in bad or row.form_status in bad or (row.programs or [])|selectattr('status', 'in', bad)|list %}
@@ -36,15 +47,24 @@
 {% endfor %}
 {% set tabs = [('env', 'Environment', python_env_rows|length, env_bad|length),
                ('cfg', 'Config', config_summary|length, cfg_bad|length),
+               ('layers', 'Layers', layer_rows|length, layer_bad|length),
                ('prog', 'Programs', program_rows|length, prog_bad|length),
                ('jobs', 'Jobs', job_rows|length, ns.jobs_bad),
-               ('wf', 'Workflows', workflow_rows|length, 0)] %}
+               ('queues', 'Queues', queue_rows|length, queue_bad|length),
+               ('wf', 'Workflows', workflow_rows|length, wf_bad|length)] %}
 {% set active_tab = 'env' %}
 
 <div class="container-fluid dashboard-content mp-page">
     {% set title = "Configuration" %}
     {% set about = "Checks of ProcessingConfig.check_config: config sections, workflows and launchers." %}
     {% include 'include_header.html' %}
+
+    {% if config_error %}
+    <div class="mp-banner mp-danger"><i class="fas fa-exclamation-triangle mt-1"></i>
+        <div><b>The configuration can not be loaded</b> (fix it and check again):
+            <div class="mp-mono" style="white-space: pre-wrap">{{ config_error }}</div></div>
+    </div>
+    {% endif %}
 
     <div class="mp-tabs" role="tablist" aria-label="Configuration sections">
         {% for key, label, total, nbad in tabs %}
@@ -105,6 +125,26 @@
         </div>
     </div>
 
+    {# Config layers: built-in and site files, site entries, forms and variables #}
+    <div class="mp-panel mp-flush cf-pane" id="cf-layers" {{ 'hidden' if active_tab != 'layers' }}>
+        <div class="mp-scroll cf-scroll">
+            <table class="mp-table">
+                <thead><tr><th style="width: 11%">Section</th><th style="width: 24%">Name</th><th>Value</th><th style="width: 13%">Status</th><th style="width: 30%">Details</th></tr></thead>
+                <tbody>
+                {% for rows in [layer_bad, layer_rows|rejectattr('status', 'in', bad)|list] %}{% for row in rows %}
+                    <tr class="{{ 'mp-warn' if row.status in bad }}">
+                        <td class="mp-small">{{ row.section }}</td>
+                        <td class="mp-strong">{{ row.name }}</td>
+                        <td class="mp-mono" style="word-break: break-all">{{ row.value or '' }}</td>
+                        <td>{{ badge(row.status, row.status_label) }}</td>
+                        <td class="mp-small" style="word-break: break-all">{{ row.details }}</td>
+                    </tr>
+                {% endfor %}{% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
     {# Program launchers #}
     <div class="mp-panel mp-flush cf-pane" id="cf-prog" {{ 'hidden' if active_tab != 'prog' }}>
         <div class="mp-scroll cf-scroll">
@@ -113,7 +153,7 @@
                 <tbody>
                 {% for rows in [prog_bad, program_rows|rejectattr('launcher_status', 'in', bad)|list] %}{% for row in rows %}
                     <tr class="{{ 'mp-warn' if row.launcher_status in bad }}">
-                        <td class="mp-strong">{{ row.name }}</td>
+                        <td class="mp-strong">{{ row.name }}{{ origin(row.origin) }}</td>
                         <td class="mp-mono">{{ row.launcher }}</td>
                         <td>{{ badge(row.launcher_status, row.launcher_status_label) }}</td>
                     </tr>
@@ -140,24 +180,54 @@
         </div>
     </div>
 
+    {# Queues: the template file and the submit, cancel and inspect commands #}
+    <div class="mp-panel mp-flush cf-pane" id="cf-queues" {{ 'hidden' if active_tab != 'queues' }}>
+        {% if queue_rows %}
+        <div class="mp-scroll cf-scroll">
+            <table class="mp-table">
+                <thead><tr><th style="width: 18%">Queue</th><th style="width: 10%">Item</th><th>Value</th><th style="width: 16%">Status</th></tr></thead>
+                <tbody>
+                {% for rows in [queue_bad, queue_rows|reject('in', queue_bad)|list] %}{% for row in rows %}
+                    {% for c in row.checks %}
+                    <tr class="{{ 'mp-warn' if c.status in bad }}">
+                        <td class="mp-strong">{% if loop.first %}{{ row.name }}{{ origin(row.origin) }}{% endif %}</td>
+                        <td class="mp-small">{{ c.key }}</td>
+                        <td class="mp-mono" style="word-break: break-all">{{ c.value }}</td>
+                        <td>{{ badge(c.status, c.status_label) }}</td>
+                    </tr>
+                    {% endfor %}
+                {% endfor %}{% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+            <div class="mp-empty">No queues are configured (jobs run on the workstation).</div>
+        {% endif %}
+    </div>
+
     {# Workflow files #}
     <div class="mp-panel mp-flush cf-pane" id="cf-wf" {{ 'hidden' if active_tab != 'wf' }}>
         {% if workflow_rows %}
         <div class="mp-scroll cf-scroll">
             <table class="mp-table">
-                <thead><tr><th>Workflow file</th><th style="width: 90px"></th></tr></thead>
+                <thead><tr><th style="width: 26%">Workflow file</th><th>Path</th><th style="width: 16%">Origin</th><th style="width: 90px"></th></tr></thead>
                 <tbody>
-                {% for row in workflow_rows %}
-                    <tr>
+                {% for rows in [wf_bad, workflow_rows|rejectattr('parseError')|list] %}{% for row in rows %}
+                    <tr class="{{ 'mp-warn' if row.parseError }}">
                         <td class="mp-mono">{{ row.name }}</td>
+                        <td class="mp-mono mp-small" style="word-break: break-all">{{ row.path }}
+                            {% if row.parseError %}<div class="mp-small" style="color: #c01f2f">{{ row.parseError }}</div>{% endif %}</td>
+                        <td>{% if row.parseError %}{{ badge('error', 'Invalid JSON') }}{% endif %}
+                            {{ origin('builtin+site' if row.overrides else row.category) }}</td>
                         <td class="rw-actions">
                             <button type="button" class="mp-ib" title="Edit the JSON" aria-label="Edit the JSON of {{ row.name }}"
-                                    data-workflow-id="{{ row.workflow_id }}" onclick="showWorkflowFile(this.dataset.workflowId)"><i class="far fa-edit"></i></button>
+                                    data-workflow-id="{{ row.workflow_id }}" data-category="{{ row.category }}"
+                                    onclick="showWorkflowFile(this.dataset.workflowId, this.dataset.category)"><i class="far fa-edit"></i></button>
                             <a class="mp-ib" title="Open the workflow" aria-label="Open the workflow {{ row.name }}"
-                               href="{{ url_for_content('processing_tomo_workflows', workflow_id=row.workflow_id) }}"><i class="fas fa-external-link-alt"></i></a>
+                               href="{{ url_for_content('processing_tomo_workflows', workflow_id=row.workflow_id, category=row.category) }}"><i class="fas fa-external-link-alt"></i></a>
                         </td>
                     </tr>
-                {% endfor %}
+                {% endfor %}{% endfor %}
                 </tbody>
             </table>
         </div>
@@ -201,9 +271,10 @@
     $('.cf-tab').on('click', function () { showConfigPane(this.dataset.pane); });
     $('#cf-search').on('input', filterConfigRows);
 
-    function showWorkflowFile(workflowId) {
+    function showWorkflowFile(workflowId, category) {
         show_modal_from_ajax('workflow-modal',
-            get_ajax_content('emwrap_workflow_overview', {workflow_id: workflowId}));
+            get_ajax_content('emwrap_workflow_overview',
+                             {workflow_id: workflowId, category: category || 'builtin'}));
     }
 
     function showWorkflowEditor(workflowId) {

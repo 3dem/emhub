@@ -2000,14 +2000,16 @@ def load_workflow():
             workflow = workflow_store.read_workflow(folder, workflow_id)
         elif workflow_id:
             # Built-in: only the ones offered to users, not the internal
-            # workflows of the code (config/workflows/internal)
+            # workflows of the code (config/workflows/internal). Without a
+            # category (API clients), a site copy overrides the built-in one
             workflow_id = workflow_store.check_workflow_id(workflow_id)
-            workflow_file = ProcessingConfig.get_workflow_file(workflow_id,
-                                                               internal=False)
+            site = not attrs.get('category')
+            workflow_file = ProcessingConfig.get_workflow_file(
+                workflow_id, internal=False, site=site)
             if not os.path.exists(workflow_file):
                 raise Exception(f"Workflow file not found: {workflow_file}")
             workflow = ProcessingConfig.get_workflow(workflow_id,
-                                                     internal=False)
+                                                     internal=False, site=site)
         else:
             raise Exception("Missing 'workflow_id' or 'workflow_file'")
 
@@ -2512,6 +2514,28 @@ def list_workflows():
                 'folder': folder}
 
     return _handle_item(_handle, None)
+
+
+@api_bp.route('/delete_workflow', methods=['POST'])
+@flask_login.login_required
+def delete_workflow():
+    """ Delete a site workflow (workflow_id), managers only. Deleting the
+    site copy of a built-in workflow reverts to the built-in one. """
+    def _handle(**attrs):
+        if not app.user.is_manager:
+            raise Exception("Only managers can delete site workflows")
+        category = workflow_store.check_category(attrs.get('category'),
+                                                 writable=True)
+        if category != workflow_store.SITE:
+            raise Exception("Only site workflows can be deleted here")
+        path = workflow_store.workflow_path(_workflows_dir(category),
+                                            attrs.get('workflow_id'))
+        if not os.path.exists(path):
+            raise Exception(f"Workflow file not found: {path}")
+        os.remove(path)
+        return {'workflow_id': attrs['workflow_id'], 'deleted': path}
+
+    return _handle_item(_handle, 'workflow')
 
 
 @api_bp.route('/save_workflow', methods=['POST'])
@@ -3101,6 +3125,10 @@ def update_emwrap_workflow():
             'workflow_file': workflow_file,
             'jobs': jobs,
         }
+        if editor.folder is None:
+            # A built-in workflow is saved as a site copy: edit that next
+            result['category'] = workflow_store.SITE
+            result['site_copy'] = True
         if protocols is not None:
             result['protocols'] = protocols
         if duplicated is not None:
