@@ -7,7 +7,7 @@
 // voxels, from the binned density grid when the host sends one).
 // Renders on demand (no animation loop).
 // The world is the voxel space, as it is in the file (right handed, as in
-// ChimeraX): nothing is mirrored. The camera starts with y down, as the
+// ChimeraX): nothing is mirrored. The camera starts with y up, as the
 // slices are shown (see Trackball.reset).
 import * as THREE from "three";
 import { templateMesh, type ParticleTemplate } from "./templateSurface";
@@ -297,7 +297,7 @@ export class VolumeScene3D {
       this.scene.add(new THREE.AmbientLight(0xffffff, 0.7));
       const sun = new THREE.DirectionalLight(0xffffff, 0.8);
       // From the side of the first view (Trackball.reset)
-      sun.position.set(1, 1, -2);
+      sun.position.set(-1, -1, 2);
       this.scene.add(sun);
       if (P.template?.faces?.length && options.voxelSize?.x) this.buildTemplate(P, state.templateLevel);
       this.buildSpheres(P);
@@ -882,7 +882,7 @@ export class VolumeScene3D {
         uCut: { value: new THREE.Vector3() },
         uColor: { value: new THREE.Color(HAZE_COLOR) },
         // Towards the first view (Trackball.reset)
-        uLight: { value: new THREE.Vector3(0.35, 0.45, -1).normalize() },
+        uLight: { value: new THREE.Vector3(-0.35, -0.45, 1).normalize() },
         uOp: { value: this.state.volOpacity },
         uThr: { value: 0.5 },
         uSoft: { value: 0.05 },

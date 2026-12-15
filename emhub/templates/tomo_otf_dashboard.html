@@ -187,6 +187,11 @@ tr.otf-row-last td:first-child { box-shadow: inset 3px 0 0 var(--otf-data); }
 .otf-tilt-view figcaption { font-size: .75rem; color: var(--otf-muted); }
 .otf-tilt-view img { width: 100%; display: block; }
 .otf-zoomable { cursor: zoom-in; }
+/* A tilt image is shown as in 3dmod and in the tilt series viewer: its
+   first row at the bottom (y up).  The jpeg has the first row on top, so
+   only its display is turned; the CTF fit view is not an image of the
+   sample and stays as written. */
+.otf-thumb img, .otf-tilt-view img.otf-zoomable, .otf-lightbox img { transform: scaleY(-1); }
 /* Larger view of a tilt, over the tilt series window */
 .otf-lightbox { position: fixed; inset: 0; z-index: 1080; display: none;
                 align-items: center; justify-content: center;

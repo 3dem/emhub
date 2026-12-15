@@ -1,8 +1,13 @@
 // src/components/viewers/volume/VolumeSlices.tsx
 //
-// Slices tab of VolumeViewer, IMOD-like: the Z section in the centre, the Y
-// section above it and the X section on its right (same scale), a slider for
-// each axis, crosshair lines, particles and rulers. With every tool the
+// Slices tab of VolumeViewer, as the XYZ window of IMOD (3dmod): the Z section
+// in the centre, the Y section above it and the X section on its right (same
+// scale), a slider for each axis, crosshair lines, particles and rulers. The
+// sections are drawn as 3dmod draws them, with the origin at the lower left:
+// in the Z section x goes right and y up (the first row of the file is the
+// lowest one), in the Y section x goes right and z up, in the X section z
+// goes right and y up. Only the drawing is turned (toVox / toPx / paint):
+// windows, crops, picks and drawings are in voxels. With every tool the
 // mouse wheel zooms the section under the pointer (wheelZoom) and a drag
 // moves the zoomed view: with the right button, the middle one or shift, and
 // with the left one when it starts off what the tool drags (a pick, a point
@@ -266,13 +271,29 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     { density: null, images: new Map() });
 
   const sv = (v: View) => v.cw / v.win.w;
+  // The vertical axis of a section goes up the screen (as in 3dmod): the
+  // window starts (x0, y0) at the lower left corner of the canvas
   const toVox = (v: View, cx: number, cy: number): [number, number] => {
     const k = sv(v);
-    return [v.win.x0 + cx / k, v.win.y0 + cy / k];
+    return [v.win.x0 + cx / k, v.win.y0 + (v.ch - cy) / k];
   };
   const toPx = (v: View, h: number, vv: number): [number, number] => {
     const k = sv(v);
-    return [(h - v.win.x0) * k, (vv - v.win.y0) * k];
+    return [(h - v.win.x0) * k, v.ch - (vv - v.win.y0) * k];
+  };
+  /** Draws an image of a section, whose rows go up it (the first row holds
+   * the lowest voxels, as the slice images, the crops and the masks do), over
+   * the voxels (h0, v0, hw, vh) of the view; `src`: only that part of the
+   * image (sx, sy, sw, sh). */
+  const paint = (ctx: CanvasRenderingContext2D, v: View, image: CanvasImageSource,
+                 h0: number, v0: number, hw: number, vh: number, src?: [number, number, number, number]) => {
+    const [px, py] = toPx(v, h0, v0), k = sv(v);
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(1, -1);
+    if (src) ctx.drawImage(image, src[0], src[1], src[2], src[3], 0, 0, hw * k, vh * k);
+    else ctx.drawImage(image, 0, 0, hw * k, vh * k);
+    ctx.restore();
   };
   /** The slice with an image nearest to the position. */
   const thumbKey = (a: Axis) => p.current.keys[a][nearest(p.current.keys[a], p.current.pos[a])];
@@ -336,10 +357,9 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     // The most recently used last
     crops.current.delete(id);
     crops.current.set(id, c);
-    const [px, py] = toPx(v, c.x0, c.y0), k = sv(v);
     v.img.imageSmoothingEnabled = true;
     v.img.imageSmoothingQuality = "high";
-    v.img.drawImage(c.image, px, py, c.w * k, c.h * k);
+    paint(v.img, v, c.image, c.x0, c.y0, c.w, c.h);
   };
 
   /** The slice image `key` of a over the view (low-pass filtered). */
@@ -348,7 +368,8 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     const [iw, ih] = imageSize(img);
     const rx = iw / sz[0], ry = ih / sz[1];
     v.img.clearRect(0, 0, v.cw, v.ch);
-    v.img.drawImage(filtered(a, key, img, Math.min(rx, ry)), w.x0 * rx, w.y0 * ry, w.w * rx, w.h * ry, 0, 0, v.cw, v.ch);
+    paint(v.img, v, filtered(a, key, img, Math.min(rx, ry)), w.x0, w.y0, w.w, w.h,
+          [w.x0 * rx, w.y0 * ry, w.w * rx, w.h * ry]);
     v.painted = [w.x0, w.y0, w.w, w.h].join(",");
   };
 
@@ -387,11 +408,10 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     const same = () => views.current[a] === v && v.drawn === stamp;
     // The same view, but the slice shown moved on
     const sameWindow = () => views.current[a] === v && [v.win.x0, v.win.y0, v.win.w, v.win.h].join(",") === win;
-    const paint = (crop: VolumeCrop) => {
-      const [px, py] = toPx(v, crop.x0, crop.y0), k = sv(v);
+    const show = (crop: VolumeCrop) => {
       v.img.imageSmoothingEnabled = true;
       v.img.imageSmoothingQuality = "high";
-      v.img.drawImage(crop.image, px, py, crop.w * k, crop.h * k);
+      paint(v.img, v, crop.image, crop.x0, crop.y0, crop.w, crop.h);
       v.painted = win;
     };
     const send = () => {
@@ -416,7 +436,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         }
         if (same()) {
           // Still the same view: draw it now
-          paint(crop);
+          show(crop);
           if (v.other !== null) {
             v.other = null;
             drawOverlay(a);
@@ -425,7 +445,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         } else if (needed && sameWindow()) {
           // The slices are being moved through: a slice on the way, until
           // that of the position comes
-          paint(crop);
+          show(crop);
         }
       }, () => {
         // The slice could not be read (e.g. too large a volume): the
@@ -613,7 +633,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     const rx = img.width / sz[0], ry = img.height / sz[1];
     ctx.save();
     ctx.globalAlpha = c.opacity;
-    ctx.drawImage(img, w.x0 * rx, w.y0 * ry, w.w * rx, w.h * ry, 0, 0, v.cw, v.ch);
+    paint(ctx, v, img, w.x0, w.y0, w.w, w.h, [w.x0 * rx, w.y0 * ry, w.w * rx, w.h * ry]);
     ctx.restore();
   };
 
@@ -647,7 +667,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       }
       const sz = p.current.size[a], w = v.win;
       const rx = img.width / sz[0], ry = img.height / sz[1];
-      ctx.drawImage(img, w.x0 * rx, w.y0 * ry, w.w * rx, w.h * ry, 0, 0, v.cw, v.ch);
+      paint(ctx, v, img, w.x0, w.y0, w.w, w.h, [w.x0 * rx, w.y0 * ry, w.w * rx, w.h * ry]);
     }
     ctx.restore();
   };
@@ -765,9 +785,9 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     // The region: the fill of the contours, the shade outside the borders
     const region = d ? regionImage(d, a, key, p.current.size) : null;
     if (region) {
-      const [W, H] = p.current.size[a], [A, B] = [toPx(v, 0, 0), toPx(v, W, H)];
+      const [W, H] = p.current.size[a];
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(region, A[0], A[1], B[0] - A[0], B[1] - A[1]);
+      paint(ctx, v, region, 0, 0, W, H);
     }
     if (a === "z") {
       ctx.setLineDash([4, 3]);
@@ -796,7 +816,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         handles(pc.points, CONTOUR_COLOR, true);
       }
     } else {
-      // Y section: x across, z down; X section: z across, y down
+      // Y section: x across, z up; X section: z across, y up
       const across = a === "y" ? pos.y + 0.5 : pos.x + 0.5;
       ctx.fillStyle = CONTOUR_COLOR;
       for (const c of contours) {
@@ -854,7 +874,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       zw = { ...zw, x0: clamp(pos.x + 0.5 - zw.w / 2, d.x - zw.w), y0: clamp(pos.y + 0.5 - zw.h / 2, d.y - zw.h) };
       set("z", zw);
     }
-    // Y section: x across (as Z), z down; X section: z across, y down (as Z)
+    // Y section: x across (as Z), z up; X section: z across, y up (as Z)
     const hy = (zw.w * d.z) / d.x, wx = (zw.h * d.z) / d.y;
     // Along Z a window stays where it is while the position is in its
     // middle (the slices can be moved through without the Y and X sections
@@ -1253,7 +1273,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     const [hx, hy] = toVox(v, cx, cy);
     applyWindow(a, {
       x0: Math.max(0, Math.min(W - w, hx - (cx / v.cw) * w)),
-      y0: Math.max(0, Math.min(H - h, hy - (cy / v.ch) * h)),
+      y0: Math.max(0, Math.min(H - h, hy - ((v.ch - cy) / v.ch) * h)),
       w,
       h,
     });
@@ -1356,7 +1376,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
         d.hold = false;
         skipClick.current = true;
       }
-      movePan(a, -(d.x - d.x0) / sv(v), -(d.y - d.y0) / sv(v));
+      movePan(a, -(d.x - d.x0) / sv(v), (d.y - d.y0) / sv(v));
       d.x0 = d.x;
       d.y0 = d.y;
     } else if (pickTool()) {

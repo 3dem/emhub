@@ -29,10 +29,10 @@ export class Trackball {
 
   /**
    * Oblique view of `target` from distance `radius`, with x to the right and
-   * y down, as the slices are shown. The world is the voxel space, which is
+   * y up, as the slices are shown. The world is the voxel space, which is
    * right handed, and the sections of the Slices tab are views of it from
-   * the first Z slices (x right, y down), from the last Y (x right, z down)
-   * and from the last X (z right, y down). The camera is on those three
+   * the last Z slices (x right, y up), from the first Y (x right, z up)
+   * and from the first X (z right, y up). The camera is on those three
    * sides, so each plane is seen as its section is drawn.
    */
   reset(target: THREE.Vector3, radius: number) {
@@ -40,8 +40,8 @@ export class Trackball {
     this.radius = radius;
     const th = 0.7, ph = 1.1;
     const c = new THREE.PerspectiveCamera();
-    c.up.set(0, -1, 0);
-    c.position.set(Math.sin(ph) * Math.sin(th), Math.cos(ph), -Math.sin(ph) * Math.cos(th));
+    c.up.set(0, 1, 0);
+    c.position.set(-Math.sin(ph) * Math.sin(th), -Math.cos(ph), Math.sin(ph) * Math.cos(th));
     c.lookAt(0, 0, 0);
     this.quat = c.quaternion.clone();
   }

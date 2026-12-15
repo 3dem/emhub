@@ -25,7 +25,7 @@
 // all with the same camera: they turn, move and zoom together.
 // The world is the voxel space of the full volume, as it is in the file
 // (right handed, as in ChimeraX): the map is not mirrored. The camera
-// starts with y down, as the slices are shown (see Trackball.reset).
+// starts with y up, as the slices are shown (see Trackball.reset).
 import * as THREE from "three";
 import { Trackball } from "./trackball";
 import { densityValues } from "./densityGrid";

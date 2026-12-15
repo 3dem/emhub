@@ -3,7 +3,8 @@
 // The zoom view of VolumeViewer's Slices tab, in the free cell right of the
 // Y section: a window of the volume enlarged, at full resolution (the host's
 // crops, with the slab, the low-pass and the contrast of the sections), on
-// its Z, Y or X section.
+// its Z, Y or X section, drawn as the sections are: the vertical axis of the
+// section goes up the view (py / vAt).
 // With the pick tool (a host `onPicks`, e.g. ManualPickWizard) it is the
 // selected pick (a window of 2.5 times the particle), to centre it finely:
 // drag it, or click where its centre is. Without a selected pick it shows
@@ -138,13 +139,17 @@ export default function PickZoom(props: Props) {
     for (let i = 0; i < C.x.length; i++) {
       if (Math.abs(C[axis][i] - index) > P.tolerance) continue;
       if (P.set && P.setShown && !P.setShown[P.set[i]]) continue;
-      const x = (C[ha][i] + 0.5 - h0) * k, y = (C[va][i] + 0.5 - v0) * k;
+      const x = (C[ha][i] + 0.5 - h0) * k, y = py(C[va][i] + 0.5);
       if (x < -8 || y < -8 || x > side + 8 || y > side + 8) continue;
       out.push({ i, x, y });
     }
     return out;
   };
   const h0 = centre[ha] - half, v0 = centre[va] - half, k = side / (2 * half);
+  // The vertical axis of the section goes up the view, as on the sections:
+  // the px of a voxel v, and the voxel at the px y
+  const py = (v: number) => side - (v - v0) * k;
+  const vAt = (y: number) => v0 + (side - y) / k;
 
   const draw = () => {
     const img = imgRef.current, ov = ovRef.current;
@@ -166,7 +171,12 @@ export default function PickZoom(props: Props) {
     if (c && c.axis === axis) {
       g.imageSmoothingEnabled = true;
       g.imageSmoothingQuality = "high";
-      g.drawImage(c.crop.image, (c.crop.x0 - h0) * k, (c.crop.y0 - v0) * k, c.crop.w * k, c.crop.h * k);
+      // The rows of the crop go up the view (its first row: the lowest voxels)
+      g.save();
+      g.translate((c.crop.x0 - h0) * k, py(c.crop.y0));
+      g.scale(1, -1);
+      g.drawImage(c.crop.image, 0, 0, c.crop.w * k, c.crop.h * k);
+      g.restore();
     }
     o.setTransform(dpr, 0, 0, dpr, 0, 0);
     o.clearRect(0, 0, side, side);
@@ -177,7 +187,7 @@ export default function PickZoom(props: Props) {
     const circle = (pk: VolumePick, main: boolean) => {
       const s = pickSection(pk, axis, index, R);
       if (!s) return;
-      const cx = (s.h - h0) * k, cy = (s.v - v0) * k, r = s.r * k;
+      const cx = (s.h - h0) * k, cy = py(s.v), r = s.r * k;
       if (cx < -r || cy < -r || cx > side + r || cy > side + r) return;
       o.globalAlpha = main ? 1 : 0.55;
       const color = main ? PICK_SELECTED_COLOR : props.pickColors?.[pk.set ?? 0] ?? PICK_COLOR;
@@ -218,7 +228,7 @@ export default function PickZoom(props: Props) {
     } else {
       // The position (where it is when the view was moved): a fine cross,
       // open at its centre
-      const mx = (base[ha] - h0) * k, my = (base[va] - v0) * k;
+      const mx = (base[ha] - h0) * k, my = py(base[va]);
       o.beginPath();
       for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         o.moveTo(mx + ux * 6, my + uy * 6);
@@ -283,7 +293,7 @@ export default function PickZoom(props: Props) {
   /** The pick under (x, y) of the view, or -1: the nearest centre whose
    * circle (on the slice shown) holds the point. */
   const hit = (x: number, y: number) => {
-    const h = h0 + x / k, v = v0 + y / k;
+    const h = h0 + x / k, v = vAt(y);
     let best = -1, bd = Infinity;
     picks?.forEach((pk, i) => {
       const s = pickSection(pk, axis, index, R);
@@ -314,7 +324,7 @@ export default function PickZoom(props: Props) {
     if (g.type === "pick") {
       if (!g.draft && Math.hypot(x - g.x, y - g.y) < 3) return;
       // The pick moves as much as the pointer (it is not brought under it)
-      g.draft = movePick(g.orig, axis, g.orig[ha] + 0.5 + (x - g.x) / k, g.orig[va] + 0.5 + (y - g.y) / k, dim);
+      g.draft = movePick(g.orig, axis, g.orig[ha] + 0.5 + (x - g.x) / k, g.orig[va] + 0.5 - (y - g.y) / k, dim);
     } else {
       // Not the small move of a click
       if (!g.moved && Math.hypot(x - g.x, y - g.y) < 3) return;
@@ -322,7 +332,7 @@ export default function PickZoom(props: Props) {
       // The view follows the pointer; its centre stays in the volume
       const inside = (c: number, n: number) => Math.max(0, Math.min(n, c));
       pan.current.h = inside(base[ha] + pan.current.h - (x - g.lx) / k, dim[ha]) - base[ha];
-      pan.current.v = inside(base[va] + pan.current.v - (y - g.ly) / k, dim[va]) - base[va];
+      pan.current.v = inside(base[va] + pan.current.v + (y - g.ly) / k, dim[va]) - base[va];
       g.lx = x;
       g.ly = y;
     }
@@ -336,7 +346,7 @@ export default function PickZoom(props: Props) {
     const all = picks ?? [];
     const [x, y] = at(e);
     const inView = x >= 0 && y >= 0 && x <= side && y <= side;
-    const h = h0 + x / k, v = v0 + y / k;
+    const h = h0 + x / k, v = vAt(y);
     /** The pick i is now `moved` (selected); the sections go to it. */
     const change = (i: number, orig: VolumePick, moved: VolumePick) => {
       if (moved.x !== orig.x || moved.y !== orig.y || moved.z !== orig.z) {

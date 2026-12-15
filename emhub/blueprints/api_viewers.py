@@ -1085,11 +1085,14 @@ def build_image_slider_pane_content(full_path, root, title=None, axes=('z',)):
     if not vol_path:
         raise Exception('Reconstructed tomogram file not found for this series')
 
-    return build_volume_image_slider_pane_content(
+    content = build_volume_image_slider_pane_content(
         vol_path,
         title=title or f'Slices — {os.path.basename(vol_rel or vol_path)}',
         axes=axes,
     )
+    # A tomogram: drawn with y up, as the volume viewer and 3dmod show it
+    content['yUp'] = True
+    return content
 
 
 def build_aligned_stack_slider_pane_content(root, stack_rel, title=None):
