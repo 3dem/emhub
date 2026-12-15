@@ -382,6 +382,8 @@ html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
     .dn-thisweek { background: var(--dk-accent-bg); color: var(--dk-accent); }
     .dn-goto { background: var(--dk-raised); color: var(--dk-muted) !important; }
     .dn-goto:hover { color: var(--dk-accent) !important; }
+    /* A bit lighter behind the instrument cards, so that they stand out */
+    .dn-instrument-grid { background: #2a3546; }
 }
 
 /* ---------- dashboard_right.html: instrument cards (bookings of this / next week) ---------- */
