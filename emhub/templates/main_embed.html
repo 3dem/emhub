@@ -24,8 +24,9 @@
     {% include 'main_stylesheet.html' %}
     <link rel="shortcut icon" href="{{ url_for('static', filename='images/emhub.ico') }}">
     <style>
-        /* The iframe gives the room: no page margins, no sidebar */
-        .emh-embed .dashboard-content { padding: 12px 12px 4px; }
+        /* The iframe gives the room: no page margins (the content is as wide
+           as the iframe, aligned with what is around it), no sidebar */
+        .emh-embed .dashboard-content { padding: 12px 0 4px; }
         .emh-embed .dashboard-wrapper { margin-left: 0; min-height: 0 !important; }
         /* The dark theme, as in the content area of the page around
            (.dashboard-wrapper), from the first paint.  The same color scheme
