@@ -96,6 +96,14 @@ shared default (fetch, no base url). VolumeViewer and Plot take a
   window/content resize, so the EMhub page does not scroll (`85vh` inside a
   modal). The shell template removes the `.dashboard-wrapper` min-height
   while the viewer is shown.
+- Host views (`getHostViews`): EMhub pages rendered with `/main?embed=1`
+  (`main_embed.html`: the content without top bar, sidebar and footer). The
+  theme follows the project page through the `storage` event of
+  `emflow:theme`. While a Bootstrap modal is open the embed page sets the
+  iframe (`window.frameElement`) fixed over the window (z-index 2000) and
+  transparent, keeping its content in a box at the iframe's place, so the
+  dialog and its backdrop cover the whole window; back in place when the
+  last modal is hidden.
 - Volume viewers: `tomo_otf_view.html` (`otfOrthoViewer`, the pane from
   `resolve_table_view_pane` as `data` with its `viewerConfig` spread in the
   props, so the tomogram is the same view as in the project tables: slices
@@ -109,8 +117,9 @@ shared default (fetch, no base url). VolumeViewer and Plot take a
   `theme: otfTheme()` (its `otf-dark` class, which emflow does not see) and
   gives their box the background of that emflow theme
   (`.otf-viewer-body > .emflow-root { background: var(--background) }`). The
-  theme button of the dashboard is not reachable while the tilt series
-  window (a modal) is open, so the mounted viewers need no update.
+  dashboard follows EMhub's theme (no button of its own); it is not changed
+  while the tilt series window (a modal) is open, so the mounted viewers
+  need no update.
 - Tilt series viewer: `tomo_otf_view.html` (`otfViewer`, a `tiltSeries`
   pane of the `aligned-slices` action with the stack and the series STAR in
   the row cells; `otfViewStack`) mounts `TiltSeriesViewer` in the tilt

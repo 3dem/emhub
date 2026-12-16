@@ -1,0 +1,92 @@
+<!doctype html>
+{# EMhub content without the top bar, sidebar and footer, to show inside an
+   iframe of another EMhub page (e.g. the Dashboard view of the emflow
+   project page, content tomo_otf_view): /main?embed=1&content_id=...
+   - The theme follows the page around it: both read the same localStorage
+     key, whose changes come here as 'storage' events.
+   - Dialogs cover the whole window, not only the iframe: while one is open
+     the iframe is fixed over the window (same origin: window.frameElement),
+     transparent, and the content stays where it was, in a box at the
+     iframe's place. #}
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <title>EMhub {{ emhub_title }}</title>
+
+    {% include 'main_stylesheet.html' %}
+    <link rel="shortcut icon" href="{{ url_for('static', filename='images/emhub.ico') }}">
+    <style>
+        /* The iframe gives the room: no page margins */
+        .emh-embed .dashboard-content { padding: 12px 12px 4px; }
+        /* While a dialog is open: the page around shows through, under the
+           dialog's backdrop, and the content is in its box (emhEmbedExpand) */
+        html.emh-embed-expanded, html.emh-embed-expanded body { background: transparent !important; }
+    </style>
+</head>
+
+<body class="emh-embed">
+<div id="emh-embed-content">
+    <div class="container-fluid p-0" id="main-content">
+    </div>
+</div>
+
+{% include 'main_modals.html' %}
+
+<!-- JavaScript libraries -->
+{% include "main_javascript.html" %}
+
+<script>
+(function(window, document, $) {
+"use strict";
+
+    // The theme chosen in the page around (or another tab)
+    window.addEventListener('storage', function(e) {
+        if (e.key === EMH_THEME_KEY)
+            emhSetPageTheme(e.newValue === 'dark' ? 'dark' : 'light', false);
+    });
+
+    var frame = null;
+    try { frame = window.frameElement; } catch (e) {}    // null: not in a frame of EMhub
+    if (!frame) return;
+
+    var saved = null;
+    function emhEmbedExpand() {
+        if (saved) return;
+        var r = frame.getBoundingClientRect();
+        var box = document.getElementById('emh-embed-content');
+        saved = {frameStyle: frame.getAttribute('style'), scroll: window.scrollY};
+        // The content in a box at the iframe's place, as it was scrolled
+        var bg = window.getComputedStyle(document.body).backgroundColor;
+        $(box).css({position: 'fixed', top: r.top, left: r.left, width: r.width, height: r.height,
+                    overflow: 'hidden', background: bg});
+        document.documentElement.classList.add('emh-embed-expanded');
+        $(frame).css({position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
+                      maxWidth: 'none', maxHeight: 'none', zIndex: 2000});
+        box.scrollTop = saved.scroll;
+    }
+    function emhEmbedCollapse() {
+        if (!saved) return;
+        var box = document.getElementById('emh-embed-content');
+        var scroll = box.scrollTop;
+        if (saved.frameStyle === null) frame.removeAttribute('style');
+        else frame.setAttribute('style', saved.frameStyle);
+        box.removeAttribute('style');
+        document.documentElement.classList.remove('emh-embed-expanded');
+        saved = null;
+        window.scrollTo(0, scroll);
+    }
+    window.emhEmbedExpand = emhEmbedExpand;
+    window.emhEmbedCollapse = emhEmbedCollapse;
+    // Bootstrap dialogs (also EMhub's messages and confirmations, which can
+    // open over another one): the frame is back in place with the last
+    $(document).on('show.bs.modal', emhEmbedExpand)
+               .on('hidden.bs.modal', function() {
+                   if (!$('.modal.show').length) emhEmbedCollapse();
+               });
+})(window, document, window.jQuery);
+</script>
+
+</body>
+</html>

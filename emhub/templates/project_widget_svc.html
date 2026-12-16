@@ -976,6 +976,25 @@ var svc = {
         + '&job_ids=' + encodeURIComponent((protocolIds || []).join(','));
   },
 
+  // Views next to Tree and Table: the on-the-fly CryoET view (trends and
+  // tilt series of a tilt analysis, tomo_otf_view), in an iframe of the
+  // content alone (embed), for projects with a tilt analysis job
+  async getHostViews(projectId) {
+    var protocols = Object.values(project_details.protocols || {});
+    if (!protocols.some(function (p) { return p.type === 'emw-tilt-analyze'; }))
+      return [];
+    // The OTF project of a session is loaded from the session
+    var args = project_details.session_id
+        ? '&session_id=' + encodeURIComponent(project_details.session_id)
+        : '&entry_id=' + encodeURIComponent(project_details.id);
+    return [{
+      id: 'otf-dashboard',
+      label: 'Dashboard',
+      title: 'On-the-fly dashboard: session trends and tilt series',
+      url: "{{ url_for_content('tomo_otf_view') }}&embed=1" + args
+    }];
+  },
+
   async getContextMenuVisibilityPolicy(projectId) {
     // Users who can only see the project do not get the items that change it
     var canEdit = project_details.can_edit !== false;
