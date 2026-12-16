@@ -60,6 +60,7 @@ class TestSiteWorkflows(unittest.TestCase):
                                if u.is_manager and not u.is_admin).id,
             'user_id': next(u for u in users
                             if u.roles == ['user'] and u.is_active).id,
+            'admin_id': next(u for u in users if u.is_admin).id,
         }
 
     def setUp(self):
@@ -169,6 +170,7 @@ class TestSiteWorkflows(unittest.TestCase):
     def test_config_page(self):
         self.write(os.path.join(self.site, 'forms', 'no-such-job.json'), '{}')
         self.write(self.site_wf, {'title': 'Site copy', 'jobs': []})
+        self.write(os.path.join(self.site, 'scripts', 'run.sh'), 'echo site-script')
         html = self.content('emwrap_config')
         self.assertIn('id="cf-cfg"', html)
         for gone in ('cf-env', 'cf-files', 'cf-search'):  # own page, a pill, removed
@@ -190,12 +192,18 @@ class TestSiteWorkflows(unittest.TestCase):
         self.assertEqual(files['builtin'][f'{WID}.json']['value'], self.builtin_file)
         self.assertEqual(files['builtin']['emw-import-ts.json']['status'], 'ok')
         self.assertNotIn('no-such-job.json', files['builtin'])
+        self.assertEqual(files['builtin']['aretomo2.sh.template']['kind'], 'script')
+        self.assertNotIn('aretomo2.sh.template', files['effective'])  # templates are not used
+        self.assertEqual(files['site']['run.sh']['kind'], 'script')
 
         # The text of a file, managers only, from the config folders only
         read = {'kind': 'workflow', 'category': 'site', 'name': f'{WID}.json'}
         self.assertIn('Site copy', self.call('manager_id', 'get_emwrap_config_file',
                                              read)['file']['text'])
         self.assertIn('error', self.call('user_id', 'get_emwrap_config_file', read))
+        script = {'kind': 'script', 'category': 'site', 'name': 'run.sh'}
+        self.assertEqual(self.call('manager_id', 'get_emwrap_config_file',
+                                   script)['file']['text'], 'echo site-script')
         for name in ('../emwrap_config.json', 'emwrap_config.json', '.hidden.json'):
             self.assertIn('error', self.call('manager_id', 'get_emwrap_config_file',
                                              dict(read, name=name)))
@@ -213,6 +221,56 @@ class TestSiteWorkflows(unittest.TestCase):
         self.assertIn('Invalid JSON', site['error'])
         self.assertIsNotNone(effective['error'])
         self.assertTrue(builtin['sections']['jobs'])
+
+    def test_config_edit(self):
+        """ Editing the site layer from the EMwrap page: admins only, every
+        save checked, a stale signature refused. """
+        from emwrap.base.config_edit import file_sig
+        html = self.content('emwrap_config')  # manager: read-only page
+        self.assertIn('var cfgCanEdit = false', html)
+        self.assertNotIn('id="cf-add"', html)
+
+        sig = file_sig(self.site_file)
+        text = json.dumps({'programs': {'X': {'launcher': '/bin/ls'}}})
+        save = {'text': text, 'signature': sig}
+        for user in ('manager_id', 'user_id'):
+            r = self.call(user, 'save_emwrap_site_config', save)
+            self.assertIn('Only admins', r['error'])
+            r = self.call(user, 'save_emwrap_config_file',
+                          {'kind': 'script', 'name': 'x.sh', 'text': 'x'})
+            self.assertIn('Only admins', r['error'])
+        self.assertEqual(file_sig(self.site_file), sig)
+
+        r = self.call('admin_id', 'validate_emwrap_site_config', {'text': '{"programs": '})
+        self.assertFalse(r['result']['ok'])
+        r = self.call('admin_id', 'save_emwrap_site_config', {'text': '{"programs": ', 'signature': sig})
+        self.assertIn('Not saved', r['error'])
+        r = self.call('admin_id', 'save_emwrap_site_config', save)['result']
+        self.assertTrue(r['ok'])
+        self.assertIn('error', self.call('admin_id', 'save_emwrap_site_config', save))  # stale
+        r = self.call('admin_id', 'update_emwrap_site_entry', {
+            'section': 'programs', 'name': 'Y', 'value': {'launcher': '/bin/ls'},
+            'signature': r['sig']})['result']
+        with open(self.site_file) as f:
+            self.assertIn('Y', json.load(f)['programs'])
+
+        # Files: create a script, then the page links it to its program
+        r = self.call('admin_id', 'save_emwrap_config_file',
+                      {'kind': 'script', 'name': 'x.sh', 'text': 'echo x'})['result']
+        self.assertIsNone(r['warning'])
+        script = r['path']
+        r = self.call('admin_id', 'update_emwrap_site_entry', {
+            'section': 'programs', 'name': 'X', 'value': {'launcher': script},
+            'signature': file_sig(self.site_file)})
+        self.assertIn('result', r)
+        html = self.client('admin_id').get('/get_content', query_string={
+            'content_id': 'emwrap_config'}).data.decode()
+        self.assertIn('var cfgCanEdit = true', html)
+        effective = self.config_view(html)['layers'][0]
+        programs = {p['name']: p for p in effective['sections']['programs']}
+        self.assertEqual(programs['X']['scripts'], ['x.sh'])
+        r = self.call('admin_id', 'undo_emwrap_config_save', {'kind': 'config'})
+        self.assertIn('result', r)
 
     def test_environment_page(self):
         html = self.content('emhub_environment')

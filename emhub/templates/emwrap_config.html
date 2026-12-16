@@ -1,11 +1,12 @@
 {# Configuration > EMwrap: the emwrap config by layers, Effective = Built-in
    + Site (ProcessingConfig.get_config_view). Each section of the selected
-   layer (programs, queues, jobs, packages, settings and its files: forms and
-   workflows) as a table next to the JSON of the layer (read-only ACE editor).
+   layer (programs, queues, jobs, packages, settings and its files: forms,
+   workflows and scripts) as a table next to the JSON of the layer (ACE).
    The environment (fixed when EMhub starts) is in Configuration > Environment
    (emhub_environment.html). Rows with a warning or an error come first.
-   Read-only for now: editing the site config and scripts (admins only) comes
-   next. #}
+   Managers see it read-only; admins (can_edit) edit the site layer: the whole
+   site file, one entry, and the site forms, workflows and scripts (saves are
+   checked and backed up on the server, see emwrap.base.config_edit). #}
 {% set view = config_view %}
 {% set effective, builtin, site = view.layers %}
 
@@ -35,13 +36,22 @@
         <div class="cf-sections">
             <div class="mp-tabs" role="tablist" aria-label="Config sections" id="cf-section-tabs"></div>
             <span class="mp-spacer"></span>
+            <select class="form-control form-control-sm cf-filekind" id="cf-filekind" aria-label="Kind of files">
+                <option value="">All files</option><option value="form">Forms</option>
+                <option value="workflow">Workflows</option><option value="script">Scripts</option>
+            </select>
             <label class="mp-small cf-siteonly"><input type="checkbox" id="cf-siteonly"> Site entries only</label>
+            {% if can_edit %}
+            <button type="button" class="btn btn-light btn-sm cf-reload" id="cf-add" onclick="addEntry()"
+                    title="Add a site entry, or a site file in Files"><i class="fas fa-plus mr-1"></i>Add</button>
+            {% endif %}
             <button type="button" class="btn btn-light btn-sm cf-reload" onclick="window.location.reload()"
                     title="Read the config files again"><i class="fas fa-sync-alt mr-1"></i>Check again</button>
         </div>
 
         <div class="cf-split">
             <div class="mp-panel mp-flush cf-box">
+                <div id="cf-flash"></div>
                 <div id="cf-layer-msg"></div>
                 <div class="cf-fill">
                     <table class="mp-table cf-rows">
@@ -56,6 +66,7 @@
                     <span id="cf-json-title"></span>
                     <span class="mp-spacer"></span>
                     <span id="cf-json-badge"></span>
+                    <span id="cf-json-actions" class="cf-json-actions"></span>
                 </div>
                 <div id="cf-ace" class="cf-fill"></div>
             </div>
@@ -77,6 +88,7 @@
     .cf-sections { display: flex; align-items: center; gap: 8px; }
     .cf-sections .mp-tabs { margin-bottom: 8px; }
     .cf-siteonly, .cf-reload { margin-bottom: 8px; white-space: nowrap; }
+    .cf-filekind { width: auto; margin-bottom: 8px; }
     .cf-split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 10px;
                 height: max(260px, calc(100vh - 380px)); }
     .cf-box { display: flex; flex-direction: column; min-height: 0; margin-bottom: 0; }
@@ -87,7 +99,12 @@
     .cf-rows { table-layout: fixed; }
     .cf-rows td { overflow: hidden; }
     .cf-rows .cf-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .cf-json-head { display: flex; align-items: center; gap: 6px; padding: 4px 2px 6px; }
+    .cf-json-head { display: flex; align-items: center; gap: 6px; padding: 4px 2px 6px; flex-wrap: wrap; }
+    .cf-json-head #cf-json-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+    .cf-json-actions .btn { padding: 1px 8px; font-size: 12px; }
+    #cf-flash .mp-banner { margin: 4px 0 6px; max-height: 30vh; overflow-y: auto; }
+    #cf-flash .mp-banner > div { min-width: 0; overflow-wrap: anywhere; }
+    .cf-row-acts { white-space: nowrap; }
     #cf-ace { border-radius: 6px; font-size: 12px; }
     #cf-layer-msg .mp-banner { margin: 4px 0 6px; }
     html.emh-theme-dark .cf-rows tr.cf-sel td { background: rgba(89, 105, 255, .18); }
@@ -96,9 +113,11 @@
 <script>
     // ------------------------- Config layers -------------------------
     var cfgView = {{ config_view|tojson }};
+    var cfgCanEdit = {{ 'true' if can_edit else 'false' }};  // admins
+    var cfgEmhHome = {{ (emh_home or '')|tojson }};
     // Site sections first (programs and queues: what a site sets up and
     // edits), then the ones that usually come built in (jobs and packages),
-    // and the files of the layer (forms and workflows)
+    // and the files of the layer (forms, workflows and scripts)
     var CFG_SECTIONS = [
         {id: 'programs', label: 'Programs', value: 'Launcher'},
         {id: 'queues', label: 'Queues', value: 'Template, submit'},
@@ -113,7 +132,9 @@
         'builtin+site': ['mp-warning', 'override', 'Built-in entry changed by the site config'],
         'removed': ['mp-danger', 'removed', 'Built-in entry removed by the site config (null)'],
         'files': {'builtin': 'Shipped with emwrap', 'site': 'In the site folder',
-                  'builtin+site': 'Site file used instead of the built-in one'}
+                  'builtin+site': 'Site file used instead of the built-in one'},
+        'flags': {'changed': ['mp-warning', 'Changed from its built-in template'],
+                  'template': ['mp-neutral', 'Same as its built-in template']}
     };
     var CFG_BADGES = {ok: 'mp-ok', warning: 'mp-warning', error: 'mp-danger'};
     var cfgAce = null;
@@ -169,6 +190,7 @@
         });
         $('#cf-section-tabs').html(html);
         $('.cf-siteonly').toggle(cfgState.layer === 'effective');
+        $('#cf-filekind').toggle(cfgState.section === 'files');
     }
 
     function renderConfigTable() {
@@ -177,8 +199,9 @@
         var siteOnly = cfgState.layer === 'effective' && $('#cf-siteonly').prop('checked');
         var withPackage = sec.id === 'jobs' && cfgState.layer === 'effective';
 
+        var fileKind = sec.id === 'files' ? $('#cf-filekind').val() : '';
         var rows = (layer.sections[sec.id] || []).filter(function (r) {
-            return !(siteOnly && r.origin === 'builtin');
+            return !(siteOnly && r.origin === 'builtin') && !(fileKind && r.kind !== fileKind);
         });
         rows = rows.filter(cfgBad).concat(rows.filter(function (r) { return !cfgBad(r); }));
         cfgState.rows = rows;
@@ -191,7 +214,18 @@
         rows.forEach(function (r, i) {
             var origin = (CFG_ORIGINS[r.origin] || ['mp-neutral', r.origin, '']).slice();
             if (r.kind) origin[2] = CFG_ORIGINS.files[r.origin] || '';
-            var flags = r.flags.map(function (f) { return ' ' + cfgBadge('mp-neutral', f); }).join('');
+            var flags = r.flags.map(function (f) {
+                var fl = CFG_ORIGINS.flags[f] || ['mp-neutral', ''];
+                return ' ' + cfgBadge(fl[0], f, fl[1]);
+            }).join('');
+            if (cfgCanEdit && !r.kind && cfgLayer('site').file)
+                flags += ' <button type="button" class="mp-ib cf-entry-edit" title="Edit in the site config" ' +
+                         'aria-label="Edit ' + escapeHtml(r.name) + ' in the site config"><i class="fas fa-pen"></i></button>';
+            (r.scripts || []).forEach(function (fn) {
+                flags += ' <button type="button" class="mp-ib cf-script-edit" data-script="' + escapeHtml(fn) + '" ' +
+                         'title="' + (cfgCanEdit ? 'Edit' : 'Show') + ' the site script ' + escapeHtml(fn) + '" aria-label="Script ' +
+                         escapeHtml(fn) + '"><i class="fas fa-file-code"></i></button>';
+            });
             if (r.kind === 'workflow')
                 flags += ' <button type="button" class="mp-ib cf-wf-edit" title="Edit the workflow" aria-label="Edit the workflow ' +
                          escapeHtml(r.name) + '"><i class="far fa-edit"></i></button>' +
@@ -214,9 +248,12 @@
 
         var empty = '';
         if (!rows.length && !layer.error)
-            empty = sec.id === 'files' && cfgState.layer === 'site' ?
+            empty = sec.id === 'files' && fileKind && (layer.sections.files || []).length ?
+                        'No files of this kind.' :
+                    sec.id === 'files' && cfgState.layer === 'site' ?
                         'No site files. A form or a workflow in the forms or workflows folder of the site ' +
-                        'config is used instead of the built-in one with the same name.' :
+                        'config is used instead of the built-in one with the same name; launchers and ' +
+                        'templates go in its scripts folder.' :
                     siteOnly ? 'The site config does not change this section.' :
                     cfgState.layer === 'site' ? 'The site config does not change this section.' :
                     'No entries in this section.';
@@ -226,14 +263,23 @@
     function renderLayerMessage() {
         var layer = cfgLayer(cfgState.layer);
         var msg = '';
+        var create = cfgCanEdit && cfgEmhHome ?
+            ' <button type="button" class="btn btn-sm btn-light ml-1" onclick="createSiteConfig()">' +
+            '<i class="fas fa-file-medical mr-1"></i>Create site config</button>' : '';
         if (layer.error)
             msg = '<div class="mp-banner mp-danger"><i class="fas fa-exclamation-triangle mt-1"></i><div>' +
                   '<b>' + (layer.id === 'effective' ? 'Merged config unavailable' : 'This config can not be loaded') +
-                  '</b><div class="mp-mono" style="white-space: pre-wrap">' + escapeHtml(layer.error) + '</div></div></div>';
+                  '</b><div class="mp-mono" style="white-space: pre-wrap">' + escapeHtml(layer.error) + '</div>' +
+                  (layer.id === 'site' && cfgCanEdit && layer.file ? '<div>Fix it with <b>Edit</b> on the JSON.</div>' : '') +
+                  '</div></div>';
         else if (layer.id === 'site' && layer.inline)
             msg = '<div class="mp-banner mp-warning"><i class="fas fa-info-circle mt-1"></i><div>' +
-                  'EMWRAP_CONFIG holds an inline JSON (legacy): it is read once when EMhub starts. ' +
-                  'Create a site config file from it with <span class="mp-mono">emh --config export:FILE</span>.</div></div>';
+                  'EMWRAP_CONFIG holds an inline JSON (legacy): it is read once when EMhub starts and can not ' +
+                  'be edited here. Create a site config file from it' +
+                  (create ? ':' + create : ' with <span class="mp-mono">emh --config export:FILE</span>.') + '</div></div>';
+        else if (layer.id === 'site' && !layer.file)
+            msg = '<div class="mp-banner mp-warning"><i class="fas fa-info-circle mt-1"></i><div>' +
+                  'EMWRAP_CONFIG is not set: only the built-in config is used.' + create + '</div></div>';
         else if (layer.id === 'site' && layer.unresolved && layer.unresolved.length)
             msg = '<div class="mp-banner mp-warning"><i class="fas fa-info-circle mt-1"></i><div>' +
                   'Variables not defined, left as written: <span class="mp-mono">' +
@@ -241,17 +287,109 @@
         $('#cf-layer-msg').html(msg);
     }
 
+    // ------------------------- Editor (right panel) -------------------------
+    // It shows the JSON of the layer, a file of the Files section, or (admins)
+    // what is being edited: the whole site config, one site entry or a site
+    // file. Every save goes to the server, which checks it, refuses it if the
+    // file changed since it was loaded (sig), keeps the previous version
+    // (Undo last save) and writes it; the page then reloads.
+    var cfgEdit = {target: null, editing: false, original: '', timer: null};
+    var cfgSiteRaw = null;  // the site config as written (variables not expanded)
+    var cfgBuiltinRaw = null;
+
+    function cfgParse(text) { try { return JSON.parse(text); } catch (e) { return null; } }
+
+    function cfgApi(url, attrs, done) {
+        send_ajax_json(url, attrs, function (data) {
+            if (data.error) {
+                var m = /ERROR from Server: ([\s\S]*?)\. Traceback:/.exec(data.error);
+                cfgFlash('danger', m ? m[1] : data.error);
+                return;
+            }
+            done(data.result);
+        });
+    }
+
+    function cfgFlash(kind, html, keep) {
+        var icon = kind === 'ok' ? 'fa-check-circle' : kind === 'danger' ? 'fa-exclamation-triangle' : 'fa-info-circle';
+        $('#cf-flash').html('<div class="mp-banner mp-' + kind + '"><i class="fas ' + icon + ' mt-1"></i><div>' + html +
+                            '</div><span class="mp-spacer"></span><button type="button" class="mp-ib" ' +
+                            'aria-label="Close" onclick="$(\'#cf-flash\').empty()"><i class="fas fa-times"></i></button></div>');
+    }
+
+    // After a save: reload the page on the same place, with a message
+    function cfgReload(message, kind) {
+        sessionStorage.setItem('cfgReturn', JSON.stringify({
+            layer: cfgState.layer, section: cfgState.section, fileKind: $('#cf-filekind').val(),
+            file: cfgEdit.target && cfgEdit.target.type === 'file' ? cfgEdit.target : null,
+            message: message, kind: kind || 'ok'}));
+        cfgEdit.editing = false;  // saved: no "changes not saved" prompt
+        window.location.reload();
+    }
+
+    function cfgDirty() { return cfgEdit.editing && cfgAce.getValue() !== cfgEdit.original; }
+
+    function cfgConfirmLeave() {
+        if (!cfgDirty()) return true;
+        return confirm('Discard the changes not saved?');
+    }
+
+    function cfgSetText(text, mode) {
+        cfgAce.session.setMode(mode || 'ace/mode/json');
+        cfgAce.setValue(text || '', -1);
+        cfgAce.session.clearAnnotations();
+    }
+
+    // Title, badge and buttons of the editor head
+    function renderEditorHead(title, path, badge) {
+        $('#cf-json-title').text(title).attr('title', path || '');
+        $('#cf-json-badge').html(badge || '');
+        var t = cfgEdit.target, b = [];
+        function btn(fn, icon, label, cls, hint) {
+            b.push('<button type="button" class="btn btn-sm ' + (cls || 'btn-light') + '" onclick="' + fn + '"' +
+                   (hint ? ' title="' + escapeHtml(hint) + '"' : '') + '><i class="fas ' + icon + ' mr-1"></i>' + label + '</button>');
+        }
+        if (cfgCanEdit && t) {
+            if (cfgEdit.editing) {
+                btn('saveEdit()', 'fa-save', 'Save', 'btn-primary');
+                btn('cancelEdit()', 'fa-times', 'Cancel');
+                if (t.type === 'entry' && t.inSite)
+                    btn('deleteEntry()', 'fa-undo', t.inBuiltin ? 'Revert to built-in' : 'Delete',
+                        'btn-light', t.inBuiltin ? 'Delete the site entry: the built-in one is used' : 'Delete the site entry');
+                if (t.type === 'entry' && t.section === 'jobs' && t.inBuiltin && !t.removed)
+                    btn('removeJob()', 'fa-ban', 'Remove', 'btn-light', 'null in the site config: the job is not offered');
+            } else if (t.type === 'config') {
+                btn('startEdit()', 'fa-edit', 'Edit', 'btn-light', 'Edit the site config file');
+                if (t.hasBackup) btn('undoSave()', 'fa-history', 'Undo last save', 'btn-light');
+            } else if (t.type === 'file' && t.category === 'site') {
+                btn('startEdit()', 'fa-edit', 'Edit');
+                btn('deleteFile()', t.overrides ? 'fa-undo' : 'fa-trash-alt',
+                    t.overrides ? 'Revert to built-in' : 'Delete', 'btn-light',
+                    t.overrides ? 'Delete the site copy: the built-in file is used' : 'Delete the site file (kept in the history)');
+                if (t.hasBackup) btn('undoSave()', 'fa-history', 'Undo last save', 'btn-light');
+            } else if (t.type === 'file' && t.category === 'builtin' && cfgLayer('site').file) {
+                btn('copyToSite()', 'fa-copy', 'Copy to site', 'btn-light',
+                    t.kind === 'script' ? 'Copy the template to the site scripts' : 'A site copy, used instead of the built-in one');
+            }
+        }
+        $('#cf-json-actions').html(b.join(' '));
+    }
+
     function renderJson() {
         var layer = cfgLayer(cfgState.layer);
         cfgState.file = null;
-        var titles = {effective: 'Merged config (read-only)', builtin: 'Built-in config (read-only)',
-                      site: layer.inline ? 'Inline EMWRAP_CONFIG (read-only)' : 'Site config'};
-        $('#cf-json-title').text(titles[layer.id]).attr('title', layer.file || '');
-        $('#cf-json-badge').html(layer.error ? cfgBadge('mp-danger', 'Invalid') :
-                                 layer.text ? cfgBadge('mp-neutral', 'read-only') : '');
+        cfgState.showingLayer = true;
+        cfgEdit.editing = false;
         if (!cfgAce) return;
-        cfgAce.setValue(layer.text || '', -1);
-        cfgAce.session.clearAnnotations();
+        cfgAce.setReadOnly(true);
+        var site = layer.id === 'site';
+        cfgEdit.target = site && layer.file ? {type: 'config', sig: layer.sig, hasBackup: layer.has_backup} : null;
+        var titles = {effective: 'Merged config', builtin: 'Built-in config',
+                      site: layer.inline ? 'Inline EMWRAP_CONFIG' : 'Site config'};
+        renderEditorHead(titles[layer.id], layer.file,
+                         layer.error ? cfgBadge('mp-danger', 'Invalid') :
+                         layer.text && !(site && cfgCanEdit && layer.file) ? cfgBadge('mp-neutral', 'read-only') : '');
+        cfgSetText(layer.text);
         if (layer.error_line) {
             cfgAce.session.setAnnotations([{row: layer.error_line - 1, column: 0,
                                             text: layer.error, type: 'error'}]);
@@ -260,24 +398,33 @@
         }
     }
 
-    // A form or workflow file in the editor, instead of the layer JSON
-    function showConfigFile(row) {
+    // A form, workflow or script in the editor, instead of the layer JSON
+    function showConfigFile(row, edit) {
         var key = row.category + '/' + row.kind + '/' + row.name;
-        if (cfgState.file === key) return;
+        if (cfgState.file === key && !edit) return;
         cfgState.file = key;
-        $('#cf-json-title').text(row.name).attr('title', row.value);
-        $('#cf-json-badge').html(cfgBadge('mp-neutral', 'read-only'));
-        cfgAce.setValue('', -1);
+        cfgState.showingLayer = false;
+        cfgEdit.editing = false;
+        cfgAce.setReadOnly(true);
+        cfgEdit.target = {type: 'file', kind: row.kind, name: row.name, category: row.category,
+                          overrides: row.origin === 'builtin+site', path: row.value};
+        renderEditorHead(row.name, row.value, cfgBadge('mp-neutral', 'loading'));
+        // No shell mode in the vendored ACE: scripts as plain text
+        var mode = row.kind === 'script' ? 'ace/mode/text' : 'ace/mode/json';
+        cfgSetText('', mode);
         send_ajax_json("{{ url_for('api.get_emwrap_config_file') }}",
                        {kind: row.kind, category: row.category, name: row.name},
                        function (data) {
                            if (cfgState.file !== key) return;  // another row since
                            if (data.error) {
-                               $('#cf-json-badge').html(cfgBadge('mp-danger', 'Error', data.error));
+                               renderEditorHead(row.name, row.value, cfgBadge('mp-danger', 'Error', data.error));
                                return;
                            }
-                           cfgAce.setValue(data.file.text, -1);
-                           cfgAce.session.clearAnnotations();
+                           cfgEdit.target.sig = data.file.sig;
+                           cfgEdit.target.hasBackup = data.file.has_backup;
+                           renderEditorHead(row.name, row.value,
+                                            row.category === 'site' && cfgCanEdit ? '' : cfgBadge('mp-neutral', 'read-only'));
+                           cfgSetText(data.file.text, mode);
                            if (row.status === 'error') {
                                var m = /line (\d+)/.exec(row.details || '');
                                if (m) {
@@ -286,16 +433,248 @@
                                    cfgAce.scrollToLine(+m[1] - 1, true, false, function () {});
                                }
                            }
+                           if (edit) startEdit();
                        });
+    }
+
+    // A site script used by an entry (its launcher, template...)
+    function editScript(name) {
+        if (!cfgConfirmLeave()) return;
+        var rows = cfgLayer('site').sections.files || [];
+        var row = rows.filter(function (r) { return r.kind === 'script' && r.name === name; })[0];
+        if (row) showConfigFile(row, true);
+    }
+
+    // The value of an entry as written in a layer file (null if not there)
+    function cfgRawEntry(raw, section, name) {
+        if (!raw) return undefined;
+        if (section === 'settings') return name in raw ? raw[name] : undefined;
+        var value = raw[section];
+        if (Array.isArray(value)) {
+            var item = value.filter(function (i) { return i && i.name === name; })[0];
+            if (!item) return undefined;
+            item = $.extend({}, item);
+            delete item.name;  // the name is the one of the entry
+            return item;
+        }
+        return value && name in value ? value[name] : undefined;
+    }
+
+    // Edit one entry of the site config: its site value, or a start for a
+    // new site entry over the built-in one (by the merge rules: jobs and
+    // packages are merged field by field, programs, queues and settings
+    // replaced)
+    function editEntry(section, name, isNew) {
+        if (!cfgConfirmLeave()) return;
+        var site = cfgLayer('site');
+        if (!site.file) return cfgFlash('warning', 'There is no site config file to edit.');
+        if (!cfgSiteRaw) return cfgFlash('danger', 'The site config does not parse: fix it by editing the whole file.');
+        var siteValue = cfgRawEntry(cfgSiteRaw, section, name);
+        var builtinValue = cfgRawEntry(cfgBuiltinRaw, section, name);
+        var inSite = siteValue !== undefined, inBuiltin = builtinValue !== undefined;
+        var value, note;
+        if (inSite) {
+            value = siteValue;
+            note = inBuiltin ? 'Site entry over the built-in one.' : 'Site entry.';
+        } else if (inBuiltin && (section === 'jobs' || section === 'packages')) {
+            value = {};
+            note = 'The site entry is merged into the built-in one: write only the fields to change' +
+                   (section === 'jobs' ? ' (e.g. "visible": false).' : ' ("prefixes" are added).') +
+                   ' Built-in: <span class="mp-mono">' + escapeHtml(JSON.stringify(builtinValue)) + '</span>';
+        } else if (inBuiltin) {
+            value = builtinValue;
+            note = 'Saving makes a site entry that replaces the built-in one.';
+        } else {
+            value = section === 'programs' ? {launcher: ''} : section === 'jobs' ? {label: '', launcher: ''} :
+                    section === 'queues' ? {label: '', template: '', submit: ''} : section === 'settings' ? '' : {};
+            note = 'New site entry.';
+        }
+        if (section === 'queues' && !inSite && (cfgBuiltinRaw.queues || []).length)
+            note += ' The site queues replace the built-in ones.';
+        cfgState.file = null;
+        cfgState.showingLayer = false;
+        cfgEdit.target = {type: 'entry', section: section, name: name, sig: site.sig,
+                          inSite: inSite, inBuiltin: inBuiltin, removed: siteValue === null};
+        cfgSetText(JSON.stringify(value, null, 4));
+        cfgFlash('info', '<b>' + escapeHtml(section + ': ' + name) + '</b> · ' + note);
+        startEdit(section + ': ' + name);
+    }
+
+    function addEntry() {
+        var sec = cfgState.section;
+        if (sec === 'files') return addFile();
+        var name = prompt('Name of the new ' + sec.replace(/s$/, '') + ' entry:');
+        if (!name) return;
+        name = name.trim();
+        var merged = cfgLayer('effective').sections[sec] || [];
+        if (merged.some(function (r) { return r.name === name; }) &&
+            !confirm(name + ' exists already: edit it?')) return;
+        editEntry(sec, name, true);
+    }
+
+    function addFile() {
+        if (!cfgConfirmLeave()) return;
+        var kind = $('#cf-filekind').val() || 'script';
+        var name = prompt('Name of the new site ' + kind + (kind === 'script' ? ' (e.g. relion.sh)' : ' (.json)') + ':');
+        if (!name) return;
+        name = name.trim();
+        cfgState.file = null;
+        cfgState.showingLayer = false;
+        cfgEdit.target = {type: 'file', kind: kind, name: name, category: 'site', sig: null, isNew: true};
+        cfgSetText(kind === 'script' ? '#!/bin/bash\n\n' : '{\n}\n',
+                   kind === 'script' ? 'ace/mode/text' : 'ace/mode/json');
+        startEdit('New ' + kind + ': ' + name);
+    }
+
+    function startEdit(title) {
+        var t = cfgEdit.target;
+        if (!cfgCanEdit || !t) return;
+        cfgEdit.editing = true;
+        cfgEdit.original = t.isNew ? '' : cfgAce.getValue();
+        cfgAce.setReadOnly(false);
+        cfgAce.focus();
+        renderEditorHead(title || (t.type === 'config' ? 'Site config' : t.name), t.path || '',
+                         cfgBadge('mp-accent', 'editing'));
+        checkEdit();
+    }
+
+    function cancelEdit() {
+        if (!cfgConfirmLeave()) return;
+        var t = cfgEdit.target;
+        $('#cf-flash').empty();
+        if (t && t.type === 'file' && !t.isNew) {
+            var rows = cfgLayer(t.category).sections.files || [];
+            var row = rows.filter(function (r) { return r.kind === t.kind && r.name === t.name; })[0];
+            cfgState.file = null;
+            if (row) return showConfigFile(row);
+        }
+        renderJson();
+    }
+
+    // Check while typing: the site config on the server (errors with the
+    // line, warnings, entries that change), JSON files here
+    function checkEdit() {
+        clearTimeout(cfgEdit.timer);
+        cfgEdit.timer = setTimeout(function () {
+            var t = cfgEdit.target;
+            if (!cfgEdit.editing || !t) return;
+            var text = cfgAce.getValue();
+            if (t.type === 'config') {
+                cfgApi("{{ url_for('api.validate_emwrap_site_config') }}", {text: text}, function (r) {
+                    if (!cfgEdit.editing || cfgAce.getValue() !== text) return;
+                    cfgAce.session.setAnnotations(r.error_line ? [{row: r.error_line - 1, column: 0,
+                                                                    text: r.error, type: 'error'}] : []);
+                    var changes = r.changes.map(function (c) { return c.change + ' ' + c.section + ': ' + c.name; });
+                    $('#cf-json-badge').html(
+                        !r.ok ? cfgBadge('mp-danger', 'Not valid', r.error) :
+                        r.warnings.length ? cfgBadge('mp-warning', r.warnings.length + ' warning(s)', r.warnings.join('\n')) :
+                        cfgBadge('mp-ok', changes.length ? changes.length + ' change(s)' : 'Valid', changes.join('\n')));
+                });
+            } else if (t.type === 'entry' || (t.type === 'file' && t.kind !== 'script')) {
+                var ok = cfgParse(text) !== null || text.trim() === 'null';
+                $('#cf-json-badge').html(ok ? cfgBadge('mp-accent', 'editing') : cfgBadge('mp-danger', 'Invalid JSON'));
+            }
+        }, 500);
+    }
+
+    function saveEdit() {
+        var t = cfgEdit.target, text = cfgAce.getValue();
+        if (t.type === 'config') {
+            cfgApi("{{ url_for('api.save_emwrap_site_config') }}", {text: text, signature: t.sig}, function (r) {
+                cfgReload('Site config saved' + (r.changes.length ? ': ' + escapeHtml(r.changes.map(function (c) {
+                    return c.change + ' ' + c.section + ': ' + c.name; }).join(', ')) : '.') +
+                    (r.warnings.length ? '<div>Warnings: ' + escapeHtml(r.warnings.join('; ')) + '</div>' : ''),
+                    r.warnings.length ? 'warning' : 'ok');
+            });
+        } else if (t.type === 'entry') {
+            var value;
+            try { value = JSON.parse(text); }
+            catch (e) { return cfgFlash('danger', 'Invalid JSON: ' + escapeHtml(e.message)); }
+            cfgApi("{{ url_for('api.update_emwrap_site_entry') }}",
+                   {section: t.section, name: t.name, value: value, signature: t.sig}, function (r) {
+                cfgReload('Saved ' + escapeHtml(t.section + ': ' + t.name) + ' in the site config.' +
+                          (r.warnings.length ? '<div>Warnings: ' + escapeHtml(r.warnings.join('; ')) + '</div>' : ''),
+                          r.warnings.length ? 'warning' : 'ok');
+            });
+        } else if (t.type === 'file') {
+            cfgApi("{{ url_for('api.save_emwrap_config_file') }}",
+                   {kind: t.kind, name: t.name, text: text, signature: t.sig || null}, function (r) {
+                cfgReload('Saved ' + escapeHtml(r.path) + '.' + (r.warning ? '<div><b>bash -n</b>: <span class="mp-mono">' +
+                          escapeHtml(r.warning) + '</span></div>' : ''), r.warning ? 'warning' : 'ok');
+            });
+        }
+    }
+
+    function deleteEntry() {
+        var t = cfgEdit.target;
+        if (!confirm((t.inBuiltin ? 'Revert ' : 'Delete ') + t.section + ': ' + t.name + ' in the site config?')) return;
+        cfgApi("{{ url_for('api.update_emwrap_site_entry') }}",
+               {section: t.section, name: t.name, delete: true, signature: t.sig}, function () {
+            cfgReload((t.inBuiltin ? 'Reverted ' : 'Deleted ') + escapeHtml(t.section + ': ' + t.name) + '.');
+        });
+    }
+
+    function removeJob() {
+        var t = cfgEdit.target;
+        if (!confirm('Remove the job ' + t.name + ' (null in the site config)?')) return;
+        cfgApi("{{ url_for('api.update_emwrap_site_entry') }}",
+               {section: 'jobs', name: t.name, value: null, signature: t.sig}, function () {
+            cfgReload('Removed the job ' + escapeHtml(t.name) + ' (null in the site config).');
+        });
+    }
+
+    function deleteFile() {
+        var t = cfgEdit.target;
+        if (!confirm((t.overrides ? 'Revert ' : 'Delete ') + t.name + '? It is kept in the history.')) return;
+        cfgApi("{{ url_for('api.delete_emwrap_config_file') }}",
+               {kind: t.kind, name: t.name, signature: t.sig}, function () {
+            cfgEdit.target = null;
+            cfgReload((t.overrides ? 'Reverted ' : 'Deleted ') + escapeHtml(t.name) + '.');
+        });
+    }
+
+    function copyToSite() {
+        var t = cfgEdit.target;
+        var attrs = {kind: t.kind, name: t.name};
+        cfgApi("{{ url_for('api.copy_emwrap_config_file') }}", attrs, function (r) {
+            cfgEdit.target = {type: 'file', kind: t.kind, name: r.name, category: 'site'};
+            cfgState.layer = 'site';
+            cfgReload('Copied to ' + escapeHtml(r.path) + '.');
+        });
+    }
+
+    function undoSave() {
+        var t = cfgEdit.target;
+        var what = t.type === 'config' ? 'the site config' : t.name;
+        if (!confirm('Restore the previous version of ' + what + '?')) return;
+        cfgApi("{{ url_for('api.undo_emwrap_config_save') }}",
+               {kind: t.type === 'config' ? 'config' : t.kind, name: t.name}, function () {
+            cfgReload('Restored the previous version of ' + escapeHtml(what) + '.');
+        });
+    }
+
+    function createSiteConfig() {
+        if (!confirm('Create the site config file in the installation folder (' + cfgEmhHome + ')?')) return;
+        cfgApi("{{ url_for('api.create_emwrap_site_config') }}", {}, function (r) {
+            cfgFlash('ok', 'Created <span class="mp-mono">' + escapeHtml(r.path) + '</span>. Set it in ' +
+                     '<span class="mp-mono">emwrap.bashrc</span> and restart EMhub (once): ' +
+                     '<span class="mp-mono">' + escapeHtml(r.line) + '</span>');
+        });
     }
 
     function selectConfigRow(i) {
         var row = cfgState.rows[i];
+        if (!row || !cfgAce) return;
+        // While editing the whole site file, a row only finds its entry
+        var inFile = cfgEdit.editing && cfgEdit.target.type === 'config';
+        if (!inFile && !cfgConfirmLeave()) return;
         $('#cf-tbody tr').removeClass('cf-sel');
         $('#cf-tbody tr[data-row="' + i + '"]').addClass('cf-sel');
-        if (!cfgAce || !row) return;
         if (row.kind) return showConfigFile(row);
-        if (cfgState.file) renderJson();  // back to the layer JSON
+        if (!inFile && (!cfgState.showingLayer || cfgEdit.editing)) {
+            $('#cf-flash').empty();
+            renderJson();
+        }
         if (row.find) {
             cfgAce.resize(true);  // measured, also before its first drawing
             cfgAce.find(row.find, {regExp: true, wrap: true, caseSensitive: true, start: {row: 0, column: 0}});
@@ -305,6 +684,8 @@
     }
 
     function showConfigLayer(id) {
+        if (!cfgConfirmLeave()) return;
+        $('#cf-flash').empty();
         cfgState.layer = id;
         $('.cf-layer').each(function () {
             var on = this.dataset.layer === id;
@@ -318,20 +699,33 @@
 
     $('.cf-layer').on('click', function () { showConfigLayer(this.dataset.layer); });
     $('#cf-section-tabs').on('click', '.cf-section', function () {
+        if (!cfgConfirmLeave()) return;
         cfgState.section = this.dataset.section;
         renderSectionTabs();
         renderConfigTable();
-        if (cfgState.file) renderJson();
+        if (cfgState.file || cfgEdit.editing) { $('#cf-flash').empty(); renderJson(); }
     });
-    $('#cf-siteonly').on('change', renderConfigTable);
+    $('#cf-siteonly, #cf-filekind').on('change', renderConfigTable);
     $('#cf-tbody').on('click', 'tr', function () { selectConfigRow(+this.dataset.row); });
     $('#cf-tbody').on('click', '.cf-wf-edit', function (e) {
         e.stopPropagation();
         var row = cfgState.rows[+$(this).closest('tr').data('row')];
         showWorkflowFile(row.workflow_id, row.category);
     });
+    $('#cf-tbody').on('click', '.cf-entry-edit', function (e) {
+        e.stopPropagation();
+        var row = cfgState.rows[+$(this).closest('tr').data('row')];
+        editEntry(cfgState.section, row.name);
+    });
+    $('#cf-tbody').on('click', '.cf-script-edit', function (e) {
+        e.stopPropagation();
+        editScript(this.dataset.script);
+    });
     $('#cf-tbody').on('click', 'a.mp-ib', function (e) { e.stopPropagation(); });
     var cfgWorkflowUrl = "{{ url_for_content('processing_tomo_workflows') }}";
+    window.addEventListener('beforeunload', function (e) {
+        if (cfgDirty()) { e.preventDefault(); e.returnValue = ''; }
+    });
 
     $(function () {
         cfgAce = ace.edit('cf-ace');
@@ -347,9 +741,31 @@
         cfgAce.session.setUseWorker(false);  // the server checks the JSON
         cfgAce.setReadOnly(true);
         cfgAce.setShowPrintMargin(false);
+        cfgAce.session.on('change', function () { if (cfgEdit.editing) checkEdit(); });
+        cfgAce.commands.addCommand({name: 'save', bindKey: {win: 'Ctrl-S', mac: 'Command-S'},
+                                    exec: function () { if (cfgEdit.editing) saveEdit(); }});
+        var site = cfgLayer('site');
+        cfgSiteRaw = site.file && !site.error ? cfgParse(site.text) : null;
+        cfgBuiltinRaw = cfgParse(cfgLayer('builtin').text) || {};
         renderLayerCards();
-        // The site config first when it has an error, else the merged one
-        showConfigLayer(cfgLayer('site').error ? 'site' : 'effective');
+
+        // Back from a save: the same layer, section and file, and its message
+        var back = cfgParse(sessionStorage.getItem('cfgReturn') || 'null');
+        sessionStorage.removeItem('cfgReturn');
+        if (back) {
+            cfgState.section = back.section || cfgState.section;
+            $('#cf-filekind').val(back.fileKind || '');
+            showConfigLayer(site.error ? 'site' : back.layer || 'effective');
+            if (back.file) {
+                var rows = cfgLayer(back.file.category || 'site').sections.files || [];
+                var row = rows.filter(function (r) { return r.kind === back.file.kind && r.name === back.file.name; })[0];
+                if (row) showConfigFile(row);
+            }
+            if (back.message) cfgFlash(back.kind, back.message);
+        } else {
+            // The site config first when it has an error, else the merged one
+            showConfigLayer(site.error ? 'site' : 'effective');
+        }
     });
 
     function showWorkflowFile(workflowId, category) {

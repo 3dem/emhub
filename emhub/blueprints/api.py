@@ -2555,6 +2555,95 @@ def get_emwrap_config_file():
     return _handle_item(_handle, 'file')
 
 
+def _emwrap_config_edit(edit_func):
+    """ Run an edit of the site emwrap config (SiteConfigEditor), admins
+    only: the site config and its scripts run on the cluster. """
+    def _handle(**attrs):
+        if not app.user.is_admin:
+            raise Exception("Only admins can change the site configuration")
+        from emwrap.base.config_edit import SiteConfigEditor
+        result = edit_func(SiteConfigEditor, **attrs)
+        app.logger.info(f"emwrap config edit by {app.user.email}: "
+                        f"{flask.request.path} {result.get('path', '')}")
+        return result
+
+    return _handle_item(_handle, 'result')
+
+
+@api_bp.route('/validate_emwrap_site_config', methods=['POST'])
+@flask_login.login_required
+def validate_emwrap_site_config():
+    """ Check a site config text (errors, warnings, changed entries)
+    without saving it. """
+    return _emwrap_config_edit(lambda E, **a: E.validate_text(a.get('text', '')))
+
+
+@api_bp.route('/save_emwrap_site_config', methods=['POST'])
+@flask_login.login_required
+def save_emwrap_site_config():
+    """ Save the whole site config file (text, signature of the loaded
+    file), refused if it is not valid or changed since it was loaded. """
+    return _emwrap_config_edit(
+        lambda E, **a: E.save_text(a.get('text', ''), a.get('signature')))
+
+
+@api_bp.route('/update_emwrap_site_entry', methods=['POST'])
+@flask_login.login_required
+def update_emwrap_site_entry():
+    """ Set or delete (delete=True) one entry of the site config: section,
+    name, value (as written in the file) and signature. """
+    return _emwrap_config_edit(
+        lambda E, **a: E.update_entry(a.get('section'), a.get('name'),
+                                      a.get('value'), a.get('signature'),
+                                      delete=bool(a.get('delete'))))
+
+
+@api_bp.route('/create_emwrap_site_config', methods=['POST'])
+@flask_login.login_required
+def create_emwrap_site_config():
+    """ Create the site config file from the legacy inline JSON (or the
+    template) in the installation folder. """
+    return _emwrap_config_edit(lambda E, **a: E.create_site_config())
+
+
+@api_bp.route('/save_emwrap_config_file', methods=['POST'])
+@flask_login.login_required
+def save_emwrap_config_file():
+    """ Save (or create, without signature) a site form, workflow or
+    script: kind, name, text and signature. """
+    return _emwrap_config_edit(
+        lambda E, **a: E.save_file(a.get('kind'), a.get('name'),
+                                   a.get('text', ''), a.get('signature')))
+
+
+@api_bp.route('/copy_emwrap_config_file', methods=['POST'])
+@flask_login.login_required
+def copy_emwrap_config_file():
+    """ Copy a built-in file (script template, form, workflow) to the site
+    folder: kind, name, overwrite. """
+    return _emwrap_config_edit(
+        lambda E, **a: E.copy_to_site(a.get('kind'), a.get('name'),
+                                      overwrite=bool(a.get('overwrite'))))
+
+
+@api_bp.route('/delete_emwrap_config_file', methods=['POST'])
+@flask_login.login_required
+def delete_emwrap_config_file():
+    """ Delete a site file (kept in the history): kind, name, signature. """
+    return _emwrap_config_edit(
+        lambda E, **a: E.delete_file(a.get('kind'), a.get('name'),
+                                     a.get('signature')))
+
+
+@api_bp.route('/undo_emwrap_config_save', methods=['POST'])
+@flask_login.login_required
+def undo_emwrap_config_save():
+    """ Restore the previous version of the site config (kind 'config') or
+    of a site file (kind, name). """
+    return _emwrap_config_edit(
+        lambda E, **a: E.undo_last_save(a.get('kind'), a.get('name')))
+
+
 @api_bp.route('/save_workflow', methods=['POST'])
 @flask_login.login_required
 def save_workflow():
