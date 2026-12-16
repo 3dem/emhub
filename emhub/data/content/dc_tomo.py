@@ -502,6 +502,7 @@ def register_content(dc):
         return {'config_view': view,
                 # Editing the site config and its files: admins only
                 'can_edit': dc.app.user.is_admin,
+                'queue_presets': ProcessingConfig.get_queue_presets(),
                 'emh_home': emh_home if os.path.isdir(emh_home) else ''}
 
     @dc.content

@@ -69,6 +69,7 @@
                     <span id="cf-json-actions" class="cf-json-actions"></span>
                 </div>
                 <div id="cf-ace" class="cf-fill"></div>
+                <div id="cf-qform" class="cf-fill cf-qform" hidden></div>
             </div>
         </div>
     </div>
@@ -105,6 +106,29 @@
     #cf-flash .mp-banner { margin: 4px 0 6px; max-height: 30vh; overflow-y: auto; }
     #cf-flash .mp-banner > div { min-width: 0; overflow-wrap: anywhere; }
     .cf-row-acts { white-space: nowrap; }
+    .cf-qform { padding: 0 4px 8px; }
+    .cf-qsec { font-weight: 600; font-size: 12px; margin: 10px 0 4px; }
+    .cf-qrow { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px; align-items: center; margin-bottom: 3px; }
+    .cf-qrow label { margin: 0; }
+    .cf-qctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .cf-qctl .form-control { min-width: 0; }
+    .cf-qnum { width: 90px; flex: none; }
+    .cf-qstat { white-space: nowrap; display: flex; gap: 4px; align-items: center; }
+    .cf-qstat .btn { padding: 0 6px; font-size: 11px; }
+    .cf-qmsg { margin: 0 0 3px 102px; font-size: 11.5px; }
+    .cf-qparams .cf-qmsg { margin-left: 0; }
+    .cf-qparams td { padding: 2px 3px; vertical-align: top; }
+    .cf-qparams td .form-control + .form-control { margin-top: 2px; }
+    .cf-qpmsg td { padding: 0 3px; border-top: 0; }
+    .cf-qm-error { color: #c01f2f; }
+    .cf-qm-warning { color: #9a6700; }
+    .cf-qok { color: #1a7f35; }
+    .cf-qwarn { color: #9a6700; }
+    .cf-qph { margin: 2px 0 4px 102px; }
+    .cf-qpresets { display: flex; gap: 6px; margin-bottom: 6px; }
+    html.emh-theme-dark .cf-qm-error { color: #ff8a8a; }
+    html.emh-theme-dark .cf-qm-warning, html.emh-theme-dark .cf-qwarn { color: #f0c36d; }
+    html.emh-theme-dark .cf-qok { color: #6fd08c; }
     #cf-ace { border-radius: 6px; font-size: 12px; }
     #cf-layer-msg .mp-banner { margin: 4px 0 6px; }
     html.emh-theme-dark .cf-rows tr.cf-sel td { background: rgba(89, 105, 255, .18); }
@@ -218,7 +242,12 @@
                 var fl = CFG_ORIGINS.flags[f] || ['mp-neutral', ''];
                 return ' ' + cfgBadge(fl[0], f, fl[1]);
             }).join('');
-            if (cfgCanEdit && !r.kind && cfgLayer('site').file)
+            if (r.queue && cfgCanEdit && cfgSiteRaw && cfgState.layer !== 'builtin')
+                flags += ' <button type="button" class="mp-ib cf-q-move" data-delta="-1" title="Move up (the order of the job form menu)" ' +
+                         'aria-label="Move ' + escapeHtml(r.name) + ' up"><i class="fas fa-arrow-up"></i></button>' +
+                         '<button type="button" class="mp-ib cf-q-move" data-delta="1" title="Move down" ' +
+                         'aria-label="Move ' + escapeHtml(r.name) + ' down"><i class="fas fa-arrow-down"></i></button>';
+            else if (cfgCanEdit && !r.kind && cfgLayer('site').file)
                 flags += ' <button type="button" class="mp-ib cf-entry-edit" title="Edit in the site config" ' +
                          'aria-label="Edit ' + escapeHtml(r.name) + ' in the site config"><i class="fas fa-pen"></i></button>';
             (r.scripts || []).forEach(function (fn) {
@@ -318,16 +347,25 @@
     }
 
     // After a save: reload the page on the same place, with a message
-    function cfgReload(message, kind) {
+    function cfgReload(message, kind, queue) {
         sessionStorage.setItem('cfgReturn', JSON.stringify({
+            queue: queue || null,
             layer: cfgState.layer, section: cfgState.section, fileKind: $('#cf-filekind').val(),
             file: cfgEdit.target && cfgEdit.target.type === 'file' ? cfgEdit.target : null,
             message: message, kind: kind || 'ok'}));
         cfgEdit.editing = false;  // saved: no "changes not saved" prompt
+        cfgQ = null;
         window.location.reload();
     }
 
-    function cfgDirty() { return cfgEdit.editing && cfgAce.getValue() !== cfgEdit.original; }
+    function cfgDirty() {
+        if (cfgQ && cfgCanEdit) {
+            var entry = cfgQ.entry;
+            if (cfgQ.json) entry = cfgParse(cfgAce.getValue()) || {};
+            return JSON.stringify(entry) !== cfgQ.original;
+        }
+        return cfgEdit.editing && cfgAce.getValue() !== cfgEdit.original;
+    }
 
     function cfgConfirmLeave() {
         if (!cfgDirty()) return true;
@@ -349,6 +387,9 @@
             b.push('<button type="button" class="btn btn-sm ' + (cls || 'btn-light') + '" onclick="' + fn + '"' +
                    (hint ? ' title="' + escapeHtml(hint) + '"' : '') + '><i class="fas ' + icon + ' mr-1"></i>' + label + '</button>');
         }
+        if (cfgReturnQueue && t && t.type === 'file')
+            b.push('<button type="button" class="btn btn-sm btn-light" onclick="showQueueForm(cfgReturnQueue)">' +
+                   '<i class="fas fa-arrow-left mr-1"></i>Queue ' + escapeHtml(cfgReturnQueue) + '</button>');
         if (cfgCanEdit && t) {
             if (cfgEdit.editing) {
                 btn('saveEdit()', 'fa-save', 'Save', 'btn-primary');
@@ -377,6 +418,7 @@
 
     function renderJson() {
         var layer = cfgLayer(cfgState.layer);
+        if (cfgQ || !$('#cf-qform').prop('hidden')) closeQueue();
         cfgState.file = null;
         cfgState.showingLayer = true;
         cfgEdit.editing = false;
@@ -404,6 +446,7 @@
         if (cfgState.file === key && !edit) return;
         cfgState.file = key;
         cfgState.showingLayer = false;
+        closeQueue();
         cfgEdit.editing = false;
         cfgAce.setReadOnly(true);
         cfgEdit.target = {type: 'file', kind: row.kind, name: row.name, category: row.category,
@@ -493,6 +536,7 @@
             note += ' The site queues replace the built-in ones.';
         cfgState.file = null;
         cfgState.showingLayer = false;
+        closeQueue();
         cfgEdit.target = {type: 'entry', section: section, name: name, sig: site.sig,
                           inSite: inSite, inBuiltin: inBuiltin, removed: siteValue === null};
         cfgSetText(JSON.stringify(value, null, 4));
@@ -503,6 +547,7 @@
     function addEntry() {
         var sec = cfgState.section;
         if (sec === 'files') return addFile();
+        if (sec === 'queues') return newQueue();
         var name = prompt('Name of the new ' + sec.replace(/s$/, '') + ' entry:');
         if (!name) return;
         name = name.trim();
@@ -520,6 +565,7 @@
         name = name.trim();
         cfgState.file = null;
         cfgState.showingLayer = false;
+        closeQueue();
         cfgEdit.target = {type: 'file', kind: kind, name: name, category: 'site', sig: null, isNew: true};
         cfgSetText(kind === 'script' ? '#!/bin/bash\n\n' : '{\n}\n',
                    kind === 'script' ? 'ace/mode/text' : 'ace/mode/json');
@@ -662,6 +708,431 @@
         });
     }
 
+    // ------------------------- Queues: form editor -------------------------
+    // A queue of the site config as a form (the JSON stays one click away),
+    // checked on the server while typing (ProcessingConfig.check_queue, the
+    // messages under each field) and saved with the whole site config.
+    var cfgPresets = {{ (queue_presets or [])|tojson }};
+    var cfgQ = null;  // {index, entry (as written), isNew, original, check, json}
+    var cfgReturnQueue = null;  // the queue to go back to from one of its scripts
+    var QUEUE_SCRIPTS = [
+        ['template', 'Template', 'The job script, a file with {placeholders}'],
+        ['submit', 'Submit', 'Command with {job_script}: prints the job id'],
+        ['cancel', 'Cancel', 'Command with {job_id}'],
+        ['inspect', 'Inspect', 'Optional: command with {job_id}, shows the job state'],
+        ['gpu_line', 'GPU line', 'Optional: {gpu_line} of the template, with {gpus}, {gpu_type}, {mig} (LSF line by default)']];
+    var PARAM_TYPES = [['StringParam', 'Text'], ['IntParam', 'Integer'], ['FloatParam', 'Number'],
+                       ['EnumParam', 'Choice'], ['BooleanParam', 'Yes/No']];
+
+    function cfgShowPane(which) {
+        $('#cf-ace').prop('hidden', which !== 'ace');
+        $('#cf-qform').prop('hidden', which !== 'form');
+        if (which === 'ace' && cfgAce) cfgAce.resize();
+    }
+
+    function cfgSiteQueues() {
+        return cfgSiteRaw && Array.isArray(cfgSiteRaw.queues) ? cfgSiteRaw.queues : [];
+    }
+
+    function cfgClone(value) { return JSON.parse(JSON.stringify(value)); }
+
+    function showQueueForm(name) {
+        if (!cfgConfirmLeave()) return;
+        if (!cfgSiteRaw) return cfgFlash('danger', 'The site config does not parse: fix it by editing the whole file.');
+        var queues = cfgSiteQueues();
+        var index = queues.findIndex(function (q) { return q && q.name === name; });
+        if (index < 0) return cfgFlash('warning', 'Queue ' + escapeHtml(name) + ' is not in the site config.');
+        openQueue({index: index, entry: cfgClone(queues[index]), isNew: false});
+    }
+
+    function newQueue(from) {
+        if (!cfgConfirmLeave()) return;
+        if (!cfgLayer('site').file || !cfgSiteRaw)
+            return cfgFlash('warning', 'There is no site config file to add a queue to.');
+        var preset = cfgPresets[0];
+        var entry = from ? cfgClone(from) : $.extend(true, {name: ''}, preset ? preset.entry : {});
+        if (from) entry.name = (from.name || 'queue') + '_copy';
+        openQueue({index: -1, entry: entry, isNew: true, preset: from ? null : (preset || {}).id});
+    }
+
+    function openQueue(q) {
+        cfgState.file = null;
+        cfgState.showingLayer = false;
+        cfgEdit.editing = false;
+        cfgAce.setReadOnly(true);
+        cfgReturnQueue = null;
+        q.original = JSON.stringify(q.entry);
+        q.check = null;
+        q.json = false;
+        cfgQ = q;
+        cfgEdit.target = {type: 'queue'};
+        $('#cf-flash').empty();
+        renderQueueForm();
+        cfgShowPane('form');
+        renderQueueHead();
+        checkQueue();
+    }
+
+    function closeQueue() { cfgQ = null; cfgShowPane('ace'); }
+
+    function renderQueueHead(badge) {
+        var e = cfgQ.entry, b = [];
+        function btn(fn, icon, label, cls, hint) {
+            b.push('<button type="button" class="btn btn-sm ' + (cls || 'btn-light') + '" onclick="' + fn + '"' +
+                   (hint ? ' title="' + escapeHtml(hint) + '"' : '') + '><i class="fas ' + icon + ' mr-1"></i>' + label + '</button>');
+        }
+        if (cfgCanEdit) btn('saveQueue()', 'fa-save', 'Save', 'btn-primary', 'Save the queue in the site config');
+        btn('toggleQueueJson()', cfgQ.json ? 'fa-list-alt' : 'fa-code', cfgQ.json ? 'Form' : 'JSON');
+        if (cfgCanEdit && !cfgQ.isNew) {
+            btn('newQueue(cfgQ.entry)', 'fa-copy', 'Duplicate');
+            btn('removeQueue()', 'fa-trash-alt', 'Remove');
+        }
+        if (cfgCanEdit && cfgDirty()) btn('cancelQueue()', 'fa-times', 'Cancel', 'btn-light', 'Discard the changes');
+        $('#cf-json-title').text(cfgQ.isNew ? 'New queue' : 'Queue: ' + (e.name || '')).attr('title', '');
+        if (badge !== undefined) $('#cf-json-badge').html(badge);
+        $('#cf-json-actions').html(b.join(' '));
+    }
+
+    function qMsgs(id) { return '<div class="cf-qmsg" id="cf-qm-' + id + '"></div>'; }
+
+    function qRow(label, control, id, hint) {
+        return '<div class="cf-qrow"><label class="mp-small" title="' + escapeHtml(hint || '') + '">' + label + '</label>' +
+               '<div class="cf-qctl">' + control + '</div></div>' + (id ? qMsgs(id) : '');
+    }
+
+    function qText(key, value, cls, ph) {
+        return '<input type="text" class="form-control form-control-sm ' + (cls || '') + '" data-q="' + key + '" value="' +
+               escapeHtml(value === undefined || value === null ? '' : String(value)) + '"' +
+               (ph ? ' placeholder="' + escapeHtml(ph) + '"' : '') + (cfgCanEdit ? '' : ' disabled') + '>';
+    }
+
+    function renderQueueForm() {
+        var e = cfgQ.entry, dis = cfgCanEdit ? '' : ' disabled', h = '';
+        if (cfgQ.isNew && cfgPresets.length && cfgCanEdit) {
+            h += '<div class="cf-qsec">Start from</div><div class="cf-qpresets">' +
+                 cfgPresets.map(function (p) {
+                     return '<button type="button" class="btn btn-sm ' + (cfgQ.preset === p.id ? 'btn-primary' : 'btn-light') +
+                            '" onclick="applyQueuePreset(\'' + p.id + '\')">' + escapeHtml(p.label) + '</button>';
+                 }).join(' ') + '</div><div id="cf-qcopy"></div>';
+        }
+        h += '<div class="cf-qsec">Queue</div>' +
+             qRow('Name', qText('name', e.name, 'mp-mono', 'cryo'), 'name', 'The name users choose in the job form (and {queue_name})') +
+             qRow('Label', qText('label', e.label, '', 'Optional, shown instead of the name'), 'label');
+        h += '<div class="cf-qsec">Scripts and commands</div>';
+        QUEUE_SCRIPTS.forEach(function (s) {
+            h += qRow(s[1], qText(s[0], e[s[0]], 'mp-mono', s[2]) +
+                      '<span class="cf-qstat" id="cf-qs-' + s[0] + '"></span>', s[0], s[2]);
+            if (s[0] === 'template') h += qMsgs('template-file') + '<div class="cf-qph" id="cf-qph"></div>';
+        });
+        h += '<div class="cf-qsec">Parameters in the job form <span class="mp-small mp-muted">' +
+             '(each one is a {placeholder} of the template)</span></div>';
+        var params = Array.isArray(e.params) ? e.params : [];
+        if (params.length)
+            h += '<table class="mp-table cf-qparams"><thead><tr><th style="width: 19%">Name</th><th style="width: 19%">Label</th>' +
+                 '<th style="width: 14%">Type</th><th style="width: 16%">Default</th><th>Choices / help</th>' +
+                 '<th style="width: 28px"></th></tr></thead><tbody>' +
+                 params.map(function (p, i) {
+                     p = p || {};
+                     var type = p.paramClass || (p.choices ? 'EnumParam' : 'StringParam');
+                     var def = p.default === undefined || p.default === null ? '' : String(p.default);
+                     var defCtl = type === 'BooleanParam' ?
+                         '<select class="form-control form-control-sm" data-p="' + i + '" data-f="default"' + dis + '>' +
+                         ['', 'true', 'false'].map(function (v) {
+                             return '<option value="' + v + '"' + (def === v ? ' selected' : '') + '>' + (v || '-') + '</option>'; }).join('') +
+                         '</select>' :
+                         '<input type="text" class="form-control form-control-sm mp-mono" data-p="' + i + '" data-f="default" value="' +
+                         escapeHtml(def) + '"' + dis + '>';
+                     return '<tr><td><input type="text" class="form-control form-control-sm mp-mono" data-p="' + i +
+                            '" data-f="name" value="' + escapeHtml(p.name || '') + '"' + dis + '></td>' +
+                            '<td><input type="text" class="form-control form-control-sm" data-p="' + i + '" data-f="label" value="' +
+                            escapeHtml(p.label || '') + '"' + dis + '></td>' +
+                            '<td><select class="form-control form-control-sm" data-p="' + i + '" data-f="paramClass"' + dis + '>' +
+                            PARAM_TYPES.map(function (t) {
+                                return '<option value="' + t[0] + '"' + (t[0] === type ? ' selected' : '') + '>' + t[1] + '</option>';
+                            }).join('') + '</select></td><td>' + defCtl + '</td>' +
+                            '<td>' + (type === 'EnumParam' ?
+                                '<input type="text" class="form-control form-control-sm mp-mono" data-p="' + i +
+                                '" data-f="choices" placeholder="a, b, c" value="' + escapeHtml((p.choices || []).join(', ')) + '"' + dis + '>' : '') +
+                            '<input type="text" class="form-control form-control-sm" data-p="' + i + '" data-f="help" ' +
+                            'placeholder="Help shown in the form" value="' + escapeHtml(p.help || '') + '"' + dis + '></td>' +
+                            '<td>' + (cfgCanEdit ? '<button type="button" class="mp-ib" title="Remove the parameter" ' +
+                            'aria-label="Remove ' + escapeHtml(p.name || '') + '" onclick="removeQueueParam(' + i + ')">' +
+                            '<i class="fas fa-times"></i></button>' : '') + '</td></tr>' +
+                            '<tr class="cf-qpmsg"><td colspan="6">' + qMsgs('param-' + i) + '</td></tr>';
+                 }).join('') + '</tbody></table>';
+        else
+            h += '<div class="mp-small mp-muted">No parameters: the template uses only the built-in placeholders.</div>';
+        if (cfgCanEdit)
+            h += '<button type="button" class="btn btn-sm btn-light mt-1" onclick="addQueueParam()">' +
+                 '<i class="fas fa-plus mr-1"></i>Add parameter</button>';
+        var mappings = e.mappings && typeof e.mappings === 'object' ?
+            Object.keys(e.mappings).map(function (k) { return k + ' = ' + e.mappings[k]; }).join('\n') : '';
+        h += '<div class="cf-qsec">Resources</div>' +
+             qRow('Cores per GPU', '<input type="number" min="1" class="form-control form-control-sm cf-qnum" data-q="cores_per_gpu" value="' +
+                  escapeHtml(e.cores_per_gpu === undefined ? '' : String(e.cores_per_gpu)) + '" placeholder="10"' + dis + '>' +
+                  '<label class="mp-small ml-3"><input type="checkbox" data-q="cpu_only"' + (e.cpu_only ? ' checked' : '') + dis +
+                  '> CPU only (jobs asking for GPUs are refused)</label>', 'cores_per_gpu',
+                  'CPUs requested per GPU: jobs get at least GPUs × this') + qMsgs('cpu_only') +
+             qRow('Path mappings', '<textarea rows="2" class="form-control form-control-sm mp-mono" data-q="mappings" ' +
+                  'placeholder="/local/prefix = /cluster/prefix"' + dis + '>' + escapeHtml(mappings) + '</textarea>', 'mappings',
+                  'Prefixes of the job script path to change for the cluster nodes, one per line');
+        h += '<div id="cf-qother"></div>';
+        $('#cf-qform').html(h);
+        renderQueueCopy();
+    }
+
+    // The scripts of a new queue's preset missing in the site scripts folder
+    function renderQueueCopy() {
+        var p = cfgPresets.filter(function (p) { return p.id === cfgQ.preset; })[0];
+        var missing = p ? p.scripts.filter(function (s) { return !s.exists; }) : [];
+        $('#cf-qcopy').html(missing.length ?
+            '<div class="mp-banner mp-warning"><i class="fas fa-info-circle mt-1"></i><div>Not in the site scripts yet: ' +
+            missing.map(function (s) {
+                return '<span class="mp-mono">' + escapeHtml(s.name) + '</span> <button type="button" class="btn btn-sm btn-light" ' +
+                       'onclick="copyQueueScript(\'' + escapeHtml(s.template) + '\')">Copy template</button>';
+            }).join(' ') + '</div></div>' : '');
+    }
+
+    function applyQueuePreset(id) {
+        var p = cfgPresets.filter(function (p) { return p.id === id; })[0];
+        if (!p) return;
+        cfgQ.entry = $.extend(true, {name: cfgQ.entry.name || ''}, p.entry);
+        cfgQ.preset = id;
+        renderQueueForm();
+        renderQueueHead();
+        checkQueue();
+    }
+
+    function copyQueueScript(template) {
+        cfgApi("{{ url_for('api.copy_emwrap_config_file') }}", {kind: 'script', name: template}, function (r) {
+            cfgPresets.forEach(function (p) {
+                p.scripts.forEach(function (s) { if (s.template === template) s.exists = true; });
+            });
+            cfgFlash('ok', 'Copied to <span class="mp-mono">' + escapeHtml(r.path) + '</span>.');
+            renderQueueCopy();
+            checkQueue();
+        });
+    }
+
+    // The form back into the entry: keys left empty are removed, other keys
+    // of the entry (and of its params) are kept as they are
+    function readQueueForm() {
+        var e = cfgQ.entry;
+        $('#cf-qform [data-q]').each(function () {
+            var key = this.dataset.q, v = this.type === 'checkbox' ? this.checked : this.value;
+            if (key === 'cpu_only') { if (v) e.cpu_only = true; else delete e.cpu_only; return; }
+            if (key === 'cores_per_gpu') {
+                if (v === '') delete e.cores_per_gpu; else e.cores_per_gpu = isNaN(+v) ? v : +v;
+                return;
+            }
+            if (key === 'mappings') {
+                var m = {};
+                v.split('\n').forEach(function (line) {
+                    var i = line.indexOf('=');
+                    if (i > 0) m[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+                });
+                if (Object.keys(m).length) e.mappings = m; else delete e.mappings;
+                return;
+            }
+            if (v === '' && ['label', 'inspect', 'gpu_line'].indexOf(key) >= 0) delete e[key];
+            else e[key] = key === 'name' ? v.trim() : v;
+        });
+        var params = Array.isArray(e.params) ? e.params : [];
+        $('#cf-qform [data-p]').each(function () {
+            var p = params[+this.dataset.p] = params[+this.dataset.p] || {};
+            var f = this.dataset.f, v = this.value;
+            if (f === 'choices') p.choices = v.split(',').map(function (c) { return c.trim(); }).filter(Boolean);
+            else if (f === 'paramClass') p.paramClass = v;
+            else if (f === 'default') p.default = v;
+            else if (v === '') delete p[f];
+            else p[f] = f === 'name' ? v.trim() : v;
+        });
+        params.forEach(function (p) {
+            if (p.paramClass !== 'EnumParam') delete p.choices;
+            if (p.default === '' || p.default === undefined) { delete p.default; return; }
+            if (p.paramClass === 'IntParam' && /^-?\d+$/.test(p.default)) p.default = parseInt(p.default, 10);
+            else if (p.paramClass === 'FloatParam' && !isNaN(+p.default)) p.default = +p.default;
+            else if (p.paramClass === 'BooleanParam') p.default = p.default === 'true';
+        });
+        if (params.length) e.params = params; else delete e.params;
+    }
+
+    function addQueueParam() {
+        readQueueForm();
+        cfgQ.entry.params = (cfgQ.entry.params || []).concat([{name: '', label: ''}]);
+        renderQueueForm();
+        renderQueueHead();
+        checkQueue();
+        $('#cf-qform [data-p="' + (cfgQ.entry.params.length - 1) + '"][data-f="name"]').focus();
+    }
+
+    function removeQueueParam(i) {
+        readQueueForm();
+        cfgQ.entry.params.splice(i, 1);
+        renderQueueForm();
+        renderQueueHead();
+        checkQueue();
+    }
+
+    function toggleQueueJson() {
+        if (cfgQ.json) {
+            var e = cfgParse(cfgAce.getValue());
+            if (!e || typeof e !== 'object') return cfgFlash('danger', 'The JSON of the queue is not valid.');
+            cfgQ.entry = e;
+            cfgQ.json = false;
+            renderQueueForm();
+            cfgShowPane('form');
+            cfgAce.setReadOnly(true);
+        } else {
+            readQueueForm();
+            cfgQ.json = true;
+            cfgSetText(JSON.stringify(cfgQ.entry, null, 4));
+            cfgAce.setReadOnly(!cfgCanEdit);
+            cfgShowPane('ace');
+        }
+        renderQueueHead();
+        checkQueue();
+    }
+
+    // The site config with this queue (changed, added or removed), as the
+    // file would be written
+    function queueCandidate(remove) {
+        var site = cfgClone(cfgSiteRaw), queues = (site.queues || []).slice();
+        if (remove) queues.splice(cfgQ.index, 1);
+        else if (cfgQ.index >= 0) queues[cfgQ.index] = cfgQ.entry;
+        else queues.push(cfgQ.entry);
+        if (queues.length) site.queues = queues; else delete site.queues;
+        return site;
+    }
+
+    var cfgQTimer = null;
+    function checkQueue() {
+        clearTimeout(cfgQTimer);
+        cfgQTimer = setTimeout(function () {
+            if (!cfgQ) return;
+            var text = JSON.stringify(queueCandidate(), null, 4), name = cfgQ.entry.name || '';
+            cfgApi("{{ url_for('api.validate_emwrap_site_config') }}", {text: text}, function (r) {
+                if (!cfgQ || JSON.stringify(queueCandidate(), null, 4) !== text) return;
+                renderQueueChecks(r, (r.queues || {})[name]);
+            });
+        }, 400);
+    }
+
+    function renderQueueChecks(r, check) {
+        $('#cf-qform .cf-qmsg').empty();
+        $('#cf-qform .cf-qstat').empty();
+        var other = [], nErr = 0, nWarn = 0, prefix = 'queues: ' + (cfgQ.entry.name || '') + ': ';
+        var params = cfgQ.entry.params || [];
+        function put(field, status, message) {
+            status === 'error' ? nErr++ : nWarn++;
+            var id = field === 'template.file' ? 'template-file' : field;
+            if (field.indexOf('params.') === 0) {
+                var pname = field.slice(7);
+                var i = params.findIndex(function (p) { return p && (p.name === pname || String(params.indexOf(p)) === pname); });
+                id = i >= 0 ? 'param-' + i : 'params';
+            }
+            var el = $('#cf-qm-' + id.replace(/[^\w-]/g, '_'));
+            var html = '<div class="cf-qm-' + status + '"><i class="fas ' +
+                       (status === 'error' ? 'fa-times-circle' : 'fa-exclamation-triangle') + ' mr-1"></i>' + escapeHtml(message) + '</div>';
+            if (el.length) el.append(html); else other.push(html);
+        }
+        (check ? check.issues : []).forEach(function (i) { put(i.field, i.status, i.message); });
+        // Errors of the site config outside this queue (or before its checks)
+        (r.errors || []).forEach(function (msg) { if (msg.indexOf(prefix) !== 0) put('_', 'error', msg); });
+        QUEUE_SCRIPTS.forEach(function (s) {
+            var v = cfgQ.entry[s[0]];
+            if (!v) return;
+            var bad = check && check.issues.some(function (i) { return i.field === s[0] || (s[0] === 'template' && i.field === 'template.file'); });
+            var fn = check && check.scripts[s[0]];
+            $('#cf-qs-' + s[0]).html(
+                (check ? '<i class="fas ' + (bad ? 'fa-exclamation-triangle cf-qwarn' : 'fa-check-circle cf-qok') + '"></i>' : '') +
+                (fn ? ' <button type="button" class="btn btn-sm btn-light" title="' + (cfgCanEdit ? 'Edit' : 'Show') +
+                      ' the site script ' + escapeHtml(fn) + '" onclick="editQueueScript(\'' + escapeHtml(fn) + '\')">' +
+                      '<i class="fas fa-file-code mr-1"></i>' + (cfgCanEdit ? 'Edit file' : 'Show file') + '</button>' : ''));
+        });
+        var ph = check ? check.placeholders : [];
+        $('#cf-qph').html(ph.length ? '<span class="mp-small mp-muted">Placeholders:</span> ' + ph.map(function (p) {
+            var cls = p.source === 'unknown' ? 'mp-danger' : p.source === 'param' ? 'mp-accent' : 'mp-neutral';
+            var tip = p.source === 'unknown' ? 'Not defined: jobs would fail' : p.source === 'param' ? 'A parameter' : 'Always set';
+            return cfgBadge(cls, '{' + p.name + '}', tip);
+        }).join(' ') : '');
+        $('#cf-qother').html(other.length ? '<div class="cf-qsec">Other</div>' + other.join('') : '');
+        cfgQ.check = check;
+        renderQueueHead(nErr ? cfgBadge('mp-danger', nErr + ' error(s)', 'Fix them to save') :
+                        nWarn ? cfgBadge('mp-warning', nWarn + ' warning(s)', 'Saved anyway: check them') :
+                        cfgBadge('mp-ok', 'Valid'));
+    }
+
+    function editQueueScript(fn) {
+        var name = cfgQ.entry.name;
+        if (!cfgConfirmLeave()) return;
+        cfgQ = null;
+        cfgShowPane('ace');
+        editScript(fn);
+        cfgReturnQueue = name;
+    }
+
+    function saveQueue() {
+        if (cfgQ.json) {
+            var e = cfgParse(cfgAce.getValue());
+            if (!e || typeof e !== 'object') return cfgFlash('danger', 'The JSON of the queue is not valid.');
+            cfgQ.entry = e;
+        } else readQueueForm();
+        var name = cfgQ.entry.name;
+        cfgApi("{{ url_for('api.save_emwrap_site_config') }}",
+               {text: JSON.stringify(queueCandidate(), null, 4), signature: cfgLayer('site').sig}, function (r) {
+            cfgQ.original = JSON.stringify(cfgQ.entry);
+            cfgReload('Saved the queue ' + escapeHtml(name) + '.' + (r.warnings.length ? '<div>Warnings: ' +
+                      escapeHtml(r.warnings.join('; ')) + '</div>' : ''), r.warnings.length ? 'warning' : 'ok', name);
+        });
+    }
+
+    function removeQueue() {
+        var name = cfgQ.entry.name;
+        if (!confirm('Remove the queue ' + name + '? Jobs already submitted to it can not be cancelled or inspected ' +
+                     'from EMhub after that.')) return;
+        cfgApi("{{ url_for('api.save_emwrap_site_config') }}",
+               {text: JSON.stringify(queueCandidate(true), null, 4), signature: cfgLayer('site').sig}, function () {
+            cfgQ = null;
+            cfgReload('Removed the queue ' + escapeHtml(name) + '.');
+        });
+    }
+
+    function cancelQueue() {
+        if (!cfgConfirmLeave()) return;
+        if (cfgQ.isNew) { closeQueue(); return renderJson(); }
+        cfgQ.entry = JSON.parse(cfgQ.original);
+        cfgQ.json = false;
+        renderQueueForm();
+        cfgShowPane('form');
+        renderQueueHead();
+        checkQueue();
+    }
+
+    // Move a queue up or down: the order of the queue menu of the job form
+    function moveQueue(name, delta) {
+        if (!cfgConfirmLeave()) return;
+        var site = cfgClone(cfgSiteRaw), queues = site.queues || [];
+        var i = queues.findIndex(function (q) { return q && q.name === name; }), j = i + delta;
+        if (i < 0 || j < 0 || j >= queues.length) return;
+        queues.splice(j, 0, queues.splice(i, 1)[0]);
+        cfgApi("{{ url_for('api.save_emwrap_site_config') }}",
+               {text: JSON.stringify(site, null, 4), signature: cfgLayer('site').sig}, function () {
+            cfgQ = null;
+            cfgReload('Moved the queue ' + escapeHtml(name) + (delta < 0 ? ' up.' : ' down.'));
+        });
+    }
+
+    $('#cf-qform').on('input change', 'input, select, textarea', function (ev) {
+        if (!cfgQ || !cfgCanEdit) return;
+        $('#cf-flash').has('.mp-danger').empty();  // a refused save: being fixed
+        readQueueForm();
+        // A new type shows other controls (choices, yes/no default)
+        if (this.dataset.f === 'paramClass' && ev.type === 'change') renderQueueForm();
+        if (this.dataset.q === 'name') renderQueueHead();
+        checkQueue();
+    });
+
     function selectConfigRow(i) {
         var row = cfgState.rows[i];
         if (!row || !cfgAce) return;
@@ -671,6 +1142,7 @@
         $('#cf-tbody tr').removeClass('cf-sel');
         $('#cf-tbody tr[data-row="' + i + '"]').addClass('cf-sel');
         if (row.kind) return showConfigFile(row);
+        if (row.queue && cfgState.layer !== 'builtin' && !inFile) return showQueueForm(row.name);
         if (!inFile && (!cfgState.showingLayer || cfgEdit.editing)) {
             $('#cf-flash').empty();
             renderJson();
@@ -685,6 +1157,8 @@
 
     function showConfigLayer(id) {
         if (!cfgConfirmLeave()) return;
+        cfgQ = null;
+        cfgReturnQueue = null;
         $('#cf-flash').empty();
         cfgState.layer = id;
         $('.cf-layer').each(function () {
@@ -700,10 +1174,11 @@
     $('.cf-layer').on('click', function () { showConfigLayer(this.dataset.layer); });
     $('#cf-section-tabs').on('click', '.cf-section', function () {
         if (!cfgConfirmLeave()) return;
+        cfgReturnQueue = null;
         cfgState.section = this.dataset.section;
         renderSectionTabs();
         renderConfigTable();
-        if (cfgState.file || cfgEdit.editing) { $('#cf-flash').empty(); renderJson(); }
+        if (cfgState.file || cfgEdit.editing || cfgQ) { cfgQ = null; $('#cf-flash').empty(); renderJson(); }
     });
     $('#cf-siteonly, #cf-filekind').on('change', renderConfigTable);
     $('#cf-tbody').on('click', 'tr', function () { selectConfigRow(+this.dataset.row); });
@@ -716,6 +1191,11 @@
         e.stopPropagation();
         var row = cfgState.rows[+$(this).closest('tr').data('row')];
         editEntry(cfgState.section, row.name);
+    });
+    $('#cf-tbody').on('click', '.cf-q-move', function (e) {
+        e.stopPropagation();
+        var row = cfgState.rows[+$(this).closest('tr').data('row')];
+        moveQueue(row.name, +this.dataset.delta);
     });
     $('#cf-tbody').on('click', '.cf-script-edit', function (e) {
         e.stopPropagation();
@@ -741,7 +1221,14 @@
         cfgAce.session.setUseWorker(false);  // the server checks the JSON
         cfgAce.setReadOnly(true);
         cfgAce.setShowPrintMargin(false);
-        cfgAce.session.on('change', function () { if (cfgEdit.editing) checkEdit(); });
+        cfgAce.session.on('change', function () {
+            if (cfgEdit.editing) checkEdit();
+            if (cfgQ && cfgQ.json) {
+                var e = cfgParse(cfgAce.getValue());
+                if (e && typeof e === 'object') { cfgQ.entry = e; checkQueue(); }
+                else $('#cf-json-badge').html(cfgBadge('mp-danger', 'Invalid JSON'));
+            }
+        });
         cfgAce.commands.addCommand({name: 'save', bindKey: {win: 'Ctrl-S', mac: 'Command-S'},
                                     exec: function () { if (cfgEdit.editing) saveEdit(); }});
         var site = cfgLayer('site');
@@ -761,6 +1248,8 @@
                 var row = rows.filter(function (r) { return r.kind === back.file.kind && r.name === back.file.name; })[0];
                 if (row) showConfigFile(row);
             }
+            if (back.queue && cfgState.section === 'queues' && cfgState.layer !== 'builtin')
+                showQueueForm(back.queue);
             if (back.message) cfgFlash(back.kind, back.message);
         } else {
             // The site config first when it has an error, else the merged one

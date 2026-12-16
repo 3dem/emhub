@@ -272,6 +272,40 @@ class TestSiteWorkflows(unittest.TestCase):
         r = self.call('admin_id', 'undo_emwrap_config_save', {'kind': 'config'})
         self.assertIn('result', r)
 
+    def test_queue_editor(self):
+        """ The queues of the EMwrap page: each row with its check, the
+        presets for a new queue, and a queue that can not submit refused. """
+        from emwrap.base.config_edit import file_sig
+        template = os.path.join(self.site, 'scripts', 'q.txt')
+        self.write(template, '#Q {queue_name} {mem}\n{command}\n')
+        queue = {'name': 'q1', 'template': template, 'submit': '/bin/echo {job_script}',
+                 'cancel': '/bin/echo {job_id}'}
+        self.write(self.site_file, {'queues': [{'name': 'None'}, queue]})
+        html = self.client('admin_id').get('/get_content', query_string={
+            'content_id': 'emwrap_config'}).data.decode()
+        self.assertIn('var cfgPresets = ', html)
+        self.assertIn('id="cf-qform"', html)
+        queues = {q['name']: q for q in self.config_view(html)['layers'][0]['sections']['queues']}
+        check = queues['q1']['queue']
+        self.assertEqual(queues['q1']['status'], 'warning')
+        self.assertEqual({p['name']: p['source'] for p in check['placeholders']},
+                         {'queue_name': 'builtin', 'mem': 'unknown',
+                          'command': 'builtin'})
+        self.assertEqual(check['scripts'], {'template': 'q.txt'})
+
+        site = {'queues': [{'name': 'None'}, dict(queue, submit='/bin/echo')]}
+        r = self.call('admin_id', 'validate_emwrap_site_config', {'text': json.dumps(site)})
+        self.assertFalse(r['result']['ok'])
+        self.assertTrue(any(i['field'] == 'submit' for i in r['result']['queues']['q1']['issues']))
+        r = self.call('admin_id', 'save_emwrap_site_config', {
+            'text': json.dumps(site), 'signature': file_sig(self.site_file)})
+        self.assertIn("must use {job_script}", r['error'])
+        site['queues'][1] = dict(queue, params=[{'name': 'mem', 'default': 100}])
+        r = self.call('admin_id', 'save_emwrap_site_config', {
+            'text': json.dumps(site), 'signature': file_sig(self.site_file)})
+        self.assertTrue(r['result']['ok'])
+        self.assertEqual(r['result']['queues']['q1']['issues'], [])
+
     def test_environment_page(self):
         html = self.content('emhub_environment')
         self.assertIn('id="env-table"', html)
