@@ -344,6 +344,9 @@ class DataManager(DbManager):
         if 'password' in attrs:
             attrs['password_hash'] = self.User.create_password_hash(attrs['password'])
             del attrs['password']
+            # An open reset link no longer works: saved in the same commit
+            # as the new password (__update_item calls this before it)
+            attrs['special_update'] = lambda user, kwargs: user.clear_reset_token()
 
         if 'roles' in attrs and not self._user.is_admin:
             # Only 'admin' users can add or remove 'admin' role
@@ -355,6 +358,28 @@ class DataManager(DbManager):
                     raise Exception("Only 'admin' users can remove 'admin' role.")
 
         return self.__update_item(self.User, **attrs)
+
+    def reset_password_with_token(self, token, password, accept=None):
+        """ Set the password of the user of a valid reset token and make the
+        token invalid, in one SQLite write transaction: BEGIN IMMEDIATE takes
+        the write lock, so a parallel request with the same token (or a new
+        token replacing it) waits here and then finds the token used.
+        'accept' (optional) is called with the user and can refuse it.
+        Returns the user, or None if the token is not valid. """
+        self.commit()  # end the session's transaction, if one is open
+        self._db_session.execute(sqlalchemy.text('BEGIN IMMEDIATE'))
+        try:
+            user = self.User.verify_reset_password_token(token)
+            if user is None or (accept is not None and not accept(user)):
+                self.commit()  # release the write lock
+                return None
+            user.set_password(password)
+            user.clear_reset_token()
+            self.commit()
+            return user
+        except Exception:
+            self._db_session.rollback()
+            raise
 
     # Fields that a non-manager can change in their own user
     USER_SELF_FIELDS = {'id', 'name', 'phone', 'password', 'profile_image',
