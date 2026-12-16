@@ -2538,6 +2538,23 @@ def delete_workflow():
     return _handle_item(_handle, 'workflow')
 
 
+@api_bp.route('/get_emwrap_config_file', methods=['POST'])
+@flask_login.login_required
+def get_emwrap_config_file():
+    """ Text of a form or workflow file of the emwrap config (kind,
+    category: builtin or site, and name), for the Configuration > EMwrap
+    page. Managers only. """
+    def _handle(**attrs):
+        if not app.user.is_manager:
+            raise Exception("Only managers can read the config files")
+        from emwrap.base.config import ProcessingConfig
+        return ProcessingConfig.read_layer_file(attrs.get('kind'),
+                                                attrs.get('category'),
+                                                attrs.get('name'))
+
+    return _handle_item(_handle, 'file')
+
+
 @api_bp.route('/save_workflow', methods=['POST'])
 @flask_login.login_required
 def save_workflow():

@@ -168,12 +168,37 @@ class TestSiteWorkflows(unittest.TestCase):
 
     def test_config_page(self):
         self.write(os.path.join(self.site, 'forms', 'no-such-job.json'), '{}')
+        self.write(self.site_wf, {'title': 'Site copy', 'jobs': []})
         html = self.content('emwrap_config')
-        for pane in ('cf-cfg', 'cf-env', 'cf-files'):
-            self.assertIn(f'id="{pane}"', html)
-        self.assertIn(self.site_file, html)  # the Site card and EMWRAP_CONFIG
-        self.assertIn('no job with id no-such-job', html)  # Files: site forms
+        self.assertIn('id="cf-cfg"', html)
+        for gone in ('cf-env', 'cf-files', 'cf-search'):  # own page, a pill, removed
+            self.assertNotIn(f'id="{gone}"', html)
+        self.assertIn(self.site_file, html)  # the Site card
         effective, builtin, site = self.config_view(html)['layers']
+
+        # The files of each layer: the site ones, the built-in ones and the
+        # ones used (the site workflow overrides the built-in one)
+        files = {l['id']: {r['name']: r for r in l['sections']['files']}
+                 for l in (effective, builtin, site)}
+        form = files['site']['no-such-job.json']
+        self.assertEqual((form['status'], form['kind'], form['category']),
+                         ('error', 'form', 'site'))
+        self.assertIn('no job with id no-such-job', form['details'])
+        self.assertEqual(files['site'][f'{WID}.json']['origin'], 'builtin+site')
+        used = files['effective'][f'{WID}.json']
+        self.assertEqual((used['category'], used['value']), ('site', self.site_wf))
+        self.assertEqual(files['builtin'][f'{WID}.json']['value'], self.builtin_file)
+        self.assertEqual(files['builtin']['emw-import-ts.json']['status'], 'ok')
+        self.assertNotIn('no-such-job.json', files['builtin'])
+
+        # The text of a file, managers only, from the config folders only
+        read = {'kind': 'workflow', 'category': 'site', 'name': f'{WID}.json'}
+        self.assertIn('Site copy', self.call('manager_id', 'get_emwrap_config_file',
+                                             read)['file']['text'])
+        self.assertIn('error', self.call('user_id', 'get_emwrap_config_file', read))
+        for name in ('../emwrap_config.json', 'emwrap_config.json', '.hidden.json'):
+            self.assertIn('error', self.call('manager_id', 'get_emwrap_config_file',
+                                             dict(read, name=name)))
         jobs = {r['name']: r for r in effective['sections']['jobs']}
         self.assertEqual(jobs['emw-maskseg']['origin'], 'builtin+site')
         self.assertEqual(jobs['emw-import-ts']['package'], 'emwrap')
@@ -188,6 +213,14 @@ class TestSiteWorkflows(unittest.TestCase):
         self.assertIn('Invalid JSON', site['error'])
         self.assertIsNotNone(effective['error'])
         self.assertTrue(builtin['sections']['jobs'])
+
+    def test_environment_page(self):
+        html = self.content('emhub_environment')
+        self.assertIn('id="env-table"', html)
+        for label in ('EMWRAP_CONFIG', 'EMH_HOME', 'SCRIPTS', 'emwrap'):
+            self.assertIn(f'>{label}</td>', html)
+        self.assertIn(self.site_file, html)
+        self.assertIn('Site file', html)
 
 
 if __name__ == '__main__':

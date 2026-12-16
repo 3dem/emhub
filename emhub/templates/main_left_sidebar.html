@@ -190,7 +190,20 @@
 
                         <a class="nav-link" href="{{ url_for_content('workers') }}"><i class="fas fa-cogs"></i>Workers</a>
 
-                        <a class="nav-link" href="{{ url_for_content('emwrap_config') }}"><i class="fas fa-sliders-h"></i>EMhub Configuration</a>
+                        <!-- Configuration: environment (fixed) and the emwrap config -->
+                        {% set config_open = content_id in ['emhub_environment', 'emwrap_config'] %}
+                        <a class="nav-link" href="#" data-toggle="collapse" aria-expanded="{{ 'true' if config_open else 'false' }}" data-target="#submenu-configuration" aria-controls="submenu-configuration">
+                            <i class="fas fa-sliders-h"></i>Configuration</a>
+                        <div id="submenu-configuration" class="collapse submenu{{ ' show' if config_open }}">
+                            <ul class="nav flex-column">
+                                <li class="nav-item">
+                                    <a class="nav-link{{ ' active' if content_id == 'emhub_environment' }}" href="{{ url_for_content('emhub_environment') }}">Environment</a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link{{ ' active' if content_id == 'emwrap_config' }}" href="{{ url_for_content('emwrap_config') }}">EMwrap</a>
+                                </li>
+                            </ul>
+                        </div>
                     </ul>
 
                     {% endif %}

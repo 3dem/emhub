@@ -464,10 +464,26 @@ def register_content(dc):
         return {'workflow_groups': groups}
 
     @dc.content
+    def emhub_environment(**kwargs):
+        """ Configuration > Environment: the Python environment and the
+        variables read when EMhub starts (changing them needs a restart). """
+        if not dc.app.user.is_manager:
+            raise Exception("Invalid access")
+
+        python_rows = python_env_rows(dc.app.instance_path)
+        try:
+            config_rows = ProcessingConfig.get_environment_rows()
+        except Exception as e:
+            config_rows = [{'label': 'EMWRAP_CONFIG', 'value': '', 'status': 'error',
+                            'status_label': 'Error', 'details': str(e)}]
+        return {'environment_rows': config_rows + python_rows,
+                'python_env_rows': python_rows}
+
+    @dc.content
     def emwrap_config(**kwargs):
-        """ Configuration page: the environment (fixed), the config by layers
-        (effective = built-in + site, see ProcessingConfig.get_config_view)
-        and the site files (forms, workflows). Read-only for now. """
+        """ Configuration > EMwrap: the config by layers (effective =
+        built-in + site, see ProcessingConfig.get_config_view), with the
+        files of each layer (forms, workflows). Read-only for now. """
         if not dc.app.user.is_manager:
             raise Exception("Invalid access")
 
@@ -481,15 +497,7 @@ def register_content(dc):
             for row in effective['sections']['jobs']:
                 row['package'] = _find_package_for_job(row['name'], packages)
 
-        data = {'python_env_rows': python_env_rows(dc.app.instance_path),
-                'config_view': view, 'workflow_rows': [], 'form_rows': []}
-        try:
-            data['workflow_rows'] = ProcessingConfig.get_config_report()['workflow_rows']
-            data['form_rows'] = [r for r in ProcessingConfig.get_layer_rows()
-                                 if r['kind'] == 'form']
-        except Exception:
-            pass  # The error of the site config is shown in its layer
-        return data
+        return {'config_view': view}
 
     @dc.content
     def emwrap_workflow_overview(**kwargs):

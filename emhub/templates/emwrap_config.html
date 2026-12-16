@@ -1,59 +1,20 @@
-{# EMhub configuration (System > Configuration), in three levels:
-   - Environment: the Python environment and the variables read when EMhub
-     starts (changing them needs a restart).
-   - Configuration: the emwrap config by layers, Effective = Built-in + Site
-     (ProcessingConfig.get_config_view), each section as a table next to the
-     JSON of the layer (read-only ACE editor).
-   - Files: the site forms and the workflows.
-   Rows with a warning or an error come first. Read-only for now: editing the
-   site config and scripts (admins only) comes next. #}
-{% set bad = ['warning', 'error'] %}
-{% set badges = {'ok': 'mp-ok', 'warning': 'mp-warning', 'error': 'mp-danger'} %}
+{# Configuration > EMwrap: the emwrap config by layers, Effective = Built-in
+   + Site (ProcessingConfig.get_config_view). Each section of the selected
+   layer (programs, queues, jobs, packages, settings and its files: forms and
+   workflows) as a table next to the JSON of the layer (read-only ACE editor).
+   The environment (fixed when EMhub starts) is in Configuration > Environment
+   (emhub_environment.html). Rows with a warning or an error come first.
+   Read-only for now: editing the site config and scripts (admins only) comes
+   next. #}
 {% set view = config_view %}
 {% set effective, builtin, site = view.layers %}
 
-{% macro badge(status, label=None) -%}
-    <span class="mp-badge {{ badges.get(status, 'mp-neutral') }}">{{ label or status }}</span>
-{%- endmacro %}
-
-{% set env_rows = view.environment + python_env_rows %}
-{% set env_bad = env_rows|selectattr('status', 'in', bad)|list %}
-{% set ns = namespace(cfg_bad=0) %}
-{% for rows in effective.sections.values() %}{% set ns.cfg_bad = ns.cfg_bad + rows|selectattr('status', 'in', bad)|list|length %}{% endfor %}
-{% set ns.cfg_bad = ns.cfg_bad + (1 if site.error else 0) + (1 if builtin.error else 0) %}
-{% set forms_bad = form_rows|selectattr('status', 'in', bad)|list %}
-{% set wf_bad = workflow_rows|selectattr('parseError')|list %}
-{% set files_bad = forms_bad|length + wf_bad|length %}
-{% set levels = [('cfg', 'Configuration', ns.cfg_bad, 'The emwrap config by layers: built-in and site'),
-                 ('env', 'Environment', env_bad|length, 'Fixed when EMhub starts: changing it needs a restart'),
-                 ('files', 'Files', files_bad, 'Site forms and workflows')] %}
-
 <div class="container-fluid dashboard-content mp-page">
-    {% set title = "Configuration" %}
+    {% set title = "EMwrap" %}
     {% set about = "The emwrap configuration by layers: what is built in, what the site changes, and the result jobs run with." %}
     {% include 'include_header.html' %}
 
-    <div class="mp-tabs" role="tablist" aria-label="Configuration levels">
-        {% for key, label, nbad, hint in levels %}
-            <button type="button" class="cf-level{{ ' active' if loop.first }}" data-pane="{{ key }}" role="tab"
-                    aria-selected="{{ 'true' if loop.first else 'false' }}" title="{{ hint }}">
-                {{ label }}{% if nbad %} <span class="mp-tab-n mp-tab-bad" title="{{ nbad }} to check">{{ nbad }}</span>{% endif %}
-            </button>
-        {% endfor %}
-    </div>
-
-    <div class="mp-bar">
-        <input type="search" id="cf-search" class="form-control" placeholder="Filter the rows" aria-label="Filter the rows">
-        <span class="mp-small">Rows to check come first.</span>
-        <span class="mp-spacer"></span>
-        {% for row in python_env_rows if row.label in ['emhub', 'emwrap', 'emtools'] and row.details %}
-            <span class="mp-chip"><b>{{ row.label }}</b> {{ row.details.split('|')[0]|replace('Version:', '')|trim }}</span>
-        {% endfor %}
-        <button type="button" class="btn btn-light" onclick="window.location.reload()"><i class="fas fa-sync-alt mr-1"></i>Check again</button>
-    </div>
-
-    {# ---------------- Configuration: layers ---------------- #}
-    <div class="cf-pane" id="cf-cfg">
+    <div id="cf-cfg">
         <div class="cf-layers" role="tablist" aria-label="Config layers">
             {% macro layer_card(layer, icon, label, hint) %}
                 <button type="button" class="mp-panel mp-card cf-layer" data-layer="{{ layer.id }}" role="tab" title="{{ hint }}">
@@ -75,6 +36,8 @@
             <div class="mp-tabs" role="tablist" aria-label="Config sections" id="cf-section-tabs"></div>
             <span class="mp-spacer"></span>
             <label class="mp-small cf-siteonly"><input type="checkbox" id="cf-siteonly"> Site entries only</label>
+            <button type="button" class="btn btn-light btn-sm cf-reload" onclick="window.location.reload()"
+                    title="Read the config files again"><i class="fas fa-sync-alt mr-1"></i>Check again</button>
         </div>
 
         <div class="cf-split">
@@ -99,95 +62,12 @@
         </div>
     </div>
 
-    {# ---------------- Environment ---------------- #}
-    <div class="mp-panel mp-flush cf-pane" id="cf-env" hidden>
-        <div class="mp-scroll cf-scroll">
-            <table class="mp-table cf-filterable">
-                <thead><tr><th style="width: 18%">Option</th><th>Value</th><th style="width: 9%">Status</th><th style="width: 32%">Details</th></tr></thead>
-                <tbody>
-                {% for rows in [env_bad, env_rows|rejectattr('status', 'in', bad)|list] %}{% for row in rows %}
-                    <tr class="{{ 'mp-warn' if row.status in bad }}">
-                        <td class="mp-strong">{{ row.label }}</td>
-                        <td class="mp-mono" style="word-break: break-all">{{ row.value }}</td>
-                        <td>{{ badge(row.status, row.status_label) }}</td>
-                        <td class="mp-small">{{ row.details }}</td>
-                    </tr>
-                {% endfor %}{% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    {# ---------------- Files: site forms and workflows ---------------- #}
-    <div class="cf-pane" id="cf-files" hidden>
-        <div class="mp-tabs" role="tablist" aria-label="Files">
-            <button type="button" class="cf-files-tab active" data-files="forms">Site forms
-                <span class="mp-tab-n{{ ' mp-tab-bad' if forms_bad }}">{{ forms_bad|length if forms_bad else form_rows|length }}</span></button>
-            <button type="button" class="cf-files-tab" data-files="workflows">Workflows
-                <span class="mp-tab-n{{ ' mp-tab-bad' if wf_bad }}">{{ wf_bad|length if wf_bad else workflow_rows|length }}</span></button>
-        </div>
-        <div class="mp-panel mp-flush cf-files-pane" id="cf-files-forms">
-            {% if form_rows %}
-            <div class="mp-scroll cf-scroll-files">
-                <table class="mp-table cf-filterable">
-                    <thead><tr><th style="width: 26%">Form</th><th>Path</th><th style="width: 14%">Status</th><th style="width: 28%">Details</th></tr></thead>
-                    <tbody>
-                    {% for rows in [forms_bad, form_rows|rejectattr('status', 'in', bad)|list] %}{% for row in rows %}
-                        <tr class="{{ 'mp-warn' if row.status in bad }}">
-                            <td class="mp-mono">{{ row.name }}</td>
-                            <td class="mp-mono mp-small" style="word-break: break-all">{{ row.value }}</td>
-                            <td>{{ badge(row.status, row.status_label) }}</td>
-                            <td class="mp-small">{{ row.details }}</td>
-                        </tr>
-                    {% endfor %}{% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            {% else %}
-                <div class="mp-empty">No site forms. A form in the <span class="mp-mono">forms</span> folder of the site config is used for the job with its name, instead of the built-in one.</div>
-            {% endif %}
-        </div>
-        <div class="mp-panel mp-flush cf-files-pane" id="cf-files-workflows" hidden>
-            {% if workflow_rows %}
-            <div class="mp-scroll cf-scroll-files">
-                <table class="mp-table cf-filterable">
-                    <thead><tr><th style="width: 26%">Workflow file</th><th>Path</th><th style="width: 16%">Origin</th><th style="width: 90px"></th></tr></thead>
-                    <tbody>
-                    {% for rows in [wf_bad, workflow_rows|rejectattr('parseError')|list] %}{% for row in rows %}
-                        <tr class="{{ 'mp-warn' if row.parseError }}">
-                            <td class="mp-mono">{{ row.name }}</td>
-                            <td class="mp-mono mp-small" style="word-break: break-all">{{ row.path }}
-                                {% if row.parseError %}<div class="mp-small mp-danger cf-err">{{ row.parseError }}</div>{% endif %}</td>
-                            <td>{% if row.parseError %}{{ badge('error', 'Invalid JSON') }}{% endif %}
-                                {% if row.overrides %}<span class="mp-badge mp-warning">site override</span>
-                                {% elif row.category == 'site' %}<span class="mp-badge mp-accent">site</span>
-                                {% else %}<span class="mp-badge mp-neutral">built-in</span>{% endif %}</td>
-                            <td class="rw-actions">
-                                <button type="button" class="mp-ib" title="Edit the JSON" aria-label="Edit the JSON of {{ row.name }}"
-                                        data-workflow-id="{{ row.workflow_id }}" data-category="{{ row.category }}"
-                                        onclick="showWorkflowFile(this.dataset.workflowId, this.dataset.category)"><i class="far fa-edit"></i></button>
-                                <a class="mp-ib" title="Open the workflow" aria-label="Open the workflow {{ row.name }}"
-                                   href="{{ url_for_content('processing_tomo_workflows', workflow_id=row.workflow_id, category=row.category) }}"><i class="fas fa-external-link-alt"></i></a>
-                            </td>
-                        </tr>
-                    {% endfor %}{% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            {% else %}
-                <div class="mp-empty">No workflow files were found.</div>
-            {% endif %}
-        </div>
-    </div>
-    <div class="mp-empty" id="cf-nomatch" hidden>Nothing matches the filter.</div>
 </div>
 
 <div class="modal fade" id="workflow-modal" tabindex="-1" role="dialog" aria-hidden="true" data-backdrop="static" data-keyboard="false">
 </div>
 
 <style>
-    .cf-scroll { max-height: calc(100vh - 355px); }
-    .cf-scroll-files { max-height: calc(100vh - 340px); }
     .cf-layers { display: flex; align-items: stretch; gap: 8px; margin-bottom: 10px; }
     .cf-layer { flex: 1; min-width: 0; text-align: left; margin-bottom: 0; padding: 8px 12px; font: inherit; color: inherit; }
     .cf-layer.active { border-color: #9aa3f5; box-shadow: 0 0 0 1px #9aa3f5; }
@@ -196,9 +76,9 @@
     .cf-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .cf-sections { display: flex; align-items: center; gap: 8px; }
     .cf-sections .mp-tabs { margin-bottom: 8px; }
-    .cf-siteonly { margin-bottom: 8px; white-space: nowrap; }
+    .cf-siteonly, .cf-reload { margin-bottom: 8px; white-space: nowrap; }
     .cf-split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 10px;
-                height: max(260px, calc(100vh - 460px)); }
+                height: max(260px, calc(100vh - 380px)); }
     .cf-box { display: flex; flex-direction: column; min-height: 0; margin-bottom: 0; }
     .cf-fill { flex: 1; min-height: 0; overflow-y: auto; }
     .cf-rows th { position: sticky; top: 0; z-index: 1; }
@@ -210,69 +90,35 @@
     .cf-json-head { display: flex; align-items: center; gap: 6px; padding: 4px 2px 6px; }
     #cf-ace { border-radius: 6px; font-size: 12px; }
     #cf-layer-msg .mp-banner { margin: 4px 0 6px; }
-    .cf-err { white-space: normal; padding: 1px 6px; border-radius: 4px; margin-top: 3px; }
     html.emh-theme-dark .cf-rows tr.cf-sel td { background: rgba(89, 105, 255, .18); }
 </style>
 
 <script>
-    // ------------------------- Levels and filter -------------------------
-    function showConfigPane(key) {
-        $('.cf-level').each(function () {
-            var on = this.dataset.pane === key;
-            $(this).toggleClass('active', on).attr('aria-selected', on ? 'true' : 'false');
-        });
-        $('.cf-pane').prop('hidden', true);
-        $('#cf-' + key).prop('hidden', false);
-        if (key === 'cfg' && cfgAce) cfgAce.resize();
-        filterConfigRows();
-    }
-
-    function filterConfigRows() {
-        var pane = $('.cf-pane:not([hidden])');
-        if (pane.attr('id') === 'cf-cfg') {
-            renderConfigTable();
-            $('#cf-nomatch').prop('hidden', true);
-            return;
-        }
-        var text = ($('#cf-search').val() || '').toLowerCase();
-        var rows = pane.find('.cf-filterable:visible tbody tr');
-        var shown = 0;
-        rows.each(function () {
-            var match = !text || this.textContent.toLowerCase().indexOf(text) >= 0;
-            $(this).toggle(match);
-            if (match) shown++;
-        });
-        $('#cf-nomatch').prop('hidden', shown > 0 || !rows.length);
-    }
-
-    $('.cf-level').on('click', function () { showConfigPane(this.dataset.pane); });
-    $('#cf-search').on('input', filterConfigRows);
-    $('.cf-files-tab').on('click', function () {
-        var key = this.dataset.files;
-        $('.cf-files-tab').each(function () { $(this).toggleClass('active', this.dataset.files === key); });
-        $('.cf-files-pane').prop('hidden', true);
-        $('#cf-files-' + key).prop('hidden', false);
-        filterConfigRows();
-    });
-
     // ------------------------- Config layers -------------------------
     var cfgView = {{ config_view|tojson }};
+    // Site sections first (programs and queues: what a site sets up and
+    // edits), then the ones that usually come built in (jobs and packages),
+    // and the files of the layer (forms and workflows)
     var CFG_SECTIONS = [
-        {id: 'jobs', label: 'Jobs', value: 'Launcher'},
         {id: 'programs', label: 'Programs', value: 'Launcher'},
         {id: 'queues', label: 'Queues', value: 'Template, submit'},
+        {id: 'jobs', label: 'Jobs', value: 'Launcher'},
         {id: 'packages', label: 'Packages', value: 'Prefixes'},
-        {id: 'settings', label: 'Settings', value: 'Value'}
+        {id: 'settings', label: 'Settings', value: 'Value'},
+        {id: 'files', label: 'Files', value: 'Path'}
     ];
     var CFG_ORIGINS = {
         'builtin': ['mp-neutral', 'built-in', 'From the built-in config'],
         'site': ['mp-accent', 'site', 'Added by the site config'],
         'builtin+site': ['mp-warning', 'override', 'Built-in entry changed by the site config'],
-        'removed': ['mp-danger', 'removed', 'Built-in entry removed by the site config (null)']
+        'removed': ['mp-danger', 'removed', 'Built-in entry removed by the site config (null)'],
+        'files': {'builtin': 'Shipped with emwrap', 'site': 'In the site folder',
+                  'builtin+site': 'Site file used instead of the built-in one'}
     };
     var CFG_BADGES = {ok: 'mp-ok', warning: 'mp-warning', error: 'mp-danger'};
     var cfgAce = null;
-    var cfgState = {layer: 'effective', section: 'jobs', rows: []};
+    // file: the form or workflow shown in the editor instead of the layer JSON
+    var cfgState = {layer: 'effective', section: 'programs', rows: [], file: null};
 
     function cfgLayer(id) {
         return cfgView.layers.filter(function (l) { return l.id === id; })[0];
@@ -328,15 +174,11 @@
     function renderConfigTable() {
         var layer = cfgLayer(cfgState.layer);
         var sec = CFG_SECTIONS.filter(function (s) { return s.id === cfgState.section; })[0];
-        var text = ($('#cf-search').val() || '').toLowerCase();
         var siteOnly = cfgState.layer === 'effective' && $('#cf-siteonly').prop('checked');
         var withPackage = sec.id === 'jobs' && cfgState.layer === 'effective';
 
         var rows = (layer.sections[sec.id] || []).filter(function (r) {
-            if (siteOnly && r.origin === 'builtin') return false;
-            if (!text) return true;
-            return [r.name, r.value, r.details, r.origin, r.status_label, r.package || '']
-                .concat(r.flags).join(' ').toLowerCase().indexOf(text) >= 0;
+            return !(siteOnly && r.origin === 'builtin');
         });
         rows = rows.filter(cfgBad).concat(rows.filter(function (r) { return !cfgBad(r); }));
         cfgState.rows = rows;
@@ -347,8 +189,15 @@
             '<th style="width: 120px">Status</th></tr>');
         var html = '';
         rows.forEach(function (r, i) {
-            var origin = CFG_ORIGINS[r.origin] || ['mp-neutral', r.origin, ''];
+            var origin = (CFG_ORIGINS[r.origin] || ['mp-neutral', r.origin, '']).slice();
+            if (r.kind) origin[2] = CFG_ORIGINS.files[r.origin] || '';
             var flags = r.flags.map(function (f) { return ' ' + cfgBadge('mp-neutral', f); }).join('');
+            if (r.kind === 'workflow')
+                flags += ' <button type="button" class="mp-ib cf-wf-edit" title="Edit the workflow" aria-label="Edit the workflow ' +
+                         escapeHtml(r.name) + '"><i class="far fa-edit"></i></button>' +
+                         '<a class="mp-ib" title="Open the workflow" aria-label="Open the workflow ' + escapeHtml(r.name) +
+                         '" href="' + cfgWorkflowUrl + '&workflow_id=' + encodeURIComponent(r.workflow_id) +
+                         '&category=' + encodeURIComponent(r.category) + '"><i class="fas fa-external-link-alt"></i></a>';
             var details = [r.details, withPackage && r.package ? 'Menu: ' + r.package : '']
                 .filter(Boolean).join(' · ');
             html += '<tr data-row="' + i + '" class="' + (cfgBad(r) ? 'mp-warn' : '') + '">' +
@@ -365,7 +214,9 @@
 
         var empty = '';
         if (!rows.length && !layer.error)
-            empty = text ? 'Nothing matches the filter.' :
+            empty = sec.id === 'files' && cfgState.layer === 'site' ?
+                        'No site files. A form or a workflow in the forms or workflows folder of the site ' +
+                        'config is used instead of the built-in one with the same name.' :
                     siteOnly ? 'The site config does not change this section.' :
                     cfgState.layer === 'site' ? 'The site config does not change this section.' :
                     'No entries in this section.';
@@ -392,9 +243,10 @@
 
     function renderJson() {
         var layer = cfgLayer(cfgState.layer);
+        cfgState.file = null;
         var titles = {effective: 'Merged config (read-only)', builtin: 'Built-in config (read-only)',
                       site: layer.inline ? 'Inline EMWRAP_CONFIG (read-only)' : 'Site config'};
-        $('#cf-json-title').text(titles[layer.id]);
+        $('#cf-json-title').text(titles[layer.id]).attr('title', layer.file || '');
         $('#cf-json-badge').html(layer.error ? cfgBadge('mp-danger', 'Invalid') :
                                  layer.text ? cfgBadge('mp-neutral', 'read-only') : '');
         if (!cfgAce) return;
@@ -408,11 +260,43 @@
         }
     }
 
+    // A form or workflow file in the editor, instead of the layer JSON
+    function showConfigFile(row) {
+        var key = row.category + '/' + row.kind + '/' + row.name;
+        if (cfgState.file === key) return;
+        cfgState.file = key;
+        $('#cf-json-title').text(row.name).attr('title', row.value);
+        $('#cf-json-badge').html(cfgBadge('mp-neutral', 'read-only'));
+        cfgAce.setValue('', -1);
+        send_ajax_json("{{ url_for('api.get_emwrap_config_file') }}",
+                       {kind: row.kind, category: row.category, name: row.name},
+                       function (data) {
+                           if (cfgState.file !== key) return;  // another row since
+                           if (data.error) {
+                               $('#cf-json-badge').html(cfgBadge('mp-danger', 'Error', data.error));
+                               return;
+                           }
+                           cfgAce.setValue(data.file.text, -1);
+                           cfgAce.session.clearAnnotations();
+                           if (row.status === 'error') {
+                               var m = /line (\d+)/.exec(row.details || '');
+                               if (m) {
+                                   cfgAce.session.setAnnotations([{row: +m[1] - 1, column: 0,
+                                                                   text: row.details, type: 'error'}]);
+                                   cfgAce.scrollToLine(+m[1] - 1, true, false, function () {});
+                               }
+                           }
+                       });
+    }
+
     function selectConfigRow(i) {
         var row = cfgState.rows[i];
         $('#cf-tbody tr').removeClass('cf-sel');
         $('#cf-tbody tr[data-row="' + i + '"]').addClass('cf-sel');
-        if (cfgAce && row && row.find) {
+        if (!cfgAce || !row) return;
+        if (row.kind) return showConfigFile(row);
+        if (cfgState.file) renderJson();  // back to the layer JSON
+        if (row.find) {
             cfgAce.resize(true);  // measured, also before its first drawing
             cfgAce.find(row.find, {regExp: true, wrap: true, caseSensitive: true, start: {row: 0, column: 0}});
             cfgAce.scrollToLine(cfgAce.getSelectionRange().start.row, true, false, function () {});
@@ -437,9 +321,17 @@
         cfgState.section = this.dataset.section;
         renderSectionTabs();
         renderConfigTable();
+        if (cfgState.file) renderJson();
     });
     $('#cf-siteonly').on('change', renderConfigTable);
     $('#cf-tbody').on('click', 'tr', function () { selectConfigRow(+this.dataset.row); });
+    $('#cf-tbody').on('click', '.cf-wf-edit', function (e) {
+        e.stopPropagation();
+        var row = cfgState.rows[+$(this).closest('tr').data('row')];
+        showWorkflowFile(row.workflow_id, row.category);
+    });
+    $('#cf-tbody').on('click', 'a.mp-ib', function (e) { e.stopPropagation(); });
+    var cfgWorkflowUrl = "{{ url_for_content('processing_tomo_workflows') }}";
 
     $(function () {
         cfgAce = ace.edit('cf-ace');

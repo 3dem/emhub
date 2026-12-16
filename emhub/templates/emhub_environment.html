@@ -1,0 +1,43 @@
+{# Configuration > Environment: the Python environment and the variables read
+   when EMhub starts (EMWRAP_CONFIG, EMH_HOME, SCRIPTS): changing them needs a
+   restart. Rows with a warning or an error come first. The emwrap config
+   itself is in Configuration > EMwrap (emwrap_config.html). #}
+{% set bad = ['warning', 'error'] %}
+{% set badges = {'ok': 'mp-ok', 'warning': 'mp-warning', 'error': 'mp-danger'} %}
+{% set env_bad = environment_rows|selectattr('status', 'in', bad)|list %}
+
+<div class="container-fluid dashboard-content mp-page">
+    {% set title = "Environment" %}
+    {% set about = "Installation-wide settings, read when EMhub starts: changing them needs a restart." %}
+    {% include 'include_header.html' %}
+
+    <div class="mp-bar">
+        <span class="mp-spacer"></span>
+        {% for row in python_env_rows if row.label in ['emhub', 'emwrap', 'emtools'] and row.details %}
+            <span class="mp-chip"><b>{{ row.label }}</b> {{ row.details.split('|')[0]|replace('Version:', '')|trim }}</span>
+        {% endfor %}
+        <button type="button" class="btn btn-light" onclick="window.location.reload()"><i class="fas fa-sync-alt mr-1"></i>Check again</button>
+    </div>
+
+    <div class="mp-panel mp-flush" id="env-table">
+        <div class="mp-scroll env-scroll">
+            <table class="mp-table">
+                <thead><tr><th style="width: 18%">Option</th><th>Value</th><th style="width: 9%">Status</th><th style="width: 32%">Details</th></tr></thead>
+                <tbody>
+                {% for rows in [env_bad, environment_rows|rejectattr('status', 'in', bad)|list] %}{% for row in rows %}
+                    <tr class="{{ 'mp-warn' if row.status in bad }}">
+                        <td class="mp-strong">{{ row.label }}</td>
+                        <td class="mp-mono" style="word-break: break-all">{{ row.value }}</td>
+                        <td><span class="mp-badge {{ badges.get(row.status, 'mp-neutral') }}">{{ row.status_label or row.status }}</span></td>
+                        <td class="mp-small">{{ row.details }}</td>
+                    </tr>
+                {% endfor %}{% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<style>
+    .env-scroll { max-height: calc(100vh - 320px); }
+</style>
