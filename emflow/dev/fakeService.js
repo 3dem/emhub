@@ -1515,6 +1515,16 @@ export function createFakeService() {
       return { status: 0, errors: [] };
     },
 
+    // A view rendered by the host (a page in an iframe); EMhub gives the
+    // OTF dashboard of tomo projects
+    getHostViews: async () => [{
+      id: "demo",
+      label: "Dashboard",
+      title: "A view of the project rendered by the host",
+      url: "data:text/html," + encodeURIComponent(
+        '<p style="font: 14px sans-serif; padding: 16px">A page of the host, in an iframe.</p>'),
+    }],
+
     getContextMenuVisibilityPolicy: async () => ({
       open: true,
       browse: true,
