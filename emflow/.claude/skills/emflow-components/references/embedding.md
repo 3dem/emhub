@@ -96,7 +96,7 @@ shared default (fetch, no base url). VolumeViewer and Plot take a
   window/content resize, so the EMhub page does not scroll (`85vh` inside a
   modal). The shell template removes the `.dashboard-wrapper` min-height
   while the viewer is shown.
-- Volume viewers: `tomo_otf_dashboard.html` (`otfOrthoViewer`, the pane from
+- Volume viewers: `tomo_otf_view.html` (`otfOrthoViewer`, the pane from
   `resolve_table_view_pane` as `data` with its `viewerConfig` spread in the
   props, so the tomogram is the same view as in the project tables: slices
   and 3D planes, no 3D volume tab) and `processing_tomogram_card.html`
@@ -111,7 +111,7 @@ shared default (fetch, no base url). VolumeViewer and Plot take a
   (`.otf-viewer-body > .emflow-root { background: var(--background) }`). The
   theme button of the dashboard is not reachable while the tilt series
   window (a modal) is open, so the mounted viewers need no update.
-- Tilt series viewer: `tomo_otf_dashboard.html` (`otfViewer`, a `tiltSeries`
+- Tilt series viewer: `tomo_otf_view.html` (`otfViewer`, a `tiltSeries`
   pane of the `aligned-slices` action with the stack and the series STAR in
   the row cells; `otfViewStack`) mounts `TiltSeriesViewer` in the tilt
   series window's "Alignment & tomogram" tab with `fit` and `expandable`,

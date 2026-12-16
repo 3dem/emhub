@@ -1,0 +1,1363 @@
+{# On-the-fly CryoET view: the session trends and the tilt series of one
+   tilt analysis, refreshed while the session runs, with the windows they
+   open (tilt series, thresholds).  Rendered alone (content tomo_otf_view,
+   the Dashboard view of the project page) and as the base of the OTF page
+   (tomo_otf_dashboard.html), which adds the session header in the blocks
+   otf_top and otf_content.  The refreshed content is otf_content_id. #}
+
+{# The wrapper holds the page and the modal, so one class switches both
+   to dark mode. #}
+{# Styles first: the theme script and the plots read their variables. #}
+<style>
+/* Every colour that changes with the theme is a variable here; the light
+   values are the dashboard's own, the dark ones apply with .otf-dark.  The
+   status colours, the same in both, come from dc_tomo_otf.PALETTE. */
+.otf-page {
+    --otf-data: {{ palette.data }}; --otf-good: {{ palette.good }};
+    --otf-review: {{ palette.review }}; --otf-bad: {{ palette.bad }};
+    --otf-waiting: {{ palette.waiting }};
+    --otf-bg: transparent; --otf-surface: #fff; --otf-surface-alt: #eef1f3;
+    --otf-border: #dde2e6; --otf-ink: #2e2f39; --otf-muted: #64748b;
+    --otf-secondary: #6c757d; --otf-faint: #9aa4ab;
+    --otf-btn-border: #cfd6e4; --otf-hover: #eef3fb;
+    --otf-good-text: #1f8f3d; --otf-warn-text: #b45309;
+    --otf-plot-text: #444; --otf-grid: #eee; --otf-connector: #c9dcfb;
+    --otf-hint: #7fb0fe; --otf-neutral: #8b99a4;
+}
+.otf-page.otf-dark {
+    --otf-bg: #16181d; --otf-surface: #1f2229; --otf-surface-alt: #2a2e37;
+    --otf-border: #353a45; --otf-ink: #e4e7ec; --otf-muted: #9aa5b4;
+    --otf-secondary: #9aa5b4; --otf-faint: #7d8794;
+    --otf-btn-border: #414856; --otf-hover: #2a3242;
+    --otf-good-text: #2ec551; --otf-warn-text: #fbbf24;
+    --otf-plot-text: #aeb6c2; --otf-grid: #2c313a; --otf-connector: #34568c;
+}
+
+/* Kept local to the dashboard: these are data marks, not app chrome. */
+.otf-counter-value { font-size: 2rem; font-weight: 500; line-height: 1.05; }
+.otf-counter-label { font-size: .8rem; color: var(--otf-secondary); }
+.otf-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+/* Status shapes, the same as the plot markers: colour is never the only cue.
+   The dot's colour is set inline as both background and color. */
+.otf-shape-square { border-radius: 0; }
+.otf-shape-triangle { border-radius: 0; width: 10px; height: 9px;
+                      clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.otf-shape-diamond { border-radius: 0; width: 10px; height: 10px;
+                     clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.otf-shape-ring { background: transparent !important; box-shadow: inset 0 0 0 2px currentColor; }
+.otf-warn { color: var(--otf-warn-text); }
+.otf-stage-bar { height: 12px; background: var(--otf-surface-alt);
+                 border: 1px solid var(--otf-border); position: relative; overflow: hidden; }
+.otf-stage-fill { position: absolute; top: 0; bottom: 0; left: 0; }
+.otf-fingerprint { vertical-align: middle; }
+.otf-num { font-variant-numeric: tabular-nums; text-align: right; }
+.otf-sd { color: var(--otf-faint); font-size: .75rem; }
+.otf-row-link { cursor: pointer; }
+.otf-state-acquiring { color: var(--otf-good-text); }
+.otf-state-idle, .otf-state-ended { color: var(--otf-secondary); }
+.otf-state-stalled { color: var(--otf-bad); font-weight: 500; }
+.otf-state-unknown { color: var(--otf-faint); }
+/* The theme's muted text and light buttons are lavender; blue-grey here */
+.otf-page .text-muted { color: var(--otf-muted) !important; }
+.otf-counter-icon { font-size: 1.1rem; margin-right: .45rem; vertical-align: middle; }
+/* Summary card: counters, a divider, then the pipeline as a flow */
+.otf-summary { row-gap: .8rem; }
+.otf-counters { gap: 1.6rem; padding-right: 1.6rem; margin-right: 1.6rem;
+                border-right: 1px solid var(--otf-border); }
+.otf-flow { align-items: flex-start; min-width: 520px; }
+.otf-flow-step { flex: 1 1 0; min-width: 0; }
+.otf-flow-label { font-size: .78rem; color: var(--otf-secondary); white-space: nowrap;
+                  overflow: hidden; text-overflow: ellipsis; }
+.otf-flow-count { font-size: 1.05rem; white-space: nowrap; margin: 1px 0 4px;
+                  font-variant-numeric: tabular-nums; }
+.otf-flow-arrow { color: var(--otf-faint); font-size: .7rem; margin: 1.3rem .6rem 0; }
+.otf-flow .otf-stage-bar { height: 6px; }
+.otf-flow-failed { display: block; line-height: 1; margin-top: 3px; }
+/* Toggles: the selected option must be obvious, the others quiet */
+/* !important: bootstrap's .btn-outline-light.active is more specific */
+.otf-toggle .btn, .otf-theme-toggle { color: var(--otf-ink); background: var(--otf-surface);
+                                      border-color: var(--otf-btn-border); }
+.otf-toggle .btn:hover, .otf-theme-toggle:hover { background: var(--otf-hover); color: var(--otf-ink); }
+.otf-toggle .btn.active, .otf-toggle .btn.active:hover {
+    color: #fff !important; background: var(--otf-data) !important;
+    border-color: var(--otf-data) !important; }
+/* The theme button shows what it switches to */
+.otf-dark .otf-theme-to-dark, .otf-page:not(.otf-dark) .otf-theme-to-light { display: none; }
+.otf-why { color: var(--otf-muted); font-size: .8rem; }
+.otf-table td, .otf-table th { white-space: nowrap; }
+.otf-table-scroll { max-height: 75vh; overflow: auto; }
+.otf-sortable { cursor: pointer; user-select: none; }
+.otf-sortable:hover { color: var(--otf-data); }
+.otf-pager { margin-left: .75rem; font-size: .8rem; color: var(--otf-secondary); white-space: nowrap; }
+.otf-pager .btn { padding: 0 .45rem; line-height: 1.3; }
+.otf-sort-ind { font-size: .65rem; margin-left: .25rem; color: var(--otf-data); }
+/* The header row stays in view while the rows scroll under it.  A shadow
+   rather than the border, which a sticky cell does not keep. */
+.otf-table thead th { position: sticky; top: 0; z-index: 2; background: var(--otf-surface);
+                      border-bottom: 0; box-shadow: inset 0 -2px 0 var(--otf-border); }
+/* Stage dots: done, processing, failed, waiting; the shapes and colours of
+   the statuses */
+.otf-stage-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+                 margin-right: 3px; vertical-align: middle; }
+.otf-stage-done { background: var(--otf-data); }
+.otf-stage-processing { box-shadow: inset 0 0 0 2px var(--otf-waiting); }
+.otf-stage-failed { background: var(--otf-bad); border-radius: 0; }
+.otf-stage-waiting { box-shadow: inset 0 0 0 1.5px var(--otf-btn-border); }
+.otf-filmstrip { display: flex; overflow-x: auto; gap: 4px; padding-bottom: 4px; }
+.otf-thumb { flex: 0 0 auto; margin: 0; text-align: center; position: relative; }
+/* width auto: the img width/height attributes only give its proportions */
+.otf-thumb img { width: auto; }
+.otf-thumb img, .otf-thumb-missing { height: 84px; border: 2px solid transparent;
+                                     cursor: zoom-in; display: block; }
+.otf-thumb-missing { width: 118px; background: var(--otf-surface-alt); color: var(--otf-faint);
+                     font-size: .7rem; line-height: 80px; cursor: default; }
+.otf-thumb figcaption { font-size: .7rem; color: var(--otf-muted); }
+/* Selection: a checkbox per row and per tilt image, and the boxes that
+   select by status */
+.otf-select-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.1rem;
+                  font-size: .82rem; color: var(--otf-secondary); }
+.otf-select-bar label { margin: 0; cursor: pointer; white-space: nowrap; }
+.otf-select-bar input, .otf-table .otf-sel { cursor: pointer; vertical-align: middle; }
+.otf-select-bar .otf-count { color: var(--otf-faint); }
+.otf-select-summary { margin-left: auto; white-space: nowrap; }
+.otf-table td.otf-sel-cell, .otf-table th.otf-sel-cell { width: 28px; padding-right: 0; }
+tr.otf-deselected td:not(.otf-sel-cell) { opacity: .45; }
+.otf-tilt-sel { position: absolute; top: 5px; left: 5px; z-index: 1; cursor: pointer; }
+.otf-thumb-off img { opacity: .3; }
+/* Tilts used: left after curation, green once the tilt series is reviewed,
+   grey while not; the collected count in bold */
+.otf-final-reviewed { color: var(--otf-good-text); font-weight: 600; }
+.otf-final-pending { color: var(--otf-faint); }
+.otf-tilts-collected { font-weight: 600; }
+/* The tilt series opened last, to find the place again on coming back */
+tr.otf-row-last td { background: var(--otf-hover); }
+tr.otf-row-last td:first-child { box-shadow: inset 3px 0 0 var(--otf-data); }
+.otf-reviewed-by { color: var(--otf-faint); }
+/* Unticked by an accepted proposal (and not ticked again since) */
+.otf-auto-tag { display: none; position: absolute; top: 4px; right: 5px; z-index: 1;
+                font-size: .62rem; line-height: 1.3; padding: 0 3px; border-radius: 3px;
+                background: var(--otf-surface); color: var(--otf-ink); cursor: help; }
+.otf-thumb-auto .otf-auto-tag { display: block; }
+/* A tilt processing dropped: still shown, dimmed */
+.otf-thumb-dropped img { opacity: .45; border-style: dashed !important; }
+/* Hover is a light dashed hint; only the selection is solid blue */
+.otf-thumb-active img { outline: 2px dashed var(--otf-hint); outline-offset: -2px; }
+.otf-thumb-selected img { outline: 3px solid var(--otf-data); outline-offset: -3px;
+                          box-shadow: 0 0 0 2px var(--otf-data); }
+.otf-thumb-selected figcaption { color: var(--otf-data); font-weight: 600; }
+/* Tilt series window: wider than modal-xl, for the strips and the
+   selected tilt side by side */
+.modal-dialog.otf-modal-wide { max-width: min(1640px, 96vw); margin-top: .5rem; margin-bottom: .5rem; }
+/* Tilt series window tabs */
+.otf-tabs { margin-bottom: 12px; }
+.otf-tabs .nav-link { color: var(--otf-muted); padding: .4rem .9rem; }
+.otf-tabs .nav-link.active { color: var(--otf-ink); font-weight: 500; }
+.otf-dark .otf-tabs { border-color: var(--otf-border); }
+.otf-dark .otf-tabs .nav-link.active { background: var(--otf-surface); border-color: var(--otf-border)
+                                       var(--otf-border) var(--otf-surface); }
+.otf-dark .otf-tabs .nav-link:not(.active):hover { border-color: transparent; color: var(--otf-ink); }
+/* The aligned stack and the tomogram side by side */
+.otf-viewers { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start;
+               margin-top: 1rem; }
+/* Each viewer is its own framed panel, headed by the stage it shows and
+   the file it opens, so the two read apart */
+.otf-viewer-panel { min-width: 0; border: 1px solid var(--otf-border); border-radius: 8px;
+                    background: var(--otf-surface); overflow: hidden; }
+.otf-viewer-head { padding: .25rem .6rem; border-bottom: 1px solid var(--otf-border);
+                   background: var(--otf-surface-alt); }
+.otf-viewer-label { font-size: .62rem; font-weight: 600; text-transform: uppercase;
+                    letter-spacing: .05em; color: var(--otf-muted); }
+/* Only the file name, on one line; the full path is its tooltip */
+.otf-viewer-panel h6 { margin: 0; font-size: .66rem; line-height: 1.3; font-weight: 400;
+                       color: var(--otf-secondary); white-space: nowrap;
+                       overflow: hidden; text-overflow: ellipsis; }
+.otf-viewer-body { padding: .35rem; }
+/* The emflow viewer inside, rounded and inset from the panel border so it
+   does not look cut by it; mounted with the theme of the dashboard
+   (otfTheme), on the background of that emflow theme */
+.otf-viewer-body > .emflow-root { border-radius: 6px; overflow: hidden; padding: 4px 6px;
+                                  background: var(--background, #fff);
+                                  box-shadow: 0 0 0 1px var(--otf-border); }
+/* Both viewers (emflow, mounted to fill) fit the box they are given: this
+   height until otfFitViewers (tomo_otf_tiltseries.html) sets the room left
+   in the window, so neither needs scrolling */
+.otf-viewer-panel[data-viewer="stack"] { flex: 1 1 460px; max-width: 760px; }
+.otf-viewer-panel[data-viewer="tomogram"] { flex: 1 1 460px; }
+#otf-viewer-body-stack, #otf-viewer-body-tomogram { height: min(70vh, 720px); }
+/* Tomogram orthogonal sections; the lines mark the other two slices */
+/* Each figure's flex-grow is its image's width/height, so both images
+   are the same height */
+.otf-tilt-view { display: flex; gap: 10px; align-items: flex-start; }
+.otf-tilt-view figure { margin: 0; min-width: 0; }
+.otf-tilt-view figcaption { font-size: .75rem; color: var(--otf-muted); }
+.otf-tilt-view img { width: 100%; display: block; }
+.otf-zoomable { cursor: zoom-in; }
+/* A tilt image is shown as in 3dmod and in the tilt series viewer: its
+   first row at the bottom (y up).  The jpeg has the first row on top, so
+   only its display is turned; the CTF fit view is not an image of the
+   sample and stays as written. */
+.otf-thumb img, .otf-tilt-view img.otf-zoomable, .otf-lightbox img { transform: scaleY(-1); }
+/* Larger view of a tilt, over the tilt series window */
+.otf-lightbox { position: fixed; inset: 0; z-index: 1080; display: none;
+                align-items: center; justify-content: center;
+                background: rgba(10, 12, 16, .88); cursor: zoom-out; }
+.otf-lightbox.show { display: flex; }
+.otf-lightbox figure { margin: 0; text-align: center; }
+/* Filling the screen, proportions kept */
+.otf-lightbox img { width: 94vw; height: 88vh; object-fit: contain; display: block; margin: 0 auto; }
+.otf-lightbox figcaption { color: #e4e7ec; font-size: .85rem; margin-top: 10px; }
+.otf-ctf-caption { font-size: .75rem; color: var(--otf-muted); margin: 6px 0 0; }
+.otf-ctf-profile { width: 100%; height: 160px; }
+/* Height of the selected tilt's images, as a share of the screen */
+#otf-tilt-pane { --otf-pane-image: 32vh; }
+/* Short screens (laptops): a lower filmstrip and smaller tilt images, so the tilt series window fits */
+@media (max-height: 820px) {
+    .otf-thumb img, .otf-thumb-missing { height: 64px; }
+    .otf-thumb-missing { line-height: 60px; }
+    #otf-tilt-pane { --otf-pane-image: 24vh; }
+    .otf-ctf-profile { height: 120px; }
+}
+.otf-tooltip .tooltip-inner { max-width: 380px; text-align: left; }
+.otf-name { font-family: SFMono-Regular, Menlo, Consolas, monospace; color: var(--otf-ink); }
+.otf-legend .otf-dot { margin-left: .6rem; }
+/* What a card shows, in a small icon next to its title (its tooltip) */
+.otf-help { font-size: .8rem; color: var(--otf-faint); cursor: help; }
+.otf-help:hover { color: var(--otf-muted); }
+.otf-legend-line { display: inline-block; width: 18px; height: 0; margin: 0 .3rem 0 .9rem;
+                   border-top: 2px solid var(--otf-ink); vertical-align: middle; }
+@keyframes otf-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .3 } }
+.otf-state-acquiring .otf-dot { animation: otf-pulse 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+    .otf-state-acquiring .otf-dot { animation: none; }
+}
+
+/* Dark mode for the theme's own components, within the dashboard only */
+/* Out over the padding of emhub's container, content staying in place */
+.otf-dark { background: var(--otf-bg); color: var(--otf-ink); min-height: 100vh;
+            margin: 0 -15px; padding: 0 15px; }
+.otf-dark h1, .otf-dark h2, .otf-dark h3, .otf-dark h4, .otf-dark h5, .otf-dark h6,
+.otf-dark .breadcrumb-item.active { color: var(--otf-ink); }
+.otf-dark .card, .otf-dark .modal-content { background: var(--otf-surface);
+                                            color: var(--otf-ink); box-shadow: none; }
+.otf-dark .card-header, .otf-dark .modal-header { background: var(--otf-surface); }
+.otf-dark .card-header, .otf-dark .modal-header, .otf-dark .modal-content,
+.otf-dark .table td, .otf-dark .table th, .otf-dark .border-top {
+    border-color: var(--otf-border) !important; }
+.otf-dark .table { color: var(--otf-ink); }
+.otf-dark .table thead th { color: var(--otf-muted); }
+.otf-dark .table-hover tbody tr:hover { background: var(--otf-hover); color: var(--otf-ink); }
+.otf-dark .close { color: var(--otf-ink); text-shadow: none; }
+.otf-dark pre { background: var(--otf-surface-alt); color: var(--otf-ink); }
+.otf-dark .alert-info { background: #13324a; border-color: #1d4a6b; color: #b9dcf5; }
+.otf-dark .alert-warning { background: #3a2f0b; border-color: #5c4a10; color: #f5dd8c; }
+.otf-dark .alert-danger { background: #3d1418; border-color: #6b1f26; color: #f5b5bb; }
+/* Menus, selects and inputs (the Metrics menu, the Keep preset, the
+   configuration files, the threshold boxes) */
+.otf-dark .dropdown-menu { background: var(--otf-surface-alt); border-color: var(--otf-border); color: var(--otf-ink); }
+.otf-dark .dropdown-menu label, .otf-dark .dropdown-item { color: var(--otf-ink); }
+.otf-dark .dropdown-item:hover, .otf-dark .dropdown-menu label:hover { background: var(--otf-hover); }
+.otf-dark .custom-select, .otf-dark .form-control {
+    background-color: var(--otf-surface-alt); border-color: var(--otf-border); color: var(--otf-ink); }
+.otf-dark .custom-select {
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='4' height='5' viewBox='0 0 4 5'%3e%3cpath fill='%23c3cad4' d='M2 0L0 2h4zm0 5L0 3h4z'/%3e%3c/svg%3e"); }
+.otf-dark .custom-select:disabled, .otf-dark .form-control:disabled { background-color: var(--otf-surface); color: var(--otf-muted); }
+.otf-dark .custom-select option { background: var(--otf-surface-alt); color: var(--otf-ink); }
+/* Thresholds: unsaved changes */
+.otf-draft-dot { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%;
+                 background: var(--otf-review); margin-left: .35rem; vertical-align: middle; }
+.otf-draft-dot[hidden] { display: none; }
+.otf-config-table td { vertical-align: middle; border-top: none; padding: .15rem .3rem; }
+.otf-config-table td.otf-th-show-cell { width: 1.5rem; padding-right: 0; }
+.otf-config-table td:nth-child(2) { width: 1%; min-width: 25rem; white-space: nowrap; padding-right: 1.5rem; }
+.table.otf-config-table { width: auto !important; }
+.otf-config-group { font-size: .95rem; }
+.otf-config-table .otf-th-unit { white-space: nowrap; font-size: .8rem; }
+.otf-th-cells { white-space: nowrap; }
+.otf-th-field { display: inline-flex; align-items: center; margin-right: .75rem; }
+.otf-th-field-label { font-size: .75rem; margin-right: .3rem; }
+.otf-th-suffix { font-size: .8rem; margin-left: .3rem; }
+.otf-th-field:has(.otf-th-suffix) { margin-right: .4rem; }
+.otf-th-field input[type=number] { width: 4.2rem; height: 1.6rem; padding: .1rem .4rem; }
+/* Role, as the guides of the plots: target amber, reject red */
+.otf-th-role-target { color: var(--otf-warn-text); }
+.otf-th-role-reject { color: var(--otf-bad); }
+input.otf-th-role-target, input.otf-th-role-reject { font-weight: 600; }
+/* Over the inputs' own colour (also the dark one) */
+.otf-page input.form-control.otf-th-role-target { color: var(--otf-warn-text); }
+.otf-page input.form-control.otf-th-role-reject { color: var(--otf-bad); }
+/* State: default grey, changed and not saved yellow, saved green */
+.otf-th-state-default { background-color: rgba(173, 181, 189, .14) !important; border-color: #adb5bd !important; }
+.otf-th-state-draft { background-color: rgba(245, 158, 11, .20) !important; border-color: #f59e0b !important; }
+.otf-th-state-saved { background-color: rgba(46, 197, 81, .16) !important; border-color: #2ec551 !important; }
+input[type=checkbox].otf-th-state-draft { outline: 2px solid #f59e0b; }
+input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
+/* The legend of the states: labels, not boxes to tick */
+.otf-th-badge { display: inline-block; border: 1px solid; border-radius: .2rem;
+                padding: 0 .4rem; margin-left: .25rem; font-size: .72rem; cursor: default; }
+.otf-draft-bar { border: 1px solid; border-radius: .25rem; }
+.otf-draft-bar[hidden] { display: none; }
+.otf-config-notice { border: 1px solid; border-radius: .25rem; }
+.otf-config-notice[hidden] { display: none; }
+.otf-notice-success { color: #1e7b38; background: rgba(46, 197, 81, .14); border-color: #2ec551; }
+.otf-notice-info { color: var(--otf-ink); background: rgba(13, 110, 253, .10); border-color: #0d6efd; }
+.otf-dark .otf-notice-success { color: #8ee0a4; }
+/* The title of a strip and the boxes of its thresholds, in its top margin */
+.otf-strip-wrap { position: relative; margin-bottom: 4px; }
+.otf-strip-wrap[hidden] { display: none; }
+.otf-toggle-xs .btn { font-size: .7rem; padding: .1rem .45rem; line-height: 1.3; }
+/* The metrics shown, in the tilt series window */
+.otf-metrics-menu { font-size: .8rem; max-height: 60vh; overflow-y: auto; }
+.otf-metrics-menu label { display: flex; align-items: center; margin: 0; padding: .15rem .8rem; cursor: pointer;
+                          font-size: .8rem; line-height: 1.3; white-space: nowrap; }
+.otf-metrics-menu label:hover { background: rgba(13, 110, 253, .1); }
+.otf-metrics-menu input { margin-right: .5rem; }
+/* Folded: the title line only */
+.otf-strip-wrap.otf-strip-folded { height: 21px; margin-bottom: 2px; }
+.otf-strip-wrap.otf-strip-folded .otf-strip { display: none; }
+.otf-strip-wrap.otf-strip-folded .otf-strip-title { color: var(--otf-secondary); }
+.otf-strip-toggle { border: 0; background: transparent; padding: 0; margin-right: .6rem; font: inherit;
+                    color: inherit; cursor: pointer; pointer-events: auto; display: inline-flex;
+                    align-items: center; }
+.otf-strip-toggle:hover .otf-strip-title { text-decoration: underline; }
+.otf-strip-caret { display: inline-block; width: .9rem; color: var(--otf-secondary); font-size: 10px; }
+.otf-strip-head { position: absolute; top: 0; left: 18px; right: 12px; height: 21px; z-index: 2;
+                  display: flex; align-items: center; font-size: 11px; color: var(--otf-ink);
+                  white-space: nowrap; overflow: hidden; pointer-events: none; }
+.otf-th-ctl { display: inline-flex; align-items: center; margin-right: .5rem; pointer-events: auto; }
+.otf-th-ctl-label { margin-right: .2rem; font-size: 10px; }
+.otf-th-box { width: 2.6rem; height: 18px; font-size: 11px; padding: 0 .2rem; border: 1px solid;
+              border-radius: 2px; color: inherit; -moz-appearance: textfield; }
+.otf-th-box::-webkit-inner-spin-button, .otf-th-box::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.otf-th-step { height: 18px; width: 16px; padding: 0; line-height: 1; font-size: 12px; border: 1px solid #adb5bd;
+               background: transparent; color: inherit; border-radius: 2px; }
+.otf-th-step:hover { background: rgba(13, 110, 253, .12); }
+</style>
+
+<div class="otf-page" id="otf-page">
+<script>
+/* Dark mode.  The otf-dark class switches the CSS variables below.  Plotly
+   does not read CSS, so each plot is drawn by a function that reads the
+   theme, kept on its div, and the toggle calls them again.  Defined before
+   the content, whose plots are drawn as it loads. */
+(function(window, document, $) {
+    var page = document.getElementById('otf-page');
+    // A theme in the URL (the project page passes its own) wins over the
+    // one last chosen in the dashboard
+    var urlTheme = new URLSearchParams(window.location.search).get('theme');
+    var storedTheme = null;
+    try { storedTheme = window.localStorage.getItem('otfTheme'); } catch (e) {}
+    // Within EMhub the dashboard follows the theme of the content area (the
+    // switch of the top bar, emhSetPageTheme in emhub.js)
+    var emhTheme = typeof window.emhStoredTheme === 'function';
+    if (emhTheme) storedTheme = window.emhStoredTheme();
+    page.classList.toggle('otf-dark',
+        (!emhTheme && (urlTheme === 'dark' || urlTheme === 'light') ? urlTheme : storedTheme) === 'dark');
+
+    // The value of a theme variable, for Plotly, which does not read CSS
+    function otfCss(name) {
+        return window.getComputedStyle(page).getPropertyValue(name).trim();
+    }
+    // Transparent backgrounds let the card show through
+    function otfThemeLayout(layout) {
+        var grid = otfCss('--otf-grid');
+        var theme = {
+            paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+            font: {color: otfCss('--otf-plot-text')},
+            xaxis: {gridcolor: grid}, yaxis: {gridcolor: grid}
+        };
+        // Every axis of a figure with several panels (yaxis2, ...)
+        Object.keys(layout).forEach(function(k) {
+            if (/^[xy]axis\d+$/.test(k)) theme[k] = {gridcolor: grid};
+        });
+        return $.extend(true, theme, layout);
+    }
+    function otfPlot(div, draw) {
+        div.otfDraw = draw;
+        draw();
+    }
+
+    // The theme of the dashboard, for the emflow viewers mounted in it
+    // (theme: otfTheme()): emflow does not see the otf-dark class
+    window.otfTheme = function() {
+        return page.classList.contains('otf-dark') ? 'dark' : 'light';
+    };
+    window.otfCss = otfCss;
+    window.otfThemeLayout = otfThemeLayout;
+    window.otfPlot = otfPlot;
+    function otfRedraw() {
+        $(page).find('.js-plotly-plot').each(function() {
+            if (this.otfDraw) this.otfDraw();
+        });
+    }
+    if (emhTheme) {
+        // The button switches the theme of the whole content area; the plots
+        // are drawn again on every change of it (also from the top bar)
+        $(window).off('emh:themechange.otf').on('emh:themechange.otf', function(e, theme) {
+            if (!document.body.contains(page)) return;
+            if (page.classList.contains('otf-dark') === (theme === 'dark')) return;
+            page.classList.toggle('otf-dark', theme === 'dark');
+            otfRedraw();
+        });
+        window.otfToggleTheme = function() { window.emhToggleTheme(); };
+    } else {
+        window.otfToggleTheme = function() {
+            var dark = page.classList.toggle('otf-dark');
+            try { window.localStorage.setItem('otfTheme', dark ? 'dark' : 'light'); } catch (e) {}
+            // A reload keeps this choice, not the theme the page was opened with
+            if (urlTheme) {
+                var url = new URL(window.location.href);
+                url.searchParams.set('theme', dark ? 'dark' : 'light');
+                window.history.replaceState(window.history.state, '', url);
+            }
+            otfRedraw();
+        };
+    }
+
+    /* The selection: tilt series and tilts taken out of the session.  It
+       lives here, outside the refreshed content (and before it, which
+       uses it as it loads), so a refresh cannot undo a
+       click; the content seeds it once from what is stored in the project,
+       and every change is saved there shortly after. */
+    /* Where the user was: the tilt series opened last, marked in the table
+       and the trends when coming back, and the tilt selected in each tilt
+       series, opened again with it.  Kept in this browser per entry and
+       tilt analysis job, so a reload keeps them too.  Here, as the content
+       uses it as it loads. */
+    var OTF_NAV_KEY = 'otfNav:' + {{ (source|dictsort|map('join', '=')|join('&'))|tojson }} + ':' + {{ job_id|tojson }};
+    window.otfNav = (function() {
+        try { return $.extend({last: null, tilts: {}}, JSON.parse(localStorage.getItem(OTF_NAV_KEY))); }
+        catch (e) { return {last: null, tilts: {}}; }
+    })();
+    window.otfSaveNav = function() {
+        try { localStorage.setItem(OTF_NAV_KEY, JSON.stringify(otfNav)); } catch (e) {}
+    };
+    var otfSel = null, otfSaveTimer = null, otfSaveState = '';
+    window.otfSelection = function(stored) {
+        if (otfSel === null && stored) {
+            otfSel = {deselected: new Set(stored.deselected || []),
+                      excludedTilts: $.extend({}, stored.excludedTilts || {}),
+                      proposedTilts: $.extend({}, stored.proposedTilts || {}),
+                      reviewed: $.extend({}, stored.reviewed || {})};
+        }
+        return otfSel;
+    };
+    // Kept here and shown again by each refreshed content
+    function otfSetSaveState(state) {
+        otfSaveState = state;
+        $('.otf-save-state').text({saving: 'saving…', saved: 'saved', error: 'not saved'}[state] || '')
+            .toggleClass('text-danger', state === 'error');
+    }
+    window.otfRedrawSaveState = function() { otfSetSaveState(otfSaveState); };
+    window.otfSetSaveState = otfSetSaveState;
+    /* Store the selection in the tilt analysis job, with an export (a
+       subset made from it) to record if given. */
+    function otfPostSelection(exportRecord) {
+        otfSetSaveState('saving');
+        var attrs = $.extend({}, {{ source|tojson }}, {job_id: {{ job_id|tojson }},
+                     deselected: Array.from(otfSel.deselected),
+                     excludedTilts: otfSel.excludedTilts, proposedTilts: otfSel.proposedTilts,
+                     reviewed: Object.keys(otfSel.reviewed)});
+        if (exportRecord) attrs['export'] = exportRecord;
+        send_ajax_json(Api.urls.tomo_otf_save_selection, attrs,
+                       function(data) {
+                           if (data.error) { otfSetSaveState('error'); showError(data.error); }
+                           else otfSetSaveState('saved');
+                       },
+                       function() { otfSetSaveState('error'); });
+    }
+    window.otfSaveSelectionNow = function(exportRecord) {
+        window.clearTimeout(otfSaveTimer);
+        otfPostSelection(exportRecord);
+    };
+    window.otfSelectionChanged = function() {
+        if (window.otfRenderSelection) window.otfRenderSelection();
+        otfSetSaveState('saving');
+        window.clearTimeout(otfSaveTimer);
+        otfSaveTimer = window.setTimeout(function() { otfPostSelection(); }, 600);
+    };
+
+    /* The thresholds.  The content brings them as saved in the tilt
+       analysis job's tilt_qc_config.json (otfSetConfig); changes made here,
+       in the Thresholds window or by dragging a guide in a tilt series
+       window, are kept apart (otfDraft, {key: {field: value}}), sent with
+       every request so the page is judged with them, and written to the
+       file only by Save configuration file.  Here, as the content calls
+       otfSetConfig while it loads. */
+    var otfCfg = null, otfCfgCanEdit = false, otfDraft = {}, otfDraftTimer = null;
+    function otfThGet(th, key, field) {
+        var v = th ? th[key] : undefined;
+        return (field === null || field === undefined) ? v : (v || {})[field];
+    }
+    function otfThFields() {
+        var out = [];
+        (otfCfg ? otfCfg.groups : []).forEach(function(g) { out = out.concat(g.fields); });
+        // The plots shown, which are kept and saved the same way
+        return out.concat(otfCfg ? (otfCfg.displayFields || []) : []);
+    }
+    // A threshold as shown: in the field's unit, 'off' when not used
+    function otfThText(v, f) {
+        if (v === null || v === undefined) return 'off';
+        if (typeof v === 'boolean') return v ? 'on' : 'off';
+        return Number((v * f.scale).toPrecision(4)) + (f.unit ? ' ' + f.unit : '');
+    }
+    window.otfThGet = otfThGet;
+    window.otfThFields = otfThFields;
+    window.otfThText = otfThText;
+    window.otfConfigState = function() {
+        return {cfg: otfCfg, draft: otfDraft, canEdit: otfCfgCanEdit};
+    };
+    window.otfSetConfig = function(cfg, canEdit) {
+        otfCfg = cfg;
+        otfCfgCanEdit = !!canEdit;
+        otfRenderDraft();
+        if (window.otfRenderThresholds) window.otfRenderThresholds(false);
+    };
+    // The threshold in use: the unsaved change, else the saved value
+    window.otfThreshold = function(key, field) {
+        var d = otfThGet(otfDraft, key, field);
+        return d !== undefined ? d : otfThGet(otfCfg && otfCfg.saved, key, field);
+    };
+    /* quiet: nothing to judge again (which plots are shown): only listed
+       as a change, the tilt series window shows it itself */
+    window.otfSetThreshold = function(key, field, value, quiet) {
+        if (!otfCfg) return;
+        var saved = otfThGet(otfCfg.saved, key, field);
+        if (field === null || field === undefined) {
+            if (value === saved) delete otfDraft[key]; else otfDraft[key] = value;
+        } else {
+            var d = otfDraft[key] = $.extend({}, otfDraft[key]);
+            if (value === saved) delete d[field]; else d[field] = value;
+            if (!Object.keys(d).length) delete otfDraft[key];
+        }
+        if (quiet) otfRenderDraft(); else otfThresholdsChanged();
+    };
+    // Replace every unsaved change (e.g. by the values of a file)
+    window.otfSetDraft = function(draft) {
+        otfDraft = draft || {};
+        otfThresholdsChanged(true);
+    };
+    window.otfHasDraft = function() { return Object.keys(otfDraft).length > 0; };
+    window.otfDraftParam = function() {
+        return Object.keys(otfDraft).length ? JSON.stringify(otfDraft) : '';
+    };
+    /* Judge the page again with the thresholds: the content, and the tilt
+       series window if it is open.  Shortly after, so typing a number or
+       dragging does not send a request per step. */
+    function otfThresholdsChanged(now) {
+        otfRenderDraft();
+        window.clearTimeout(otfDraftTimer);
+        otfDraftTimer = window.setTimeout(function() {
+            if (window.otfRefresh) window.otfRefresh();
+            if (window.otfReloadTiltSeries) window.otfReloadTiltSeries();
+            if (window.otfRenderThresholds) window.otfRenderThresholds(false);
+        }, now ? 0 : 500);
+    }
+    window.otfThresholdsChanged = otfThresholdsChanged;
+    // What changed and how, in the Thresholds window's bar
+    function otfRenderDraft() {
+        var changes = [];
+        otfThFields().forEach(function(f) {
+            var d = otfThGet(otfDraft, f.key, f.field);
+            if (d === undefined) return;
+            changes.push(f.name + ': ' + otfThText(otfThGet(otfCfg.saved, f.key, f.field), f) +
+                         ' \u2192 ' + otfThText(d, f));
+        });
+        var any = changes.length > 0;
+        otfPaintThresholds();
+        $('.otf-draft-dot').prop('hidden', !any);
+        $('.otf-draft-bar').each(function() {
+            var $bar = $(this).prop('hidden', !any).empty();
+            if (!any) return;
+            // In the Thresholds window, whose footer discards or saves them
+            $bar.append($('<small></small>').append($('<b></b>').text('Changed, not saved: '))
+                        .append(document.createTextNode(changes.join(' \u00b7 '))));
+        });
+    }
+    window.otfRenderDraft = otfRenderDraft;
+    /* The state of a threshold, as its input shows it: 'draft' changed and
+       not saved (yellow), 'saved' saved and not the default (green),
+       'default' (grey). */
+    function otfThState(key, field) {
+        if (!otfCfg) return 'default';
+        if (otfThGet(otfDraft, key, field) !== undefined) return 'draft';
+        return otfThGet(otfCfg.saved, key, field) !== otfThGet(otfCfg.defaults, key, field)
+               ? 'saved' : 'default';
+    }
+    // Every threshold input of the page and its windows ([data-key][data-field])
+    function otfPaintThresholds() {
+        $('.otf-th-input[data-key]').each(function() {
+            var field = this.dataset.field === 'None' || this.dataset.field === '' ? null : this.dataset.field;
+            var st = otfThState(this.dataset.key, field);
+            $(this).removeClass('otf-th-state-default otf-th-state-draft otf-th-state-saved')
+                   .addClass('otf-th-state-' + st)
+                   .attr('title', (function(el) {
+                       var f = {scale: Number(el.dataset.scale) || 1, unit: el.dataset.unit || ''};
+                       return {draft: 'Changed, not saved', saved: 'Saved', 'default': 'Default'}[st] +
+                           ' · saved: ' + otfThText(otfThGet(otfCfg && otfCfg.saved, el.dataset.key, field), f) +
+                           ' · default: ' + otfThText(otfThGet(otfCfg && otfCfg.defaults, el.dataset.key, field), f);
+                   })(this));
+        });
+    }
+    window.otfPaintThresholds = otfPaintThresholds;
+
+})(window, document, window.jQuery);
+</script>
+
+<div class="container-fluid dashboard-content">
+
+    {# The page around the view (the OTF page: its header) #}
+    {% block otf_top %}{% endblock %}
+
+    {# Messages that must outlive the 30 s refresh of the content below #}
+    <div id="otf-messages"></div>
+
+    <div id="otf-dashboard-content">
+        {% block otf_content %}{% include 'tomo_otf_view_content.html' %}{% endblock %}
+    </div>
+
+</div>
+
+<script>
+(function(window, document, $, undefined) {
+"use strict";
+
+    // What the dashboard shows: {entry_id: ...} or {session_id: ...}
+    var OTF_SOURCE = {{ source|tojson }};
+    // The tilt analysis job shown (several dashboards may share a project)
+    var OTF_JOB_ID = {{ job_id|tojson }};
+    // The alignment and reconstruction jobs asked for ('' for the newest)
+    var OTF_ALIGN_JOB = {{ align_job|tojson }};
+    var OTF_TOMO_JOB = {{ tomo_job|tojson }};
+    var OTF_ROOT = {{ processing_path|tojson }};
+    var OTF_REFRESH_MS = {{ refresh_seconds }} * 1000;
+    // The content refreshed: the view alone, or with the OTF page header
+    var OTF_CONTENT_ID = {{ otf_content_id|tojson }};
+    var OTF_MODAL = '#otf-tiltseries-modal';
+    var otfTimer = null;
+
+    /* The view stays in the page until EMhub loads other content in its
+       place; then its timer and document listeners must stop acting (a
+       later view has its own). */
+    var OTF_PAGE = document.getElementById('otf-page');
+    function otfAlive() { return document.contains(OTF_PAGE); }
+
+    /* Plotly keeps a window resize listener per plot, so replacing the html
+       alone leaks every plot on each refresh; purge them first.  An open
+       tooltip lives in <body> and would outlive its target. */
+    function otfClear($el) {
+        $el.find('.js-plotly-plot').each(function() { Plotly.purge(this); });
+        $el.find('[data-toggle="tooltip"]').tooltip('dispose');
+        return $el.empty();
+    }
+
+    /* Requests are not cancelled, so a slow one (the timer's) can come back
+       after a newer one (a click); only the latest per target is shown. */
+    var otfLatest = {};
+    function otfReplace(selector, ajaxContent, showModal) {
+        var seq = otfLatest[selector] = (otfLatest[selector] || 0) + 1;
+        ajaxContent.done(function(html) {
+            if (seq !== otfLatest[selector]) return;
+            // A refresh must not throw the reader back to the top of the table
+            var scroll = $(selector).find('#otf-table-scroll').scrollTop();
+            var $el = otfClear($(selector));
+            $el.html(html);
+            if (scroll) $el.find('#otf-table-scroll').scrollTop(scroll);
+            if (showModal) {
+                $el.modal('show');
+                // Shown again (a threshold changed, another order): the
+                // focus went with the old content; give it to the window,
+                // so Escape and the keys keep working
+                if (!$.contains($el[0], document.activeElement)) $el.trigger('focus');
+            }
+        });
+        ajaxContent.fail(function() {
+            if (seq === otfLatest[selector]) ajax_request_failed.apply(this, arguments);
+        });
+    }
+
+    /* Refresh only the inner content, so scroll position and the open
+       detail panel survive. Plotly is re-drawn by the inner template. */
+    function otfRefresh() {
+        if (!otfAlive()) { otfStop(); return; }
+        var content = get_ajax_content(OTF_CONTENT_ID,
+                                       $.extend({}, OTF_SOURCE, {job_id: OTF_JOB_ID,
+                                        align_job: OTF_ALIGN_JOB, tomo_job: OTF_TOMO_JOB,
+                                        sort: window.otfSort || 'worst',
+                                        filter: window.otfFilter || 'all',
+                                        page: window.otfPage || 1,
+                                        otf_draft: otfDraftParam()}));
+        otfReplace('#otf-dashboard-content', content, false);
+    }
+
+    function otfStart() {
+        if (otfTimer === null)
+            otfTimer = window.setInterval(otfRefresh, OTF_REFRESH_MS);
+    }
+
+    function otfStop() {
+        if (otfTimer !== null) {
+            window.clearInterval(otfTimer);
+            otfTimer = null;
+        }
+    }
+
+    /* A dashboard left open on a screen in the microscope room should not
+       keep polling when the tab is hidden, and should catch up at once when
+       it comes back. */
+    document.addEventListener('visibilitychange', function() {
+        if (!otfAlive()) return;
+        if (document.hidden) {
+            otfStop();
+        } else {
+            otfRefresh();
+            otfStart();
+        }
+    });
+
+    window.otfRefresh = otfRefresh;
+    /* A new order or filter starts again from the first page */
+    window.otfSetSort = function(sort) {
+        window.otfSort = sort;
+        otfSetPage(1);
+    };
+    window.otfSetFilter = function(filter) {
+        window.otfFilter = filter;
+        otfSetPage(1);
+    };
+    function otfSetPage(page) {
+        window.otfPage = page;
+        $('#otf-table-scroll').scrollTop(0);
+        otfRefresh();
+    }
+    window.otfSetPage = otfSetPage;
+    window.otfShowTiltSeries = function(tomoName, order) {
+        otfNav.last = tomoName;
+        otfSaveNav();
+        var content = get_ajax_content('tomo_otf_tiltseries',
+                                       $.extend({}, OTF_SOURCE, {job_id: OTF_JOB_ID,
+                                        align_job: OTF_ALIGN_JOB, tomo_job: OTF_TOMO_JOB,
+                                        tomo_name: tomoName,
+                                        order: order || 'angle',
+                                        otf_draft: otfDraftParam()}));
+        otfReplace(OTF_MODAL, content, true);
+    };
+    // Judged again (a threshold changed), if the window is open
+    window.otfReloadTiltSeries = function() {
+        if ($(OTF_MODAL).hasClass('show') && window.otfTsShown)
+            otfShowTiltSeries(otfTsShown.name, otfTsShown.order);
+    };
+
+    /* The strips are drawn while the modal is still hidden, so Plotly sizes
+       them to its 700px default; fit them once the modal is laid out. */
+    $(OTF_MODAL).on('shown.bs.modal', function() {
+        $(this).find('.js-plotly-plot').each(function() {
+            Plotly.Plots.resize(this);
+        });
+    });
+    // Back in the overview: bring the row of the tilt series into view
+    $(OTF_MODAL).on('hidden.bs.modal', function() {
+        window.otfFolded = null;    // the next one opens unfolded
+        if (window.otfMarkLastOpened) otfMarkLastOpened(true);
+    });
+
+    /* Keys in the tilt series window go to its filmstrip (otfTiltKey, set
+       by the window), also while the larger view of a tilt is open, unless
+       typing in a field */
+    document.addEventListener('keydown', function(e) {
+        if (!otfAlive() || !window.otfTiltKey || !$(OTF_MODAL).hasClass('show')) return;
+        // Not while typing or moving a slider
+        if (e.altKey || e.ctrlKey || e.metaKey ||
+            $(e.target).is('input:not([type=checkbox]), select, textarea, [contenteditable]')) return;
+        // A focused box or button already acts on Space and Enter itself
+        if ((e.key === ' ' || e.key === 'Enter') && $(e.target).is('input, button, a')) return;
+        if (otfTiltKey(e.key, $lightbox.hasClass('show'))) e.preventDefault();
+    });
+
+    /* A tomogram as orthogonal sections at one scale: the Z section, the Y
+       section above it (same X) and the X section beside it (same Y, made
+       upright by the server), with lines on each marking where the other
+       two are. */
+    function otfOrthoViewer($body, pane, voxel) {
+        var d = pane.dimensions;
+        // emflow VolumeViewer; it unmounts by itself when the panel is replaced.
+        // It fits its sections to the height of the box (fill), as the tilt
+        // series viewer beside it, so neither needs scrolling.
+        // The same view as the tomograms of the project tables: the config
+        // sent with the pane (viewerConfig, EMhub's TOMOGRAM_VIEWER_CONFIG:
+        // slices and 3D planes, no 3D volume tab), the slice images of the
+        // pane, and from the server only the crops of a zoomed view and the
+        // volume of the 3D planes when it is turned on (the loader).
+        EMFlow.mount('VolumeViewer', {
+            container: $body[0], fill: true, theme: otfTheme(),
+            loader: EMFlow.DataLoader.emhub(),
+            props: $.extend({}, pane.viewerConfig, {
+                height: 'fill',
+                data: $.extend({}, pane, {voxelSize: voxel || pane.voxelSize || null}),
+                info: 'Volume dimensions (X × Y × Z): ' + d.join(' × ') + ' voxels' +
+                      (voxel ? ' at ' + voxel.toFixed(2) + ' Å' : '') + '.'
+            })
+        });
+    }
+
+    // The stage each viewer panel shows, as the stage labels of the page
+    var OTF_VIEWER_LABELS = {stack: 'Tilt series alignment', tomogram: 'Tomogram reconstruction'};
+
+    /* Load a viewer into its own panel inside the given container.  The
+       content comes from the same pane endpoint as the project table view.
+       done($panel) is called once it is drawn. */
+    function otfViewer(into, kind, attrs, opts, done) {
+        opts = opts || {};
+        var bodyId = 'otf-viewer-body-' + kind;
+        var $head = $('<div class="otf-viewer-head"></div>')
+            .append($('<div class="otf-viewer-label"></div>').text(OTF_VIEWER_LABELS[kind] || ''))
+            .append('<h6></h6>');
+        var $panel = $('<div class="otf-viewer-panel"></div>').attr('data-viewer', kind)
+            .append($head)
+            .append($('<div class="otf-viewer-body"></div>').attr('id', bodyId)
+                    .html('<small class="text-muted">Loading…</small>'))
+            .appendTo($(into));
+        attrs.root = OTF_ROOT;
+        attrs.pointerClass = 'tomograms';
+        send_ajax_json(Api.urls.resolve_table_view_pane, attrs, function(data) {
+            var pane = data.paneContent;
+            if (!$.contains(document, $panel[0])) return;     // window replaced meanwhile
+            if (!pane) {
+                $panel.remove();
+                showError(data.error || 'Could not load viewer content.');
+                return;
+            }
+            var title = pane.title || '';
+            $panel.find('h6').text(title.split('/').pop()).attr('title', title);
+            var $body = $('#' + bodyId).empty();
+            if (pane.kind === 'imageSlider' && pane.axes && pane.dimensions &&
+                    pane.axes.x && pane.axes.y && pane.axes.z) {
+                otfOrthoViewer($body, pane, opts.voxel);
+            } else if (pane.kind === 'tiltSeries') {
+                // emflow TiltSeriesViewer (as the Slices of the project's
+                // tilt series grid), fitted to its box, with an expand
+                // button to the whole window; it unmounts by itself when replaced
+                // (fill: the emflow shell takes the box height, else fit has
+                // no height to fill and the image shrinks to its minimum)
+                EMFlow.mount('TiltSeriesViewer', {container: $body[0], fill: true, theme: otfTheme(),
+                             props: {content: pane, fit: true, expandable: true}});
+            } else if (pane.kind === 'imageSlider') {
+                new ImageSliderCard(bodyId, pane.slices, {slider_prefix: pane.sliderPrefix || ''});
+            } else if (pane.kind === 'text') {
+                $body.append($('<pre class="small" style="max-height: 60vh; overflow: auto"></pre>')
+                             .text(pane.text));
+            } else {
+                $body.append($('<small class="text-muted"></small>').text(pane.message || ''));
+            }
+            if (done) done($panel);
+        }, function() {
+            $('#' + bodyId).html('<small class="text-muted">Could not load the viewer.</small>');
+        });
+    }
+
+    /* Create subset: launch an EMwrap subset job (create_tomo_subset, as
+       the table viewer) from the tilt series the analysis is of, with the
+       selected ones in it and without their excluded tilts, then store the
+       selection with the export.  The result stays above the content. */
+    var otfSubsetBusy = false;    // the refreshed content asks, see otfIsSubsetBusy
+    window.otfIsSubsetBusy = function() { return otfSubsetBusy; };
+    window.otfCreateSubset = function() {
+        var sel = otfSelection();
+        if (!sel || otfSubsetBusy) return;
+        var question = $('<div></div>')
+            .append($('<p></p>').text('Launch an EMwrap subset job from the tilt series of ' +
+                                      'this analysis with this selection:'))
+            .append($('<p class="font-weight-bold"></p>').text($('#otf-select-summary').text()))
+            .append($('<p class="mb-0"></p>').text('Tilt series not motion corrected yet are left ' +
+                                                   'out. The selection and this export are recorded ' +
+                                                   'in ' + OTF_JOB_ID + '/otf_selection.json.'));
+        // emhub's confirmation window, as elsewhere in emhub
+        function busy(on) {
+            otfSubsetBusy = on;
+            $('.otf-create-subset').prop('disabled', on);
+        }
+        confirm('Create subset', question.html(), 'Cancel', 'Create subset', function() {
+            var input = window.otfSubsetInput;
+            if (!input) { showError('There is no motion correction output to make a subset from yet.'); return; }
+            var inStar = new Set(input.names);
+            var selected = {};      // name -> excluded movie indices
+            input.names.forEach(function(name) {
+                if (!sel.deselected.has(name)) selected[name] = sel.excludedTilts[name] || [];
+            });
+            var names = Object.keys(selected);
+            if (!names.length) {
+                showError('None of the selected tilt series is in the motion correction output yet');
+                return;
+            }
+            var skipped = (window.otfAllSeries || []).map(function(t) { return t.name; })
+                .filter(function(name) { return !inStar.has(name) && !sel.deselected.has(name); });
+            busy(true);
+            send_ajax_json(Api.urls.create_tomo_subset,
+                           $.extend({}, OTF_SOURCE, {root: OTF_ROOT, starPath: input.star,
+                            pointerClass: 'TiltSeries', subsetItems: names, excludeTilts: selected}),
+                           function(data) {
+                               busy(false);
+                               var r = data.subsetResult;
+                               if (!r) { showError(data.error || 'Could not create the subset.'); return; }
+                               otfSaveSelectionNow({inputSet: input.star, selected: selected,
+                                                    deselected: Array.from(sel.deselected).sort(),
+                                                    skipped: skipped, jobId: r.jobId});
+                               var text = r.message + ' from ' + r.sourceFile + '.' +
+                                   (skipped.length ? ' Not motion corrected yet, left out: ' +
+                                    skipped.join(', ') + '.' : '');
+                               $('<div class="alert alert-success alert-dismissible py-2 mb-3"></div>')
+                                   .append($('<small></small>').text(text))
+                                   .append('<button type="button" class="close py-1" data-dismiss="alert">&times;</button>')
+                                   .prependTo('#otf-messages');
+                           },
+                           function() { busy(false); ajax_request_failed.apply(this, arguments); });
+        });
+    };
+
+    /* Propose exclusions: of the tilts the curation rule leaves out (the
+       content brings them, otfProposalInputs), those of the selected tilt
+       series (the selection as it is here, saved or not) that are not out
+       already, nor were proposed before.  Accepted, they are unticked like
+       any other and remembered as proposed (proposedTilts), so one ticked
+       again stays.  Tilt series are never deselected; those keeping too few
+       tilts are listed. */
+    var OTF_PROPOSAL_LABELS = {{ (proposalLabels or {})|tojson }};
+    function otfProposalCounts(series, skipCurated) {
+        var use = series.filter(function(s) { return !(skipCurated && s.curated); });
+        var flags = {}, n = 0;
+        use.forEach(function(s) {
+            n += s.add.length;
+            Object.keys(s.flags).forEach(function(f) { flags[f] = (flags[f] || 0) + s.flags[f]; });
+        });
+        // A tilt can have several flags: these count tilts per flag
+        var parts = Object.keys(flags).sort(function(a, b) { return flags[b] - flags[a]; })
+            .map(function(f) { return flags[f] + ' ' + (OTF_PROPOSAL_LABELS[f] || f); });
+        var text = !n ? 'No tilts outside the tilt series that already have unticked tilts' :
+            n + ' tilt' + (n === 1 ? '' : 's') + ' in ' + use.length + ' tilt series' +
+            (parts.length ? ': ' + parts.join(', ') : '');
+        return {series: use, text: text};
+    }
+    var otfProposal = null, otfProposeSkip = false;
+    /* {series: [{name, add: [movie indices], flags: {flag: count}, curated:
+       whether it has tilts unticked other than by an accepted proposal}],
+       review: [{name, status, keeps}], usableLimit}: what accepting the
+       proposal adds, and the tilt series it would leave with too few tilts. */
+    function otfComputeProposal(sel, inputs) {
+        // "Too few tilts kept" when it is set, else the Poor limit
+        var out = [], review = [];
+        var limit = (inputs.keptLimit !== null && inputs.keptLimit !== undefined)
+                    ? inputs.keptLimit : inputs.usableLimit;
+        function ids(map, name) { return new Set((map[name] || []).map(Number)); }
+        inputs.series.forEach(function(ts) {
+            if (sel.deselected.has(ts.name)) return;
+            var ex = ids(sel.excludedTilts, ts.name), before = ids(sel.proposedTilts, ts.name);
+            var add = Object.keys(ts.proposed).map(Number)
+                .filter(function(m) { return !ex.has(m) && !before.has(m); })
+                .sort(function(a, b) { return a - b; });
+            if (add.length) {
+                var flags = {};
+                add.forEach(function(m) {
+                    ts.proposed[m].forEach(function(f) { flags[f] = (flags[f] || 0) + 1; });
+                });
+                out.push({name: ts.name, add: add, flags: flags,
+                          curated: Array.from(ex).some(function(m) { return !before.has(m); })});
+            }
+            // What it keeps if this proposal is accepted for it
+            var added = new Set(add);
+            var keeps = ts.used.filter(function(m) { return !ex.has(m) && !added.has(m); }).length / ts.nTilts;
+            if (limit !== null && limit !== undefined && keeps < limit)
+                review.push({name: ts.name, status: ts.status, keeps: keeps});
+        });
+        review.sort(function(a, b) { return a.keeps - b.keeps; });
+        return {series: out, review: review, usableLimit: limit};
+    }
+    // Inside emhub's confirmation window, which is made anew each time
+    // Namespaced: a view loaded again in the page replaces them
+    $(document).off('change.otf').on('change.otf', '.otf-propose-skip', function() {
+        otfProposeSkip = this.checked;
+        if (otfProposal)
+            $(this).closest('.modal-body').find('.otf-propose-count')
+                   .text(otfProposalCounts(otfProposal.series, this.checked).text);
+    });
+    // emhub's message and confirmation windows stay in the page once
+    // closed; take them out, so their ids stay unique
+    $(document).off('hidden.bs.modal.otf').on('hidden.bs.modal.otf', '#yesno-modal, #msg-modal',
+                                              function() { $(this).remove(); });
+    window.otfProposeExclusions = function() {
+        var sel = otfSelection();
+        if (!sel) return;
+        if (!window.otfProposalInputs) { showError('The tilt series are not loaded yet.'); return; }
+        otfShowProposal(otfProposal = otfComputeProposal(sel, window.otfProposalInputs));
+    };
+    function otfShowProposal(p) {
+        var nCurated = p.series.filter(function(s) { return s.curated; }).length;
+        otfProposeSkip = nCurated > 0;
+        var body = $('<div></div>');
+        var limit = Math.round(100 * (p.usableLimit || 0));
+        var review = $('<div></div>');
+        if (p.review.length) {
+            review.append($('<p class="mb-1 mt-3"></p>').text(
+                p.review.length + ' tilt series would keep fewer than ' + limit + '% of their tilts. ' +
+                'They are not deselected; look at them and deselect them if they are not worth keeping:'));
+            var ul = $('<ul class="mb-0"></ul>').appendTo(review);
+            p.review.slice(0, 8).forEach(function(r) {
+                ul.append($('<li></li>').text(r.name + ': keeps ' + Math.round(100 * r.keeps) + '%'));
+            });
+            if (p.review.length > 8) ul.append($('<li></li>').text('and ' + (p.review.length - 8) + ' more'));
+        }
+        if (!p.series.length) {
+            body.append($('<p></p>').text('The curation rule finds no tilts to leave out beyond those ' +
+                                          'already unticked or proposed before.')).append(review);
+            showMessage('Propose exclusions', body.html());
+            return;
+        }
+        body.append($('<p class="mb-1"></p>').text('The curation rule proposes leaving out:'))
+            .append($('<p class="font-weight-bold otf-propose-count"></p>')
+                    .text(otfProposalCounts(p.series, nCurated > 0).text));
+        if (nCurated)
+            body.append($('<label class="d-block"></label>')
+                .append('<input type="checkbox" class="otf-propose-skip mr-2" checked>')
+                .append(document.createTextNode('Leave alone the ' + nCurated + ' tilt series that ' +
+                                                'already have unticked tilts (curated by hand or by the ' +
+                                                'curation skill)')));
+        body.append($('<p class="mb-0"></p>').text(
+                'They are unticked in the selection and marked "auto" in each tilt series window; ' +
+                'tick one again to keep it, and it is not proposed again. Unusable tilts are ' +
+                'proposed, and the tilts acquired after one that lost the field (blank, blacked ' +
+                'out, a different field or shifted) on the same side.'))
+            .append(review);
+        confirm('Propose exclusions', body.html(), 'Cancel', 'Untick them', function() {
+            var sel = otfSelection();
+            otfProposalCounts(p.series, otfProposeSkip).series.forEach(function(s) {
+                function merge(map) {
+                    var ids = new Set(map[s.name] || []);
+                    s.add.forEach(function(m) { ids.add(m); });
+                    map[s.name] = Array.from(ids).sort(function(a, b) { return a - b; });
+                }
+                merge(sel.excludedTilts);
+                merge(sel.proposedTilts);
+            });
+            otfSelectionChanged();
+        });
+    }
+
+    /* The Thresholds window: every threshold the page judges with, as in
+       use (saved, or changed here and not saved), with the saved and
+       default values beside it.  A change judges the page again at once
+       (otfSetThreshold); Save configuration file writes them to the tilt
+       analysis job's tilt_qc_config.json.  Built from the latest content's
+       config each time it is opened, and kept up to date while open, but
+       never rebuilt under the cursor of an input. */
+    var OTF_CONFIG_MODAL = '#otf-config-modal';
+    function otfFieldInput(f) {
+        var v = otfThreshold(f.key, f.field);
+        var $in = (f.step === null)    // on / off
+            ? $('<input type="checkbox" class="otf-th-input">').prop('checked', !!v)
+            : $('<input type="number" class="form-control form-control-sm otf-th-input">')
+                .attr('step', f.step).attr('placeholder', 'off')
+                .val(v === null || v === undefined ? '' : Number((v * f.scale).toPrecision(6)));
+        return $in.attr('data-key', f.key).attr('data-field', f.field === null ? '' : f.field)
+                  .attr('data-scale', f.scale).attr('data-unit', f.unit)
+                  .addClass('otf-th-role-' + f.role);
+    }
+    function otfFieldValue(f, input) {
+        if (f.step === null) return input.checked;
+        var t = String(input.value).trim();
+        if (t === '') return null;
+        var n = Number(t);
+        return isFinite(n) ? Number((n / f.scale).toPrecision(10)) : undefined;
+    }
+    window.otfRenderThresholds = function(rebuild) {
+        var $m = $(OTF_CONFIG_MODAL);
+        var st = otfConfigState(), cfg = st.cfg;
+        if (!cfg || (!rebuild && !$m.hasClass('show'))) return;
+        var $info = $m.find('.otf-config-info').empty();
+        $info.append($('<code></code>').text(cfg.path));
+        if (cfg.error) {
+            $info.append($('<span class="text-danger ml-2"></span>')
+                .text('cannot be read (' + cfg.error + '): the default thresholds are shown'));
+        } else if (cfg.exists) {
+            $info.append(document.createTextNode(' · saved ' + (cfg.updated || '').replace('T', ' ') +
+                (cfg.updatedBy ? ' by ' + cfg.updatedBy : '') +
+                (cfg.source ? ' (' + cfg.source + ')' : '') +
+                (cfg.loadedFrom ? ', first loaded from ' + cfg.loadedFrom : '')));
+        }
+        var few = cfg.fewKept || [];
+        $m.find('.otf-config-few').text(cfg.keptLimit === null || cfg.keptLimit === undefined ? '' :
+            few.length + ' tilt series would keep fewer than ' + Math.round(100 * cfg.keptLimit) +
+            '% of their tilts' + (few.length ? ': ' + few.slice(0, 6).map(function(x) {
+                return x[0] + ' (' + Math.round(100 * x[1]) + '%)'; }).join(', ') +
+                (few.length > 6 ? ', and ' + (few.length - 6) + ' more' : '') : '') + '.');
+        var $body = $m.find('.otf-config-groups');
+        if (rebuild) {
+            $body.empty();
+            cfg.groups.forEach(function(g) {
+                // The title in bold, what the group means in its info icon
+                $body.append($('<h6 class="mt-2 mb-0 font-weight-bold otf-config-group"></h6>').text(g.label)
+                    .append(g.help ? $('<i class="fas fa-info-circle ml-1 text-muted"></i>').attr('title', g.help) : null));
+                var $t = $('<table class="table table-sm otf-config-table mb-0"><tbody></tbody></table>');
+                // One row per measure, its thresholds side by side
+                g.rows.forEach(function(r) {
+                    var $label = $('<td></td>');
+                    // Whether its plot(s) are shown in the tilt series window
+                    var $show = $('<td class="otf-th-show-cell"></td>');
+                    if (r.metrics.length) {
+                        $('<input type="checkbox" class="otf-th-show otf-th-input">')
+                            .attr('data-key', 'display').attr('data-field', r.metrics[0])
+                            .attr('data-metrics', r.metrics.join(' '))
+                            .attr('title', r.metrics.length > 1
+                                  ? 'Show its plots (phase and normalised correlation) in the tilt series window; ' +
+                                    'each can also be chosen in its Metrics menu'
+                                  : 'Show its plot in the tilt series window')
+                            .on('change', function() {
+                                var on = this.checked;
+                                r.metrics.forEach(function(m) { otfSetThreshold('display', m, on, true); });
+                            }).appendTo($show);
+                    }
+                    $label.text(r.label);
+                    var $cells = $('<td class="otf-th-cells"></td>');
+                    r.fields.forEach(function(f) {
+                        if (f.help) $label.append($('<i class="fas fa-info-circle ml-1 text-muted"></i>').attr('title', f.help));
+                        var $input = otfFieldInput(f).on('change input', function() {
+                            var v = otfFieldValue(f, this);
+                            $(this).toggleClass('is-invalid', v === undefined);
+                            if (v !== undefined) otfSetThreshold(f.key, f.field, v);
+                        });
+                        $('<label class="otf-th-field mb-0"></label>')
+                            .append(f.label ? $('<span class="otf-th-field-label"></span>')
+                                              .addClass('otf-th-role-' + f.role).text(f.label) : null)
+                            .append($input)
+                            // Its own unit (and what follows), where the row reads as a sentence
+                            .append(f.suffix ? $('<span class="otf-th-suffix text-muted"></span>').text(f.suffix) : null)
+                            .appendTo($cells);
+                    });
+                    // The unit right after the boxes
+                    if (r.step !== null && r.unit)
+                        $cells.append($('<span class="text-muted otf-th-unit"></span>').text(r.unit));
+                    $t.find('tbody').append($('<tr></tr>').append($show).append($label).append($cells));
+                });
+                $body.append($t);
+            });
+            otfRenderConfigFiles();
+            $m.find('.otf-config-save').prop('hidden', !st.canEdit);
+            $m.find('.otf-config-readonly').prop('hidden', st.canEdit);
+        } else {
+            // A value changed elsewhere (a guide dragged) shows here, unless typed in
+            cfg.groups.forEach(function(g) { g.fields.forEach(function(f) {
+                var input = $body.find('.otf-th-input[data-key="' + f.key + '"][data-field="' +
+                                       (f.field === null ? '' : f.field) + '"]')[0];
+                if (!input || document.activeElement === input) return;
+                var v = otfThreshold(f.key, f.field);
+                if (f.step === null) input.checked = !!v;
+                else if (otfFieldValue(f, input) !== v)
+                    input.value = (v === null || v === undefined) ? '' : Number((v * f.scale).toPrecision(6));
+            }); });
+        }
+        // The show boxes: ticked when any of the row's plots is shown (the
+        // different field row has two); a click shows or hides them all
+        $body.find('.otf-th-show').each(function() {
+            var on = this.dataset.metrics.split(' ').map(function(m) { return !!otfThreshold('display', m); });
+            this.checked = on.some(Boolean);
+        });
+        otfPaintThresholds();
+    };
+    /* The other configuration files of the project, to load from: listed
+       when the window opens (it looks through every job folder, too slow
+       for each refresh); null while they are looked for. */
+    var otfConfigFiles = null;
+    function otfRenderConfigFiles() {
+        var files = otfConfigFiles;
+        var $files = $(OTF_CONFIG_MODAL).find('.otf-config-files').empty()
+            .append($('<option value=""></option>').text(
+                files === null ? 'Looking for other configuration files…'
+                : files.length ? 'Load from another file of the project…'
+                : 'No other configuration file in the project'));
+        (files || []).forEach(function(p) { $files.append($('<option></option>').attr('value', p).text(p)); });
+        $files.prop('disabled', !(files && files.length));
+    }
+    function otfLoadConfigFiles() {
+        otfConfigFiles = null;
+        otfRenderConfigFiles();
+        send_ajax_json(Api.urls.tomo_otf_config_files,
+                       $.extend({}, OTF_SOURCE, {job_id: OTF_JOB_ID}),
+                       function(data) {
+                           otfConfigFiles = (!data.error && data.config && data.config.files) || [];
+                           otfRenderConfigFiles();
+                       });
+    }
+    window.otfOpenThresholds = function() {
+        if (!otfConfigState().cfg) { showError('The thresholds are not loaded yet.'); return; }
+        otfRenderThresholds(true);
+        otfLoadConfigFiles();
+        $(OTF_CONFIG_MODAL).modal('show');
+    };
+    // The values of a set of thresholds, as changes from the saved ones
+    function otfDraftFrom(thresholds) {
+        var saved = otfConfigState().cfg.saved, draft = {};
+        otfThFields().forEach(function(f) {
+            var v = otfThGet(thresholds, f.key, f.field);
+            if (v === undefined || v === otfThGet(saved, f.key, f.field)) return;
+            if (f.field === null) draft[f.key] = v;
+            else (draft[f.key] = draft[f.key] || {})[f.field] = v;
+        });
+        return draft;
+    }
+    /* One message at a time in the window, replaced by the next one and
+       gone after a few seconds unless it says something still true (a
+       file loaded and not saved: ms 0) */
+    var otfNoticeTimer = null;
+    function otfConfigNotice(text, kind, ms) {
+        window.clearTimeout(otfNoticeTimer);
+        var $n = $(OTF_CONFIG_MODAL).find('.otf-config-notice')
+            .removeClass('otf-notice-success otf-notice-info').addClass('otf-notice-' + (kind || 'info'))
+            .text(text || '').prop('hidden', !text);
+        if (text && ms !== 0)
+            otfNoticeTimer = window.setTimeout(function() { $n.prop('hidden', true).text(''); }, ms || 4000);
+    }
+    $(OTF_CONFIG_MODAL).on('click', '.otf-config-defaults', function() {
+        var defaults = otfConfigState().cfg.defaults;
+        // How many values in use are not the default ones, before
+        var n = otfThFields().filter(function(f) {
+            return otfThreshold(f.key, f.field) !== otfThGet(defaults, f.key, f.field); }).length;
+        var draft = otfDraftFrom(defaults);
+        otfSetDraft(draft);
+        otfRenderThresholds(true);
+        var unsaved = Object.keys(draft).length > 0;
+        otfConfigNotice(!n ? 'Every value is already the default one.' :
+                        'Default values restored (' + n + ' value' + (n === 1 ? '' : 's') + ')' +
+                        (unsaved ? ': not saved yet, Save configuration file keeps them.' : '.'),
+                        'info', unsaved ? 6000 : 4000);
+    }).on('click', '.otf-config-discard', function() {
+        var had = otfHasDraft();
+        otfSetDraft({});
+        otfRenderThresholds(true);
+        otfConfigNotice(had ? 'Changes discarded: back to the saved values.' : 'No changes to discard.');
+    }).on('click', '.otf-config-save', function() {
+        otfSaveConfig();
+    }).on('change', '.otf-config-files', function() {
+        var path = this.value, select = this;
+        if (!path) return;
+        send_ajax_json(Api.urls.tomo_otf_read_config,
+                       $.extend({}, OTF_SOURCE, {job_id: OTF_JOB_ID, path: path}),
+                       function(data) {
+                           select.value = '';
+                           if (data.error) { showError(data.error); return; }
+                           otfSetDraft(otfDraftFrom(data.config.thresholds));
+                           otfRenderThresholds(true);
+                           otfConfigNotice('Loaded from ' + path + ': not saved yet.', 'info', 0);
+                       });
+    });
+    /* Write the thresholds in use (the saved ones with the changes) to the
+       tilt analysis job's file, overwriting it.  The page is then judged
+       with what was saved. */
+    window.otfSaveConfig = function() {
+        var st = otfConfigState();
+        if (!st.cfg || !st.canEdit) return;
+        var $btn = $('.otf-config-save').prop('disabled', true);
+        send_ajax_json(Api.urls.tomo_otf_save_config,
+                       $.extend({}, OTF_SOURCE, {job_id: OTF_JOB_ID, thresholds: st.draft}),
+                       function(data) {
+                           $btn.prop('disabled', false);
+                           if (data.error) { showError(data.error); return; }
+                           var c = data.config;
+                           $.extend(st.cfg, {saved: c.saved, path: c.path, exists: true, error: null,
+                                             updated: c.updated, updatedBy: c.updatedBy,
+                                             source: 'OTF dashboard'});
+                           otfSetDraft({});
+                           otfRenderThresholds(true);
+                           otfConfigNotice('Saved to ' + c.path + '.', 'success');
+                       },
+                       function() { $btn.prop('disabled', false); ajax_request_failed.apply(this, arguments); });
+    };
+
+    /* A larger view of an image over everything, closed by a click or Esc.
+       It shows the image already loaded, so it opens at once. */
+    var $lightbox = $('#otf-lightbox');
+    window.otfLightbox = function(src, caption) {
+        $lightbox.find('img').attr('src', src);
+        $lightbox.find('figcaption').text(caption || '');
+        $lightbox.addClass('show');
+    };
+    $lightbox.on('click', function() { $lightbox.removeClass('show'); });
+    window.otfCloseLightbox = function() { $lightbox.removeClass('show'); };
+    // Esc closes the larger view first, not the tilt series window under it
+    document.addEventListener('keydown', function(e) {
+        if (otfAlive() && e.key === 'Escape' && $lightbox.hasClass('show')) {
+            $lightbox.removeClass('show');
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }, true);
+
+    window.otfViewStar = function(into, tomoName, starPath, done) {
+        otfViewer(into, 'metadata', {actionId: 'metadata', starPath: starPath, rowLabel: tomoName},
+                  {}, done);
+    };
+    // The stack with the alignment of the tilt series STAR (TiltSeriesViewer)
+    window.otfViewStack = function(into, tomoName, stackPath, starPath, done) {
+        otfViewer(into, 'stack', {actionId: 'aligned-slices', rowLabel: tomoName,
+                                  row: {cells: {rlnTiltSeriesAligned: stackPath,
+                                                rlnTomoTiltSeriesStarFile: starPath}}},
+                  {}, done);
+    };
+    window.otfViewTomogram = function(into, tomoName, tomoPath, voxel, done) {
+        otfViewer(into, 'tomogram', {actionId: 'volume-slices', rowLabel: tomoName,
+                                     row: {cells: {rlnTomoReconstructedTomogram: tomoPath}}},
+                  {voxel: voxel}, done);
+    };
+    if (!document.hidden) otfStart();
+
+})(window, document, window.jQuery);
+</script>
+
+<div class="modal fade" id="otf-tiltseries-modal" tabindex="-1" role="dialog" aria-hidden="true"></div>
+
+{# The Thresholds window (otfOpenThresholds), filled from the content's config #}
+<div class="modal fade" id="otf-config-modal" tabindex="-1" role="dialog" aria-hidden="true">
+<div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">
+<div class="modal-content">
+    <div class="modal-header align-items-baseline">
+        <h5 class="modal-title mr-3">Thresholds</h5>
+        <small class="text-muted otf-config-info"></small>
+        <button type="button" class="close ml-auto" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span></button>
+    </div>
+    <div class="modal-body pt-1">
+        <small class="d-block">Tilts and tilt series are judged with these thresholds, in the page
+            and the tilt series windows, the dashed lines can also be dragged. They are kept in the
+            tilt analysis job's configuration file only when saved; a tilt analyze and tilt curation
+            job (emw-tilt-curation) can load that file.</small>
+        <small class="d-block mt-1 otf-th-legend">Values:
+            <span class="otf-th-role-target font-weight-bold">target</span>,
+            <span class="otf-th-role-reject font-weight-bold">reject limit</span>.
+            <i class="far fa-check-square ml-1"></i> plot shown in the tilt series window.
+            Boxes: <span class="otf-th-badge otf-th-state-default">default</span>
+            <span class="otf-th-badge otf-th-state-draft">changed, not saved</span>
+            <span class="otf-th-badge otf-th-state-saved">changed and saved</span>.
+            An empty box is off: not used to judge or curate, and no dashed line.</small>
+        {# Thresholds changed and not saved yet (otfRenderDraft) #}
+        <div class="otf-draft-bar otf-th-state-draft py-1 px-2 mt-2" hidden></div>
+        <small class="d-block font-weight-bold mt-1 otf-config-few"></small>
+        <div class="otf-config-notice small py-1 px-2 mt-2" role="status" hidden></div>
+        <div class="otf-config-groups"></div>
+    </div>
+    <div class="modal-footer">
+        <select class="custom-select custom-select-sm w-auto mr-auto otf-config-files"></select>
+        <button type="button" class="btn btn-sm btn-outline-light otf-config-defaults"
+                title="Set every threshold to its default (not saved until Save configuration file)">Defaults</button>
+        <button type="button" class="btn btn-sm btn-outline-light otf-config-discard"
+                title="Back to the saved thresholds">Discard changes</button>
+        <small class="text-muted otf-config-readonly" hidden>read only: only the project owner,
+            its collaborators and managers can save</small>
+        <button type="button" class="btn btn-sm btn-primary otf-config-save"
+                title="Overwrite the configuration file of the tilt analysis job with these thresholds">
+            <i class="fas fa-save mr-1"></i>Save configuration file</button>
+    </div>
+</div>
+</div>
+</div>
+
+<div class="otf-lightbox" id="otf-lightbox" role="dialog" aria-label="Larger view">
+    <figure><img alt=""><figcaption></figcaption></figure>
+</div>
+
+</div>
