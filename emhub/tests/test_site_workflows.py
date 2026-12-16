@@ -285,6 +285,8 @@ class TestSiteWorkflows(unittest.TestCase):
             'content_id': 'emwrap_config'}).data.decode()
         self.assertIn('var cfgPresets = ', html)
         self.assertIn('id="cf-qform"', html)
+        # emhub.js replaces window.confirm with an async dialog (heading, question, labels, callback)
+        self.assertNotRegex(html, r"!\s*confirm\(|return confirm\(")
         queues = {q['name']: q for q in self.config_view(html)['layers'][0]['sections']['queues']}
         check = queues['q1']['queue']
         self.assertEqual(queues['q1']['status'], 'warning')
