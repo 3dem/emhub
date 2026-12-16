@@ -16,8 +16,6 @@
         tags: {{ h.tags|tojson }},
         back: {href: {{ url_for_content('processing_tomo_list')|tojson }}, label: "Tomography projects"},
         actions: [
-            {label: "Dashboard", icon: "dashboard", title: "Tomo OTF dashboard",
-             href: {{ url_for_content('tomo_otf_dashboard', entry_id=h.entry_id)|tojson }}},
             {label: "Edit", icon: "edit", title: "Edit the project",
              onClick: function () { showEntryForm({{ h.entry_id }}, {{ h.project_id|tojson }}); }}
         ]

@@ -94,7 +94,12 @@ shared default (fetch, no base url). VolumeViewer and Plot take a
   modal is hidden. It sets the height of `#project-page-host` to what is left
   of the window below it (minus the card padding and footer), refitted on
   window/content resize, so the EMhub page does not scroll (`85vh` inside a
-  modal). The shell template removes the `.dashboard-wrapper` min-height
+  modal). It remembers the view of each project in this browser
+  (localStorage `emhub:projectView:<project path>`, from `onViewChange`) and
+  mounts the page with it (`view`); a `view` argument in the page address
+  (the Dashboard button of the Tomography projects page: `otf-dashboard`)
+  wins once and is taken out of the address, so a reload shows the view
+  selected since. The shell template removes the `.dashboard-wrapper` min-height
   while the viewer is shown.
 - Host views (`getHostViews`): EMhub pages rendered with `/main?embed=1`
   (`main_embed.html`: the content without top bar, sidebar and footer). The
