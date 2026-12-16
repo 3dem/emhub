@@ -28,19 +28,20 @@
                title="One point per tilt series, in acquisition order. Click a point to open that tilt series; hover a plot title for what it measures.<br>The line is the rolling median over 7 tilt series, so a sustained shift stands out from a single outlier."></i>
             <div class="ml-auto d-flex flex-wrap align-items-baseline otf-jobs">
                 {# The tilt series shown, those of the tilt analysis job; picking
-                   another analysis job (a project may have several) loads it #}
+                   another analysis job (a project may have several) shows it in
+                   place (data-otf-jobs: the jobs a choice changes, otfSetJobs) #}
                 {% set shown = analysisJobs|selectattr('id', 'equalto', job_id)|first %}
                 <span class="dropdown ml-3">
                     <a class="small dropdown-toggle" href="#" data-toggle="dropdown"
-                       title="The tilt series this dashboard shows, analyzed by {{ job_id }}. Pick another tilt analysis job to show it.">
+                       title="The tilt series shown, analyzed by {{ job_id }}. Pick another tilt analysis job to show it.">
                         <i class="fas fa-layer-group"></i>
                         {{ (shown.input if shown and shown.input) or 'input not known yet' }}
                         <span class="text-muted">({{ job_id }}{% if shown and shown.alias %}, {{ shown.alias }}{% endif %})</span></a>
                     <div class="dropdown-menu dropdown-menu-right">
                         <h6 class="dropdown-header">Tilt analysis</h6>
                         {% for j in analysisJobs|reverse %}
-                            <a class="dropdown-item small{% if j.id == job_id %} active{% endif %}"
-                               href="{{ url_for_content(otf_page, job_id=j.id, **source) }}">
+                            <a class="dropdown-item small{% if j.id == job_id %} active{% endif %}" href="#"
+                               data-otf-jobs='{{ {'job_id': j.id, 'align_job': '', 'tomo_job': ''}|tojson }}'>
                                 {{ j.input or 'input not known yet' }}
                                 <span class="text-muted">{{ j.id }}{% if j.alias %}, {{ j.alias }}{% endif %}, {{ j.status }}</span></a>
                         {% endfor %}
@@ -61,24 +62,22 @@
                         </a>
                         <div class="dropdown-menu dropdown-menu-right">
                             <h6 class="dropdown-header">{{ ds.label }}</h6>
-                            {% set args = dict(source, job_id=job_id) %}
-                            {% if key == 'tomogram' and align_job %}{% set _ = args.update({'align_job': align_job}) %}{% endif %}
-                            <a class="dropdown-item small{% if not ds.requested %} active{% endif %}"
-                               href="{{ url_for_content(otf_page, **args) }}">The newest</a>
+                            {# Another alignment shows its newest reconstruction #}
+                            {% macro jobs(key, value) -%}
+                                {{ ({'align_job': value, 'tomo_job': ''} if key == 'align' else {'tomo_job': value})|tojson }}
+                            {%- endmacro %}
+                            <a class="dropdown-item small{% if not ds.requested %} active{% endif %}" href="#"
+                               data-otf-jobs='{{ jobs(key, '') }}'>The newest</a>
                             {% for o in ds.options|reverse %}
-                                {% set oargs = dict(args) %}
-                                {% set _ = oargs.update({'align_job' if key == 'align' else 'tomo_job': o.id}) %}
-                                <a class="dropdown-item small{% if ds.requested and o.id == ds.selected %} active{% endif %}"
-                                   href="{{ url_for_content(otf_page, **oargs) }}">
+                                <a class="dropdown-item small{% if ds.requested and o.id == ds.selected %} active{% endif %}" href="#"
+                                   data-otf-jobs='{{ jobs(key, o.id) }}'>
                                     {{ o.id }}
                                     <span class="text-muted">{% if o.alias %}{{ o.alias }}, {% endif %}{{ o.jobType }}, {{ o.status }}</span></a>
                             {% else %}
                                 <span class="dropdown-item-text small text-muted">No job derived from the analyzed tilt series yet</span>
                             {% endfor %}
-                            {% set nargs = dict(args) %}
-                            {% set _ = nargs.update({'align_job' if key == 'align' else 'tomo_job': 'none'}) %}
-                            <a class="dropdown-item small{% if ds.requested == 'none' %} active{% endif %}"
-                               href="{{ url_for_content(otf_page, **nargs) }}">None</a>
+                            <a class="dropdown-item small{% if ds.requested == 'none' %} active{% endif %}" href="#"
+                               data-otf-jobs='{{ jobs(key, 'none') }}'>None</a>
                         </div>
                     </span>
                 {% endfor %}

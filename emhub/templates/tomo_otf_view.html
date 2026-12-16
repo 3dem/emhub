@@ -75,14 +75,12 @@
 .otf-flow-failed { display: block; line-height: 1; margin-top: 3px; }
 /* Toggles: the selected option must be obvious, the others quiet */
 /* !important: bootstrap's .btn-outline-light.active is more specific */
-.otf-toggle .btn, .otf-theme-toggle { color: var(--otf-ink); background: var(--otf-surface);
-                                      border-color: var(--otf-btn-border); }
-.otf-toggle .btn:hover, .otf-theme-toggle:hover { background: var(--otf-hover); color: var(--otf-ink); }
+.otf-toggle .btn { color: var(--otf-ink); background: var(--otf-surface);
+                  border-color: var(--otf-btn-border); }
+.otf-toggle .btn:hover { background: var(--otf-hover); color: var(--otf-ink); }
 .otf-toggle .btn.active, .otf-toggle .btn.active:hover {
     color: #fff !important; background: var(--otf-data) !important;
     border-color: var(--otf-data) !important; }
-/* The theme button shows what it switches to */
-.otf-dark .otf-theme-to-dark, .otf-page:not(.otf-dark) .otf-theme-to-light { display: none; }
 .otf-why { color: var(--otf-muted); font-size: .8rem; }
 .otf-table td, .otf-table th { white-space: nowrap; }
 .otf-table-scroll { max-height: 75vh; overflow: auto; }
@@ -337,21 +335,13 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
 <script>
 /* Dark mode.  The otf-dark class switches the CSS variables below.  Plotly
    does not read CSS, so each plot is drawn by a function that reads the
-   theme, kept on its div, and the toggle calls them again.  Defined before
-   the content, whose plots are drawn as it loads. */
+   theme, kept on its div, and drawn again when the theme changes.  Defined
+   before the content, whose plots are drawn as it loads. */
 (function(window, document, $) {
     var page = document.getElementById('otf-page');
-    // A theme in the URL (the project page passes its own) wins over the
-    // one last chosen in the dashboard
-    var urlTheme = new URLSearchParams(window.location.search).get('theme');
-    var storedTheme = null;
-    try { storedTheme = window.localStorage.getItem('otfTheme'); } catch (e) {}
-    // Within EMhub the dashboard follows the theme of the content area (the
-    // switch of the top bar, emhSetPageTheme in emhub.js)
-    var emhTheme = typeof window.emhStoredTheme === 'function';
-    if (emhTheme) storedTheme = window.emhStoredTheme();
-    page.classList.toggle('otf-dark',
-        (!emhTheme && (urlTheme === 'dark' || urlTheme === 'light') ? urlTheme : storedTheme) === 'dark');
+    // The theme of EMhub's content area: the switch of the top bar
+    // (emhSetPageTheme in emhub.js), shared with the emflow project page
+    page.classList.toggle('otf-dark', window.emhStoredTheme() === 'dark');
 
     // The value of a theme variable, for Plotly, which does not read CSS
     function otfCss(name) {
@@ -389,29 +379,21 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
             if (this.otfDraw) this.otfDraw();
         });
     }
-    if (emhTheme) {
-        // The button switches the theme of the whole content area; the plots
-        // are drawn again on every change of it (also from the top bar)
-        $(window).off('emh:themechange.otf').on('emh:themechange.otf', function(e, theme) {
-            if (!document.body.contains(page)) return;
-            if (page.classList.contains('otf-dark') === (theme === 'dark')) return;
-            page.classList.toggle('otf-dark', theme === 'dark');
-            otfRedraw();
-        });
-        window.otfToggleTheme = function() { window.emhToggleTheme(); };
-    } else {
-        window.otfToggleTheme = function() {
-            var dark = page.classList.toggle('otf-dark');
-            try { window.localStorage.setItem('otfTheme', dark ? 'dark' : 'light'); } catch (e) {}
-            // A reload keeps this choice, not the theme the page was opened with
-            if (urlTheme) {
-                var url = new URL(window.location.href);
-                url.searchParams.set('theme', dark ? 'dark' : 'light');
-                window.history.replaceState(window.history.state, '', url);
-            }
-            otfRedraw();
-        };
-    }
+    // The plots are drawn again on every change of the theme
+    $(window).off('emh:themechange.otf').on('emh:themechange.otf', function(e, theme) {
+        if (!document.body.contains(page)) return;
+        if (page.classList.contains('otf-dark') === (theme === 'dark')) return;
+        page.classList.toggle('otf-dark', theme === 'dark');
+        otfRedraw();
+    });
+
+    /* The jobs shown: the tilt analysis job (its tilt series; several
+       views may share a project) and the alignment and reconstruction
+       asked for ('' for the newest, 'none').  Changed in place by the
+       pickers of the content (otfSetJobs); everything sent to the server
+       takes them from here. */
+    window.otfJobs = {job_id: {{ job_id|tojson }}, align_job: {{ align_job|tojson }},
+                      tomo_job: {{ tomo_job|tojson }}};
 
     /* The selection: tilt series and tilts taken out of the session.  It
        lives here, outside the refreshed content (and before it, which
@@ -423,13 +405,15 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
        series, opened again with it.  Kept in this browser per entry and
        tilt analysis job, so a reload keeps them too.  Here, as the content
        uses it as it loads. */
-    var OTF_NAV_KEY = 'otfNav:' + {{ (source|dictsort|map('join', '=')|join('&'))|tojson }} + ':' + {{ job_id|tojson }};
-    window.otfNav = (function() {
-        try { return $.extend({last: null, tilts: {}}, JSON.parse(localStorage.getItem(OTF_NAV_KEY))); }
+    var OTF_NAV_PREFIX = 'otfNav:' + {{ (source|dictsort|map('join', '=')|join('&'))|tojson }} + ':';
+    function otfLoadNav() {
+        try { return $.extend({last: null, tilts: {}},
+                              JSON.parse(localStorage.getItem(OTF_NAV_PREFIX + otfJobs.job_id))); }
         catch (e) { return {last: null, tilts: {}}; }
-    })();
+    }
+    window.otfNav = otfLoadNav();
     window.otfSaveNav = function() {
-        try { localStorage.setItem(OTF_NAV_KEY, JSON.stringify(otfNav)); } catch (e) {}
+        try { localStorage.setItem(OTF_NAV_PREFIX + otfJobs.job_id, JSON.stringify(otfNav)); } catch (e) {}
     };
     var otfSel = null, otfSaveTimer = null, otfSaveState = '';
     window.otfSelection = function(stored) {
@@ -453,7 +437,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
        subset made from it) to record if given. */
     function otfPostSelection(exportRecord) {
         otfSetSaveState('saving');
-        var attrs = $.extend({}, {{ source|tojson }}, {job_id: {{ job_id|tojson }},
+        var attrs = $.extend({}, {{ source|tojson }}, {job_id: otfJobs.job_id,
                      deselected: Array.from(otfSel.deselected),
                      excludedTilts: otfSel.excludedTilts, proposedTilts: otfSel.proposedTilts,
                      reviewed: Object.keys(otfSel.reviewed)});
@@ -473,7 +457,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         if (window.otfRenderSelection) window.otfRenderSelection();
         otfSetSaveState('saving');
         window.clearTimeout(otfSaveTimer);
-        otfSaveTimer = window.setTimeout(function() { otfPostSelection(); }, 600);
+        otfSaveTimer = window.setTimeout(function() { otfSaveTimer = null; otfPostSelection(); }, 600);
     };
 
     /* The thresholds.  The content brings them as saved in the tilt
@@ -600,6 +584,25 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
     }
     window.otfPaintThresholds = otfPaintThresholds;
 
+    /* Another tilt analysis job is shown: its selection, thresholds and
+       place are its own.  The selection change waiting to be saved goes to
+       the job it was made in (still in otfJobs), then all is left for the
+       content of the new job to seed; the unsaved threshold changes are
+       dropped (otfSetJobs asks first). */
+    window.otfResetAnalysis = function(jobId) {
+        if (otfSaveTimer !== null) {
+            window.clearTimeout(otfSaveTimer);
+            otfSaveTimer = null;
+            otfPostSelection();
+        }
+        otfJobs.job_id = jobId;
+        otfSel = null;
+        otfSetSaveState('');
+        otfDraft = {};
+        otfRenderDraft();
+        window.otfNav = otfLoadNav();
+    };
+
 })(window, document, window.jQuery);
 </script>
 
@@ -623,11 +626,6 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
 
     // What the dashboard shows: {entry_id: ...} or {session_id: ...}
     var OTF_SOURCE = {{ source|tojson }};
-    // The tilt analysis job shown (several dashboards may share a project)
-    var OTF_JOB_ID = {{ job_id|tojson }};
-    // The alignment and reconstruction jobs asked for ('' for the newest)
-    var OTF_ALIGN_JOB = {{ align_job|tojson }};
-    var OTF_TOMO_JOB = {{ tomo_job|tojson }};
     var OTF_ROOT = {{ processing_path|tojson }};
     var OTF_REFRESH_MS = {{ refresh_seconds }} * 1000;
     // The content refreshed: the view alone, or with the OTF page header
@@ -680,8 +678,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
     function otfRefresh() {
         if (!otfAlive()) { otfStop(); return; }
         var content = get_ajax_content(OTF_CONTENT_ID,
-                                       $.extend({}, OTF_SOURCE, {job_id: OTF_JOB_ID,
-                                        align_job: OTF_ALIGN_JOB, tomo_job: OTF_TOMO_JOB,
+                                       $.extend({}, OTF_SOURCE, otfJobs, {
                                         sort: window.otfSort || 'worst',
                                         filter: window.otfFilter || 'all',
                                         page: window.otfPage || 1,
@@ -730,12 +727,53 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         otfRefresh();
     }
     window.otfSetPage = otfSetPage;
+
+    /* The pickers of the content (data-otf-jobs: the jobs they change)
+       show other jobs in place: another tilt analysis starts again from
+       its own selection and thresholds (otfResetAnalysis), asking first if
+       thresholds were changed and not saved; another alignment or
+       reconstruction only loads them.  The page address keeps them for a
+       reload, and the host of the view is told (otf:jobschange). */
+    function otfSetJobs(change) {
+        var next = $.extend({}, otfJobs, change);
+        var analysis = next.job_id !== otfJobs.job_id;
+        function apply() {
+            if (analysis) {
+                otfResetAnalysis(next.job_id);
+                $(OTF_MODAL).modal('hide');
+                window.otfPage = 1;
+                $('#otf-table-scroll').scrollTop(0);
+            }
+            $.extend(otfJobs, next);
+            var url = new URL(window.location.href);
+            ['job_id', 'align_job', 'tomo_job'].forEach(function(k) {
+                if (otfJobs[k]) url.searchParams.set(k, otfJobs[k]);
+                else url.searchParams.delete(k);
+            });
+            window.history.replaceState(window.history.state, '', url);
+            $(window).trigger('otf:jobschange', [$.extend({}, otfJobs)]);
+            otfRefresh();
+            if (!analysis) otfReloadTiltSeries();
+        }
+        if (analysis && otfHasDraft())
+            confirm('Show another tilt analysis',
+                    'The thresholds changed here and not saved are dropped: they belong to the ' +
+                    'tilt analysis shown now (' + otfJobs.job_id + ').',
+                    'Cancel', 'Show ' + next.job_id, apply);
+        else
+            apply();
+    }
+    window.otfSetJobs = otfSetJobs;
+    // On the page: the content, and its pickers, are replaced by each refresh
+    $(OTF_PAGE).on('click', '[data-otf-jobs]', function(e) {
+        e.preventDefault();
+        otfSetJobs($(this).data('otfJobs'));
+    });
     window.otfShowTiltSeries = function(tomoName, order) {
         otfNav.last = tomoName;
         otfSaveNav();
         var content = get_ajax_content('tomo_otf_tiltseries',
-                                       $.extend({}, OTF_SOURCE, {job_id: OTF_JOB_ID,
-                                        align_job: OTF_ALIGN_JOB, tomo_job: OTF_TOMO_JOB,
+                                       $.extend({}, OTF_SOURCE, otfJobs, {
                                         tomo_name: tomoName,
                                         order: order || 'angle',
                                         otf_draft: otfDraftParam()}));
@@ -869,7 +907,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
             .append($('<p class="font-weight-bold"></p>').text($('#otf-select-summary').text()))
             .append($('<p class="mb-0"></p>').text('Tilt series not motion corrected yet are left ' +
                                                    'out. The selection and this export are recorded ' +
-                                                   'in ' + OTF_JOB_ID + '/otf_selection.json.'));
+                                                   'in ' + otfJobs.job_id + '/otf_selection.json.'));
         // emhub's confirmation window, as elsewhere in emhub
         function busy(on) {
             otfSubsetBusy = on;
@@ -1178,7 +1216,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         otfConfigFiles = null;
         otfRenderConfigFiles();
         send_ajax_json(Api.urls.tomo_otf_config_files,
-                       $.extend({}, OTF_SOURCE, {job_id: OTF_JOB_ID}),
+                       $.extend({}, OTF_SOURCE, {job_id: otfJobs.job_id}),
                        function(data) {
                            otfConfigFiles = (!data.error && data.config && data.config.files) || [];
                            otfRenderConfigFiles();
@@ -1237,7 +1275,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         var path = this.value, select = this;
         if (!path) return;
         send_ajax_json(Api.urls.tomo_otf_read_config,
-                       $.extend({}, OTF_SOURCE, {job_id: OTF_JOB_ID, path: path}),
+                       $.extend({}, OTF_SOURCE, {job_id: otfJobs.job_id, path: path}),
                        function(data) {
                            select.value = '';
                            if (data.error) { showError(data.error); return; }
@@ -1254,7 +1292,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         if (!st.cfg || !st.canEdit) return;
         var $btn = $('.otf-config-save').prop('disabled', true);
         send_ajax_json(Api.urls.tomo_otf_save_config,
-                       $.extend({}, OTF_SOURCE, {job_id: OTF_JOB_ID, thresholds: st.draft}),
+                       $.extend({}, OTF_SOURCE, {job_id: otfJobs.job_id, thresholds: st.draft}),
                        function(data) {
                            $btn.prop('disabled', false);
                            if (data.error) { showError(data.error); return; }
