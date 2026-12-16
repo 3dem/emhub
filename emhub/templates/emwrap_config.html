@@ -1,5 +1,5 @@
 {# Configuration > EMwrap: the emwrap config by layers, Effective = Built-in
-   + Site (ProcessingConfig.get_config_view). Each section of the selected
+   + Site (emwrap.base.config_view.get_config_view). Each section of the selected
    layer (programs, queues, jobs, packages, settings and its files: forms,
    workflows and scripts) as a table next to the JSON of the layer (ACE).
    The environment (fixed when EMhub starts) is in Configuration > Environment
@@ -745,7 +745,7 @@
 
     // ------------------------- Queues: form editor -------------------------
     // A queue of the site config as a form (the JSON stays one click away),
-    // checked on the server while typing (ProcessingConfig.check_queue, the
+    // checked on the server while typing (emwrap config_check.check_queue, the
     // messages under each field) and saved with the whole site config.
     var cfgPresets = {{ (queue_presets or [])|tojson }};
     var cfgQ = null;  // {index, entry (as written), isNew, original, check, json}

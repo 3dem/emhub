@@ -2547,10 +2547,9 @@ def get_emwrap_config_file():
     def _handle(**attrs):
         if not app.user.is_manager:
             raise Exception("Only managers can read the config files")
-        from emwrap.base.config import ProcessingConfig
-        return ProcessingConfig.read_layer_file(attrs.get('kind'),
-                                                attrs.get('category'),
-                                                attrs.get('name'))
+        from emwrap.base.config_view import read_layer_file
+        return read_layer_file(attrs.get('kind'), attrs.get('category'),
+                               attrs.get('name'))
 
     return _handle_item(_handle, 'file')
 
