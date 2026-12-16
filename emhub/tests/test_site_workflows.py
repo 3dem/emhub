@@ -169,6 +169,7 @@ class TestSiteWorkflows(unittest.TestCase):
     def test_config_page(self):
         self.write(os.path.join(self.site, 'forms', 'no-such-job.json'), '{}')
         self.write(self.site_wf, {'title': 'Site copy', 'jobs': []})
+        self.write(os.path.join(self.site, 'scripts', 'run.sh'), 'echo site-script')
         html = self.content('emwrap_config')
         self.assertIn('id="cf-cfg"', html)
         for gone in ('cf-env', 'cf-files', 'cf-search'):  # own page, a pill, removed
@@ -190,12 +191,18 @@ class TestSiteWorkflows(unittest.TestCase):
         self.assertEqual(files['builtin'][f'{WID}.json']['value'], self.builtin_file)
         self.assertEqual(files['builtin']['emw-import-ts.json']['status'], 'ok')
         self.assertNotIn('no-such-job.json', files['builtin'])
+        self.assertEqual(files['builtin']['aretomo2.sh.template']['kind'], 'script')
+        self.assertNotIn('aretomo2.sh.template', files['effective'])  # templates are not used
+        self.assertEqual(files['site']['run.sh']['kind'], 'script')
 
         # The text of a file, managers only, from the config folders only
         read = {'kind': 'workflow', 'category': 'site', 'name': f'{WID}.json'}
         self.assertIn('Site copy', self.call('manager_id', 'get_emwrap_config_file',
                                              read)['file']['text'])
         self.assertIn('error', self.call('user_id', 'get_emwrap_config_file', read))
+        script = {'kind': 'script', 'category': 'site', 'name': 'run.sh'}
+        self.assertEqual(self.call('manager_id', 'get_emwrap_config_file',
+                                   script)['file']['text'], 'echo site-script')
         for name in ('../emwrap_config.json', 'emwrap_config.json', '.hidden.json'):
             self.assertIn('error', self.call('manager_id', 'get_emwrap_config_file',
                                              dict(read, name=name)))

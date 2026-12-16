@@ -1,7 +1,7 @@
 {# Configuration > EMwrap: the emwrap config by layers, Effective = Built-in
    + Site (ProcessingConfig.get_config_view). Each section of the selected
-   layer (programs, queues, jobs, packages, settings and its files: forms and
-   workflows) as a table next to the JSON of the layer (read-only ACE editor).
+   layer (programs, queues, jobs, packages, settings and its files: forms,
+   workflows and scripts) as a table next to the JSON of the layer (read-only ACE editor).
    The environment (fixed when EMhub starts) is in Configuration > Environment
    (emhub_environment.html). Rows with a warning or an error come first.
    Read-only for now: editing the site config and scripts (admins only) comes
@@ -35,6 +35,10 @@
         <div class="cf-sections">
             <div class="mp-tabs" role="tablist" aria-label="Config sections" id="cf-section-tabs"></div>
             <span class="mp-spacer"></span>
+            <select class="form-control form-control-sm cf-filekind" id="cf-filekind" aria-label="Kind of files">
+                <option value="">All files</option><option value="form">Forms</option>
+                <option value="workflow">Workflows</option><option value="script">Scripts</option>
+            </select>
             <label class="mp-small cf-siteonly"><input type="checkbox" id="cf-siteonly"> Site entries only</label>
             <button type="button" class="btn btn-light btn-sm cf-reload" onclick="window.location.reload()"
                     title="Read the config files again"><i class="fas fa-sync-alt mr-1"></i>Check again</button>
@@ -77,6 +81,7 @@
     .cf-sections { display: flex; align-items: center; gap: 8px; }
     .cf-sections .mp-tabs { margin-bottom: 8px; }
     .cf-siteonly, .cf-reload { margin-bottom: 8px; white-space: nowrap; }
+    .cf-filekind { width: auto; margin-bottom: 8px; }
     .cf-split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 10px;
                 height: max(260px, calc(100vh - 380px)); }
     .cf-box { display: flex; flex-direction: column; min-height: 0; margin-bottom: 0; }
@@ -98,7 +103,7 @@
     var cfgView = {{ config_view|tojson }};
     // Site sections first (programs and queues: what a site sets up and
     // edits), then the ones that usually come built in (jobs and packages),
-    // and the files of the layer (forms and workflows)
+    // and the files of the layer (forms, workflows and scripts)
     var CFG_SECTIONS = [
         {id: 'programs', label: 'Programs', value: 'Launcher'},
         {id: 'queues', label: 'Queues', value: 'Template, submit'},
@@ -113,7 +118,9 @@
         'builtin+site': ['mp-warning', 'override', 'Built-in entry changed by the site config'],
         'removed': ['mp-danger', 'removed', 'Built-in entry removed by the site config (null)'],
         'files': {'builtin': 'Shipped with emwrap', 'site': 'In the site folder',
-                  'builtin+site': 'Site file used instead of the built-in one'}
+                  'builtin+site': 'Site file used instead of the built-in one'},
+        'flags': {'changed': ['mp-warning', 'Changed from its built-in template'],
+                  'template': ['mp-neutral', 'Same as its built-in template']}
     };
     var CFG_BADGES = {ok: 'mp-ok', warning: 'mp-warning', error: 'mp-danger'};
     var cfgAce = null;
@@ -169,6 +176,7 @@
         });
         $('#cf-section-tabs').html(html);
         $('.cf-siteonly').toggle(cfgState.layer === 'effective');
+        $('#cf-filekind').toggle(cfgState.section === 'files');
     }
 
     function renderConfigTable() {
@@ -177,8 +185,9 @@
         var siteOnly = cfgState.layer === 'effective' && $('#cf-siteonly').prop('checked');
         var withPackage = sec.id === 'jobs' && cfgState.layer === 'effective';
 
+        var fileKind = sec.id === 'files' ? $('#cf-filekind').val() : '';
         var rows = (layer.sections[sec.id] || []).filter(function (r) {
-            return !(siteOnly && r.origin === 'builtin');
+            return !(siteOnly && r.origin === 'builtin') && !(fileKind && r.kind !== fileKind);
         });
         rows = rows.filter(cfgBad).concat(rows.filter(function (r) { return !cfgBad(r); }));
         cfgState.rows = rows;
@@ -191,7 +200,10 @@
         rows.forEach(function (r, i) {
             var origin = (CFG_ORIGINS[r.origin] || ['mp-neutral', r.origin, '']).slice();
             if (r.kind) origin[2] = CFG_ORIGINS.files[r.origin] || '';
-            var flags = r.flags.map(function (f) { return ' ' + cfgBadge('mp-neutral', f); }).join('');
+            var flags = r.flags.map(function (f) {
+                var fl = CFG_ORIGINS.flags[f] || ['mp-neutral', ''];
+                return ' ' + cfgBadge(fl[0], f, fl[1]);
+            }).join('');
             if (r.kind === 'workflow')
                 flags += ' <button type="button" class="mp-ib cf-wf-edit" title="Edit the workflow" aria-label="Edit the workflow ' +
                          escapeHtml(r.name) + '"><i class="far fa-edit"></i></button>' +
@@ -214,9 +226,12 @@
 
         var empty = '';
         if (!rows.length && !layer.error)
-            empty = sec.id === 'files' && cfgState.layer === 'site' ?
+            empty = sec.id === 'files' && fileKind && (layer.sections.files || []).length ?
+                        'No files of this kind.' :
+                    sec.id === 'files' && cfgState.layer === 'site' ?
                         'No site files. A form or a workflow in the forms or workflows folder of the site ' +
-                        'config is used instead of the built-in one with the same name.' :
+                        'config is used instead of the built-in one with the same name; launchers and ' +
+                        'templates go in its scripts folder.' :
                     siteOnly ? 'The site config does not change this section.' :
                     cfgState.layer === 'site' ? 'The site config does not change this section.' :
                     'No entries in this section.';
@@ -244,6 +259,7 @@
     function renderJson() {
         var layer = cfgLayer(cfgState.layer);
         cfgState.file = null;
+        if (cfgAce) cfgAce.session.setMode('ace/mode/json');
         var titles = {effective: 'Merged config (read-only)', builtin: 'Built-in config (read-only)',
                       site: layer.inline ? 'Inline EMWRAP_CONFIG (read-only)' : 'Site config'};
         $('#cf-json-title').text(titles[layer.id]).attr('title', layer.file || '');
@@ -267,6 +283,8 @@
         cfgState.file = key;
         $('#cf-json-title').text(row.name).attr('title', row.value);
         $('#cf-json-badge').html(cfgBadge('mp-neutral', 'read-only'));
+        // No shell mode in the vendored ACE: scripts as plain text
+        cfgAce.session.setMode(row.kind === 'script' ? 'ace/mode/text' : 'ace/mode/json');
         cfgAce.setValue('', -1);
         send_ajax_json("{{ url_for('api.get_emwrap_config_file') }}",
                        {kind: row.kind, category: row.category, name: row.name},
@@ -323,7 +341,7 @@
         renderConfigTable();
         if (cfgState.file) renderJson();
     });
-    $('#cf-siteonly').on('change', renderConfigTable);
+    $('#cf-siteonly, #cf-filekind').on('change', renderConfigTable);
     $('#cf-tbody').on('click', 'tr', function () { selectConfigRow(+this.dataset.row); });
     $('#cf-tbody').on('click', '.cf-wf-edit', function (e) {
         e.stopPropagation();
