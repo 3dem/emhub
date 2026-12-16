@@ -108,7 +108,17 @@ shared default (fetch, no base url). VolumeViewer and Plot take a
   iframe (`window.frameElement`) fixed over the window (z-index 2000) and
   transparent, keeping its content in a box at the iframe's place, so the
   dialog and its backdrop cover the whole window; back in place when the
-  last modal is hidden.
+  last modal is hidden. That box is `position: relative` (moved to the
+  iframe's place), never `fixed`: a fixed box is a stacking context and the
+  dialogs inside it end under Bootstrap's backdrop. The embed page has the
+  color scheme of the iframe element in the dark theme (`color-scheme:
+  dark`): with different ones the browser paints the iframe opaque. To load
+  fast it skips the libraries marked `{% if not embed %}` in
+  `main_javascript.html` and `main_stylesheet.html` (calendar, charts,
+  DataTables, ace...): 12 scripts instead of 54, none from other
+  servers; a content that needs one of those must load it itself. Its
+  console line `[emhub embed] page ready in ... ms, content in ... ms` tells
+  where the load time went.
 - Volume viewers: `tomo_otf_view.html` (`otfOrthoViewer`, the pane from
   `resolve_table_view_pane` as `data` with its `viewerConfig` spread in the
   props, so the tomogram is the same view as in the project tables: slices

@@ -7,7 +7,13 @@
    - Dialogs cover the whole window, not only the iframe: while one is open
      the iframe is fixed over the window (same origin: window.frameElement),
      transparent, and the content stays where it was, in a box at the
-     iframe's place. #}
+     iframe's place.
+   - It loads fast: only the libraries every content needs (jQuery,
+     Bootstrap, the selects and date pickers, emhub*.js, emflow with Plotly),
+     not the ones main_javascript.html and main_stylesheet.html mark with
+     'if not embed' (calendar, charts, DataTables, ace...: 39 scripts,
+     21 of them from other servers).  A content that needs one of those
+     loads it itself. #}
 <html lang="en">
 
 <head>
@@ -18,8 +24,16 @@
     {% include 'main_stylesheet.html' %}
     <link rel="shortcut icon" href="{{ url_for('static', filename='images/emhub.ico') }}">
     <style>
-        /* The iframe gives the room: no page margins */
+        /* The iframe gives the room: no page margins, no sidebar */
         .emh-embed .dashboard-content { padding: 12px 12px 4px; }
+        .emh-embed .dashboard-wrapper { margin-left: 0; min-height: 0 !important; }
+        /* The dark theme, as in the content area of the page around
+           (.dashboard-wrapper), from the first paint.  The same color scheme
+           as the iframe element: with another one, the browser paints the
+           iframe opaque and the page does not show under a dialog. */
+        html.emh-theme-dark { color-scheme: dark; }
+        html.emh-theme-dark body.emh-embed { background: var(--dk-bg); }
+        .emh-embed-loading { padding: 48px 12px; text-align: center; color: #8a8fa3; font-size: .9rem; }
         /* While a dialog is open: the page around shows through, under the
            dialog's backdrop, and the content is in its box (emhEmbedExpand) */
         html.emh-embed-expanded, html.emh-embed-expanded body { background: transparent !important; }
@@ -28,8 +42,9 @@
 </head>
 
 <body class="emh-embed">
-<div id="emh-embed-content">
+<div class="dashboard-wrapper" id="emh-embed-content">
     <div class="container-fluid p-0" id="main-content">
+        <div class="emh-embed-loading"><i class="fas fa-circle-notch fa-spin mr-2"></i>Loading&hellip;</div>
     </div>
 </div>
 
@@ -46,6 +61,16 @@
     window.addEventListener('storage', function(e) {
         if (e.key === EMH_THEME_KEY)
             emhSetPageTheme(e.newValue === 'dark' ? 'dark' : 'light', false);
+    });
+
+    // The first request is the content: where the time to show it went (in
+    // the browser console), and a message instead of 'Loading' if it failed
+    var pageReady = performance.now();
+    $(document).one('ajaxComplete', function(e, xhr) {
+        console.info('[emhub embed] page ready in ' + Math.round(pageReady) + ' ms, content in ' +
+                     Math.round(performance.now() - pageReady) + ' ms more (status ' + xhr.status + ')');
+        if (xhr.status !== 200)
+            $('.emh-embed-loading').html('The content could not be loaded. <a href="">Try again</a>');
     });
 
     var frame = null;

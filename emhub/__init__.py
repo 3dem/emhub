@@ -187,9 +187,11 @@ def create_app(test_config=None):
         content_id = params.pop('content_id', 'empty')
         # embed=1: the content alone, without the top bar, sidebar and
         # footer, to show inside an iframe of another page (main_embed.html)
-        template = 'main_embed.html' if params.pop('embed', '') else 'main.html'
+        embed = bool(params.pop('embed', ''))
+        template = 'main_embed.html' if embed else 'main.html'
         kwargs = {'content_id': content_id,
-                  'params': params
+                  'params': params,
+                  'embed': embed
                   }
 
         dm = app.dm  # shortcut
