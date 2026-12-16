@@ -470,9 +470,11 @@ def register_content(dc):
         if not dc.app.user.is_manager:
             raise Exception("Invalid access")
 
+        from emwrap.base.config_view import get_environment_rows
+
         python_rows = python_env_rows(dc.app.instance_path)
         try:
-            config_rows = ProcessingConfig.get_environment_rows()
+            config_rows = get_environment_rows()
         except Exception as e:
             config_rows = [{'label': 'EMWRAP_CONFIG', 'value': '', 'status': 'error',
                             'status_label': 'Error', 'details': str(e)}]
@@ -482,15 +484,17 @@ def register_content(dc):
     @dc.content
     def emwrap_config(**kwargs):
         """ Configuration > EMwrap: the config by layers (effective =
-        built-in + site, see ProcessingConfig.get_config_view), with the
+        built-in + site, see emwrap.base.config_view), with the
         files of each layer (forms, workflows, scripts). Admins can edit
         the site layer (see emwrap.base.config_edit). """
         if not dc.app.user.is_manager:
             raise Exception("Invalid access")
 
         from emhub.data.widget_menu import _find_package_for_job
+        from emwrap.base.config_check import get_queue_presets
+        from emwrap.base.config_view import get_config_view
 
-        view = ProcessingConfig.get_config_view()
+        view = get_config_view()
         effective = view['layers'][0]
         if not effective['error']:
             # The section of the processing menu of each job
@@ -502,7 +506,7 @@ def register_content(dc):
         return {'config_view': view,
                 # Editing the site config and its files: admins only
                 'can_edit': dc.app.user.is_admin,
-                'queue_presets': ProcessingConfig.get_queue_presets(),
+                'queue_presets': get_queue_presets(),
                 'emh_home': emh_home if os.path.isdir(emh_home) else ''}
 
     @dc.content
