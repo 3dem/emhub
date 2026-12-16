@@ -1,213 +1,1321 @@
-{# EMhub configuration (System > Configuration): the checks of
-   ProcessingConfig.check_config. The status tiles are the tabs; rows with a
-   warning or an error come first in each tab. #}
-{% set bad = ['warning', 'error'] %}
-{% set badges = {'ok': 'mp-ok', 'warning': 'mp-warning', 'error': 'mp-danger'} %}
-
-{% macro badge(status, label=None) -%}
-    <span class="mp-badge {{ badges.get(status, 'mp-neutral') }}">{{ label or status }}</span>
-{%- endmacro %}
-
-{% macro job_row(row) %}
-    {% set probs = (row.programs or [])|selectattr('status', 'in', bad)|list %}
-    <tr class="{{ 'mp-warn' if row.launcher_status in bad or row.form_status in bad or probs }}">
-        <td class="mp-strong">{{ row.name }}</td>
-        <td><span class="mp-mono">{{ row.launcher }}</span>
-            {% for p in row.programs or [] %}
-                <div class="mp-small">{{ p.name }}: <span class="mp-mono">{{ p.display }}</span></div>
-            {% endfor %}
-        </td>
-        <td>{{ badge(row.launcher_status, row.launcher_status_label) }}
-            {% for p in row.programs or [] %}<div style="margin-top: 3px">{{ badge(p.status, p.name ~ ': ' ~ p.status_label) }}</div>{% endfor %}
-        </td>
-        <td><span class="mp-mono" title="{{ row.form_file }}">{{ (row.form_file or '')|basename }}</span></td>
-        <td>{{ badge(row.form_status, row.form_status_label) }}</td>
-    </tr>
-{% endmacro %}
-
-{% set env_bad = python_env_rows|selectattr('status', 'in', bad)|list %}
-{% set cfg_bad = config_summary|selectattr('status', 'in', bad)|list %}
-{% set prog_bad = program_rows|selectattr('launcher_status', 'in', bad)|list %}
-{% set ns = namespace(jobs_bad=0, active='env') %}
-{% for row in job_rows %}
-    {% if row.launcher_status in bad or row.form_status in bad or (row.programs or [])|selectattr('status', 'in', bad)|list %}
-        {% set ns.jobs_bad = ns.jobs_bad + 1 %}
-    {% endif %}
-{% endfor %}
-{% set tabs = [('env', 'Environment', python_env_rows|length, env_bad|length),
-               ('cfg', 'Config', config_summary|length, cfg_bad|length),
-               ('prog', 'Programs', program_rows|length, prog_bad|length),
-               ('jobs', 'Jobs', job_rows|length, ns.jobs_bad),
-               ('wf', 'Workflows', workflow_rows|length, 0)] %}
-{% set active_tab = 'env' %}
+{# Configuration > EMwrap: the emwrap config by layers, Effective = Built-in
+   + Site (emwrap.base.config_view.get_config_view). Each section of the selected
+   layer (programs, queues, jobs, packages, settings and its files: forms,
+   workflows and scripts) as a table next to the JSON of the layer (ACE).
+   The environment (fixed when EMhub starts) is in Configuration > Environment
+   (emhub_environment.html). Rows with a warning or an error come first.
+   Managers see it read-only; admins (can_edit) edit the site layer: the whole
+   site file, one entry, and the site forms, workflows and scripts (saves are
+   checked and backed up on the server, see emwrap.base.config_edit). #}
+{% set view = config_view %}
+{% set effective, builtin, site = view.layers %}
 
 <div class="container-fluid dashboard-content mp-page">
-    {% set title = "Configuration" %}
-    {% set about = "Checks of ProcessingConfig.check_config: config sections, workflows and launchers." %}
+    {% set title = "EMwrap" %}
+    {% set about = "The emwrap configuration by layers: what is built in, what the site changes, and the result jobs run with." %}
     {% include 'include_header.html' %}
 
-    <div class="mp-tabs" role="tablist" aria-label="Configuration sections">
-        {% for key, label, total, nbad in tabs %}
-            <button type="button" class="cf-tab{{ ' active' if key == active_tab }}" data-pane="{{ key }}" role="tab"
-                    aria-selected="{{ 'true' if key == active_tab else 'false' }}"
-                    {% if nbad %}title="{{ nbad }} to check"{% endif %}>
-                {{ label }} <span class="mp-tab-n{{ ' mp-tab-bad' if nbad }}">{{ nbad if nbad else total }}</span>
-            </button>
-        {% endfor %}
-    </div>
+    <div id="cf-cfg">
+        <div class="cf-layers" role="tablist" aria-label="Config layers">
+            {% macro layer_card(layer, icon, label, hint) %}
+                <button type="button" class="mp-panel mp-card cf-layer" data-layer="{{ layer.id }}" role="tab" title="{{ hint }}">
+                    <div class="cf-layer-head">
+                        <span class="mp-strong"><i class="fas {{ icon }} mr-1"></i>{{ label }}</span>
+                        <span class="cf-layer-status"></span>
+                    </div>
+                    <div class="mp-mono mp-small cf-ellipsis" title="{{ layer.file or '' }}">{{ hint if not layer.file else layer.file }}</div>
+                </button>
+            {% endmacro %}
+            {{ layer_card(effective, 'fa-layer-group', 'Effective', 'What jobs run with: built-in merged with site') }}
+            <span class="cf-op" aria-hidden="true">=</span>
+            {{ layer_card(builtin, 'fa-lock', 'Built-in', 'Shipped with emwrap, never edited') }}
+            <span class="cf-op" aria-hidden="true">+</span>
+            {{ layer_card(site, 'fa-building', 'Site', 'Not set: only the built-in config is used') }}
+        </div>
 
-    <div class="mp-bar">
-        <input type="search" id="cf-search" class="form-control" placeholder="Filter the rows" aria-label="Filter the rows">
-        <span class="mp-small">Rows to check come first.</span>
-        <span class="mp-spacer"></span>
-        {% for row in python_env_rows if row.label in ['emhub', 'emwrap', 'emtools'] and row.details %}
-            <span class="mp-chip"><b>{{ row.label }}</b> {{ row.details.split('|')[0]|replace('Version:', '')|trim }}</span>
-        {% endfor %}
-        <button type="button" class="btn btn-light" onclick="window.location.reload()"><i class="fas fa-sync-alt mr-1"></i>Check again</button>
-    </div>
+        <div class="cf-sections">
+            <div class="mp-tabs" role="tablist" aria-label="Config sections" id="cf-section-tabs"></div>
+            <span class="mp-spacer"></span>
+            <select class="form-control form-control-sm cf-filekind" id="cf-filekind" aria-label="Kind of files">
+                <option value="">All files</option><option value="form">Forms</option>
+                <option value="workflow">Workflows</option><option value="script">Scripts</option>
+            </select>
+            <label class="mp-small cf-siteonly"><input type="checkbox" id="cf-siteonly"> Site entries only</label>
+            {% if can_edit %}
+            <button type="button" class="btn btn-light btn-sm cf-reload" id="cf-add" onclick="addEntry()"
+                    title="Add a site entry, or a site file in Files"><i class="fas fa-plus mr-1"></i>Add</button>
+            {% endif %}
+            <button type="button" class="btn btn-light btn-sm cf-reload" onclick="window.location.reload()"
+                    title="Read the config files again"><i class="fas fa-sync-alt mr-1"></i>Check again</button>
+        </div>
 
-    {# Environment #}
-    <div class="mp-panel mp-flush cf-pane" id="cf-env" {{ 'hidden' if active_tab != 'env' }}>
-        <div class="mp-scroll cf-scroll">
-            <table class="mp-table">
-                <thead><tr><th style="width: 18%">Option</th><th>Value</th><th style="width: 9%">Status</th><th style="width: 32%">Details</th></tr></thead>
-                <tbody>
-                {% for rows in [env_bad, python_env_rows|rejectattr('status', 'in', bad)|list] %}{% for row in rows %}
-                    <tr class="{{ 'mp-warn' if row.status in bad }}">
-                        <td class="mp-strong">{{ row.label }}</td>
-                        <td class="mp-mono" style="word-break: break-all">{{ row.value }}</td>
-                        <td>{{ badge(row.status) }}</td>
-                        <td class="mp-small">{{ row.details }}</td>
-                    </tr>
-                {% endfor %}{% endfor %}
-                </tbody>
-            </table>
+        <div class="cf-split">
+            <div class="mp-panel mp-flush cf-box">
+                <div id="cf-flash"></div>
+                <div id="cf-layer-msg"></div>
+                <div class="cf-fill">
+                    <table class="mp-table cf-rows">
+                        <thead id="cf-thead"></thead>
+                        <tbody id="cf-tbody"></tbody>
+                    </table>
+                    <div class="mp-empty" id="cf-empty" hidden></div>
+                </div>
+            </div>
+            <div class="mp-panel mp-flush cf-box">
+                <div class="cf-json-head mp-small">
+                    <span id="cf-json-title"></span>
+                    <span class="mp-spacer"></span>
+                    <span id="cf-json-badge"></span>
+                    <span id="cf-json-actions" class="cf-json-actions"></span>
+                </div>
+                <div id="cf-ace" class="cf-fill"></div>
+                <div id="cf-qform" class="cf-fill cf-qform" hidden></div>
+            </div>
         </div>
     </div>
 
-    {# Config summary #}
-    <div class="mp-panel mp-flush cf-pane" id="cf-cfg" {{ 'hidden' if active_tab != 'cfg' }}>
-        <div class="mp-scroll cf-scroll">
-            <table class="mp-table">
-                <thead><tr><th style="width: 13%">Option</th><th>Value</th><th style="width: 10%">Status</th><th style="width: 24%">Validation</th><th style="width: 24%">Details</th></tr></thead>
-                <tbody>
-                {% for rows in [cfg_bad, config_summary|rejectattr('status', 'in', bad)|list] %}{% for row in rows %}
-                    <tr class="{{ 'mp-warn' if row.status in bad }}">
-                        <td class="mp-strong">{{ row.label }}</td>
-                        <td class="mp-mono" style="word-break: break-all">{{ row.value }}</td>
-                        <td>{{ badge(row.status, row.status_label) }}</td>
-                        <td class="mp-small">{{ row.validation }}</td>
-                        <td class="mp-small">{{ row.details }}</td>
-                    </tr>
-                {% endfor %}{% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    {# Program launchers #}
-    <div class="mp-panel mp-flush cf-pane" id="cf-prog" {{ 'hidden' if active_tab != 'prog' }}>
-        <div class="mp-scroll cf-scroll">
-            <table class="mp-table">
-                <thead><tr><th style="width: 22%">Program</th><th>Launcher</th><th style="width: 18%">Status</th></tr></thead>
-                <tbody>
-                {% for rows in [prog_bad, program_rows|rejectattr('launcher_status', 'in', bad)|list] %}{% for row in rows %}
-                    <tr class="{{ 'mp-warn' if row.launcher_status in bad }}">
-                        <td class="mp-strong">{{ row.name }}</td>
-                        <td class="mp-mono">{{ row.launcher }}</td>
-                        <td>{{ badge(row.launcher_status, row.launcher_status_label) }}</td>
-                    </tr>
-                {% endfor %}{% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    {# Job launchers and forms #}
-    <div class="mp-panel mp-flush cf-pane" id="cf-jobs" {{ 'hidden' if active_tab != 'jobs' }}>
-        <div class="mp-scroll cf-scroll">
-            <table class="mp-table">
-                <thead><tr><th style="width: 20%">Job</th><th>Launcher</th><th style="width: 14%">Launcher status</th><th style="width: 22%">Form</th><th style="width: 10%">Form status</th></tr></thead>
-                <tbody>
-                {% for row in job_rows %}
-                    {% if row.launcher_status in bad or row.form_status in bad or (row.programs or [])|selectattr('status', 'in', bad)|list %}{{ job_row(row) }}{% endif %}
-                {% endfor %}
-                {% for row in job_rows %}
-                    {% if not (row.launcher_status in bad or row.form_status in bad or (row.programs or [])|selectattr('status', 'in', bad)|list) %}{{ job_row(row) }}{% endif %}
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    {# Workflow files #}
-    <div class="mp-panel mp-flush cf-pane" id="cf-wf" {{ 'hidden' if active_tab != 'wf' }}>
-        {% if workflow_rows %}
-        <div class="mp-scroll cf-scroll">
-            <table class="mp-table">
-                <thead><tr><th>Workflow file</th><th style="width: 90px"></th></tr></thead>
-                <tbody>
-                {% for row in workflow_rows %}
-                    <tr>
-                        <td class="mp-mono">{{ row.name }}</td>
-                        <td class="rw-actions">
-                            <button type="button" class="mp-ib" title="Edit the JSON" aria-label="Edit the JSON of {{ row.name }}"
-                                    data-workflow-id="{{ row.workflow_id }}" onclick="showWorkflowFile(this.dataset.workflowId)"><i class="far fa-edit"></i></button>
-                            <a class="mp-ib" title="Open the workflow" aria-label="Open the workflow {{ row.name }}"
-                               href="{{ url_for_content('processing_tomo_workflows', workflow_id=row.workflow_id) }}"><i class="fas fa-external-link-alt"></i></a>
-                        </td>
-                    </tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% else %}
-            <div class="mp-empty">No workflow files were found in the WORKFLOWS folder.</div>
-        {% endif %}
-    </div>
-    <div class="mp-empty" id="cf-nomatch" hidden>Nothing matches the filter.</div>
 </div>
 
 <div class="modal fade" id="workflow-modal" tabindex="-1" role="dialog" aria-hidden="true" data-backdrop="static" data-keyboard="false">
 </div>
 
 <style>
-    .cf-scroll { max-height: calc(100vh - 290px); }
+    .cf-layers { display: flex; align-items: stretch; gap: 8px; margin-bottom: 10px; }
+    .cf-layer { flex: 1; min-width: 0; text-align: left; margin-bottom: 0; padding: 8px 12px; font: inherit; color: inherit; }
+    .cf-layer.active { border-color: #9aa3f5; box-shadow: 0 0 0 1px #9aa3f5; }
+    .cf-layer-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 2px; }
+    .cf-op { align-self: center; font-size: 18px; color: #9aa0b5; }
+    .cf-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cf-sections { display: flex; align-items: center; gap: 8px; }
+    .cf-sections .mp-tabs { margin-bottom: 8px; }
+    .cf-siteonly, .cf-reload { margin-bottom: 8px; white-space: nowrap; }
+    .cf-filekind { width: auto; margin-bottom: 8px; }
+    .cf-split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 10px;
+                height: max(260px, calc(100vh - 380px)); }
+    .cf-box { display: flex; flex-direction: column; min-height: 0; margin-bottom: 0; }
+    .cf-fill { flex: 1; min-height: 0; overflow-y: auto; }
+    .cf-rows th { position: sticky; top: 0; z-index: 1; }
+    .cf-rows tr.cf-sel td { background: #eef0ff; }
+    .cf-rows tbody tr { cursor: pointer; }
+    .cf-rows { table-layout: fixed; }
+    .cf-rows td { overflow: hidden; }
+    .cf-rows .cf-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cf-json-head { display: flex; align-items: center; gap: 6px; padding: 4px 2px 6px; flex-wrap: wrap; }
+    .cf-json-head #cf-json-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+    .cf-json-actions .btn { padding: 1px 8px; font-size: 12px; }
+    #cf-flash .mp-banner { margin: 4px 0 6px; max-height: 30vh; overflow-y: auto; }
+    #cf-flash .mp-banner > div { min-width: 0; overflow-wrap: anywhere; }
+    .cf-row-acts { white-space: nowrap; }
+    .cf-qform { padding: 0 4px 8px; }
+    .cf-q-local { display: inline-block; min-height: 0; margin-left: 6px; vertical-align: middle; font-size: 12px; }
+    .cf-q-local .custom-control-label { line-height: 1.5rem; cursor: pointer; }
+    .cf-qsec { font-weight: 600; font-size: 12px; margin: 10px 0 4px; }
+    .cf-qrow { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px; align-items: center; margin-bottom: 3px; }
+    .cf-qrow label { margin: 0; }
+    .cf-qctl { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .cf-qctl .form-control { min-width: 0; }
+    .cf-qnum { width: 90px; flex: none; }
+    .cf-qstat { white-space: nowrap; display: flex; gap: 4px; align-items: center; }
+    .cf-qstat .btn { padding: 0 6px; font-size: 11px; }
+    .cf-qmsg { margin: 0 0 3px 102px; font-size: 11.5px; }
+    .cf-qparams .cf-qmsg { margin-left: 0; }
+    .cf-qparams td { padding: 2px 3px; vertical-align: top; }
+    .cf-qparams td .form-control + .form-control { margin-top: 2px; }
+    .cf-qpmsg td { padding: 0 3px; border-top: 0; }
+    .cf-qm-error { color: #c01f2f; }
+    .cf-qm-warning { color: #9a6700; }
+    .cf-qok { color: #1a7f35; }
+    .cf-qwarn { color: #9a6700; }
+    .cf-qph { margin: 2px 0 4px 102px; }
+    .cf-qpresets { display: flex; gap: 6px; margin-bottom: 6px; }
+    html.emh-theme-dark .cf-qm-error { color: #ff8a8a; }
+    html.emh-theme-dark .cf-qm-warning, html.emh-theme-dark .cf-qwarn { color: #f0c36d; }
+    html.emh-theme-dark .cf-qok { color: #6fd08c; }
+    #cf-ace { border-radius: 6px; font-size: 12px; }
+    #cf-layer-msg .mp-banner { margin: 4px 0 6px; }
+    html.emh-theme-dark .cf-rows tr.cf-sel td { background: rgba(89, 105, 255, .18); }
 </style>
 
 <script>
-    function showConfigPane(key) {
-        $('.cf-tab').each(function () {
-            var on = this.dataset.pane === key;
+    // ------------------------- Config layers -------------------------
+    var cfgView = {{ config_view|tojson }};
+    var cfgCanEdit = {{ 'true' if can_edit else 'false' }};  // admins
+    var cfgEmhHome = {{ (emh_home or '')|tojson }};
+    // Site sections first (programs and queues: what a site sets up and
+    // edits), then the ones that usually come built in (jobs and packages),
+    // and the files of the layer (forms, workflows and scripts)
+    var CFG_SECTIONS = [
+        {id: 'programs', label: 'Programs', value: 'Launcher'},
+        {id: 'queues', label: 'Queues', value: 'Template, submit'},
+        {id: 'jobs', label: 'Jobs', value: 'Launcher'},
+        {id: 'packages', label: 'Packages', value: 'Prefixes'},
+        {id: 'settings', label: 'Settings', value: 'Value'},
+        {id: 'files', label: 'Files', value: 'Path'}
+    ];
+    var CFG_ORIGINS = {
+        'builtin': ['mp-neutral', 'built-in', 'From the built-in config'],
+        'site': ['mp-accent', 'site', 'Added by the site config'],
+        'builtin+site': ['mp-warning', 'override', 'Built-in entry changed by the site config'],
+        'removed': ['mp-danger', 'removed', 'Built-in entry removed by the site config (null)'],
+        'files': {'builtin': 'Shipped with emwrap', 'site': 'In the site folder',
+                  'builtin+site': 'Site file used instead of the built-in one'},
+        'flags': {'changed': ['mp-warning', 'Changed from its built-in template'],
+                  'template': ['mp-neutral', 'Same as its built-in template']}
+    };
+    var CFG_BADGES = {ok: 'mp-ok', warning: 'mp-warning', error: 'mp-danger'};
+    var cfgAce = null;
+    // file: the form or workflow shown in the editor instead of the layer JSON
+    var cfgState = {layer: 'effective', section: 'programs', rows: [], file: null};
+
+    function cfgLayer(id) {
+        return cfgView.layers.filter(function (l) { return l.id === id; })[0];
+    }
+
+    function cfgBad(row) { return row.status === 'warning' || row.status === 'error'; }
+
+    function cfgBadge(cls, label, title) {
+        return '<span class="mp-badge ' + cls + '"' + (title ? ' title="' + escapeHtml(title) + '"' : '') + '>' +
+               escapeHtml(label) + '</span>';
+    }
+
+    // Status of each layer card: error, legacy, counts
+    function renderLayerCards() {
+        cfgView.layers.forEach(function (layer) {
+            var html;
+            if (layer.error)
+                html = cfgBadge('mp-danger', layer.id === 'effective' ? 'Unavailable' : 'Error', layer.error);
+            else if (layer.id === 'site' && layer.inline)
+                html = cfgBadge('mp-warning', 'Legacy, in memory', 'Inline JSON in EMWRAP_CONFIG: changes need a restart');
+            else if (layer.id === 'site' && !layer.file)
+                html = cfgBadge('mp-neutral', 'Not set');
+            else {
+                var nbad = 0, n = 0;
+                $.each(layer.sections, function (key, rows) {
+                    n += rows.length;
+                    nbad += rows.filter(cfgBad).length;
+                });
+                html = layer.id === 'builtin' ? cfgBadge('mp-neutral', 'read-only') :
+                       nbad && layer.id === 'effective' ? cfgBadge('mp-warning', nbad + ' to check') :
+                       cfgBadge('mp-ok', n + ' entries');
+            }
+            if (layer.mtime)
+                html = '<span class="mp-small mp-muted">' + new Date(layer.mtime * 1000).toLocaleString() + '</span> ' + html;
+            $('.cf-layer[data-layer="' + layer.id + '"] .cf-layer-status').html(html);
+        });
+    }
+
+    function renderSectionTabs() {
+        var layer = cfgLayer(cfgState.layer);
+        var html = '';
+        CFG_SECTIONS.forEach(function (sec) {
+            var rows = layer.sections[sec.id] || [];
+            var nbad = rows.filter(cfgBad).length;
+            html += '<button type="button" class="cf-section' + (sec.id === cfgState.section ? ' active' : '') +
+                    '" data-section="' + sec.id + '" role="tab">' + sec.label +
+                    ' <span class="mp-tab-n' + (nbad ? ' mp-tab-bad' : '') + '">' + (nbad || rows.length) + '</span></button>';
+        });
+        $('#cf-section-tabs').html(html);
+        $('.cf-siteonly').toggle(cfgState.layer === 'effective');
+        $('#cf-filekind').toggle(cfgState.section === 'files');
+    }
+
+    function renderConfigTable() {
+        var layer = cfgLayer(cfgState.layer);
+        var sec = CFG_SECTIONS.filter(function (s) { return s.id === cfgState.section; })[0];
+        var siteOnly = cfgState.layer === 'effective' && $('#cf-siteonly').prop('checked');
+        var withPackage = sec.id === 'jobs' && cfgState.layer === 'effective';
+
+        var fileKind = sec.id === 'files' ? $('#cf-filekind').val() : '';
+        var rows = (layer.sections[sec.id] || []).filter(function (r) {
+            return !(siteOnly && r.origin === 'builtin') && !(fileKind && r.kind !== fileKind);
+        });
+        rows = rows.filter(cfgBad).concat(rows.filter(function (r) { return !cfgBad(r); }));
+        if (sec.id === 'queues' && cfgState.layer !== 'builtin' && cfgSiteRaw &&
+                !rows.some(function (r) { return r.name === 'None'; }))
+            rows.push({name: 'None', value: '', details: 'Off: jobs can not run on the machine of the project.',
+                       origin: '', flags: [], status: 'off', status_label: 'Off', localOff: true});
+        cfgState.rows = rows;
+
+        // Name (with its origin and flags), value (and details) and status:
+        // three columns, so the value keeps its room on narrow screens
+        $('#cf-thead').html('<tr><th style="width: 36%">Name</th><th>' + sec.value + '</th>' +
+            '<th style="width: 120px">Status</th></tr>');
+        var html = '';
+        rows.forEach(function (r, i) {
+            var origin = (CFG_ORIGINS[r.origin] || ['mp-neutral', r.origin, '']).slice();
+            if (r.kind) origin[2] = CFG_ORIGINS.files[r.origin] || '';
+            var flags = r.flags.map(function (f) {
+                var fl = CFG_ORIGINS.flags[f] || ['mp-neutral', ''];
+                return ' ' + cfgBadge(fl[0], f, fl[1]);
+            }).join('');
+            var local = r.name === 'None' && (r.queue || r.localOff) && cfgState.layer !== 'builtin';
+            if (local)  // runs jobs on the machine of the project: only on or off
+                flags += ' <span class="custom-control custom-switch cf-q-local" title="' +
+                         (cfgCanEdit ? 'Allow running jobs on the machine of the project (no queue)' :
+                                       'Jobs can run on the machine of the project') + '">' +
+                         '<input type="checkbox" class="custom-control-input" id="cf-q-local-' + i + '"' +
+                         (r.localOff ? '' : ' checked') + (cfgCanEdit && cfgSiteRaw ? '' : ' disabled') + '>' +
+                         '<label class="custom-control-label" for="cf-q-local-' + i + '">Local</label></span>';
+            if (r.queue && !r.localOff && cfgCanEdit && cfgSiteRaw && cfgState.layer !== 'builtin')
+                flags += ' <button type="button" class="mp-ib cf-q-move" data-delta="-1" title="Move up (the order of the job form menu)" ' +
+                         'aria-label="Move ' + escapeHtml(r.name) + ' up"><i class="fas fa-arrow-up"></i></button>' +
+                         '<button type="button" class="mp-ib cf-q-move" data-delta="1" title="Move down" ' +
+                         'aria-label="Move ' + escapeHtml(r.name) + ' down"><i class="fas fa-arrow-down"></i></button>';
+            else if (cfgCanEdit && !r.kind && cfgLayer('site').file)
+                flags += ' <button type="button" class="mp-ib cf-entry-edit" title="Edit in the site config" ' +
+                         'aria-label="Edit ' + escapeHtml(r.name) + ' in the site config"><i class="fas fa-pen"></i></button>';
+            (r.scripts || []).forEach(function (fn) {
+                flags += ' <button type="button" class="mp-ib cf-script-edit" data-script="' + escapeHtml(fn) + '" ' +
+                         'title="' + (cfgCanEdit ? 'Edit' : 'Show') + ' the site script ' + escapeHtml(fn) + '" aria-label="Script ' +
+                         escapeHtml(fn) + '"><i class="fas fa-file-code"></i></button>';
+            });
+            if (r.kind === 'workflow')
+                flags += ' <button type="button" class="mp-ib cf-wf-edit" title="Edit the workflow" aria-label="Edit the workflow ' +
+                         escapeHtml(r.name) + '"><i class="far fa-edit"></i></button>' +
+                         '<a class="mp-ib" title="Open the workflow" aria-label="Open the workflow ' + escapeHtml(r.name) +
+                         '" href="' + cfgWorkflowUrl + '&workflow_id=' + encodeURIComponent(r.workflow_id) +
+                         '&category=' + encodeURIComponent(r.category) + '"><i class="fas fa-external-link-alt"></i></a>';
+            var details = [r.details, withPackage && r.package ? 'Menu: ' + r.package : '']
+                .filter(Boolean).join(' · ');
+            html += '<tr data-row="' + i + '" class="' + (cfgBad(r) ? 'mp-warn' : '') + '">' +
+                '<td><span class="mp-strong cf-line" title="' + escapeHtml(r.name) + '">' +
+                escapeHtml(r.name) + '</span><span class="cf-line">' +
+                (origin[1] ? cfgBadge(origin[0], origin[1], origin[2]) : '') + flags + '</span></td>' +
+                '<td><span class="mp-mono cf-line" title="' + escapeHtml(r.value || '') + '">' + escapeHtml(r.value || '') + '</span>' +
+                (details ? '<span class="mp-small mp-muted cf-line" title="' + escapeHtml(details) + '">' +
+                           escapeHtml(details) + '</span>' : '') + '</td>' +
+                '<td>' + cfgBadge(CFG_BADGES[r.status] || 'mp-neutral',
+                                  local && r.status === 'ok' ? 'On' : r.status_label) + '</td></tr>';
+        });
+        $('#cf-tbody').html(html);
+        $('#cf-thead').toggle(rows.length > 0);
+
+        var empty = '';
+        if (!rows.length && !layer.error)
+            empty = sec.id === 'files' && fileKind && (layer.sections.files || []).length ?
+                        'No files of this kind.' :
+                    sec.id === 'files' && cfgState.layer === 'site' ?
+                        'No site files. A form or a workflow in the forms or workflows folder of the site ' +
+                        'config is used instead of the built-in one with the same name; launchers and ' +
+                        'templates go in its scripts folder.' :
+                    siteOnly ? 'The site config does not change this section.' :
+                    cfgState.layer === 'site' ? 'The site config does not change this section.' :
+                    'No entries in this section.';
+        $('#cf-empty').text(empty).prop('hidden', !empty);
+    }
+
+    function renderLayerMessage() {
+        var layer = cfgLayer(cfgState.layer);
+        var msg = '';
+        var create = cfgCanEdit && cfgEmhHome ?
+            ' <button type="button" class="btn btn-sm btn-light ml-1" onclick="createSiteConfig()">' +
+            '<i class="fas fa-file-medical mr-1"></i>Create site config</button>' : '';
+        if (layer.error)
+            msg = '<div class="mp-banner mp-danger"><i class="fas fa-exclamation-triangle mt-1"></i><div>' +
+                  '<b>' + (layer.id === 'effective' ? 'Merged config unavailable' : 'This config can not be loaded') +
+                  '</b><div class="mp-mono" style="white-space: pre-wrap">' + escapeHtml(layer.error) + '</div>' +
+                  (layer.id === 'site' && cfgCanEdit && layer.file ? '<div>Fix it with <b>Edit</b> on the JSON.</div>' : '') +
+                  '</div></div>';
+        else if (layer.id === 'site' && layer.inline)
+            msg = '<div class="mp-banner mp-warning"><i class="fas fa-info-circle mt-1"></i><div>' +
+                  'EMWRAP_CONFIG holds an inline JSON (legacy): it is read once when EMhub starts and can not ' +
+                  'be edited here. Create a site config file from it' +
+                  (create ? ':' + create : ' with <span class="mp-mono">emh --config export:FILE</span>.') + '</div></div>';
+        else if (layer.id === 'site' && !layer.file)
+            msg = '<div class="mp-banner mp-warning"><i class="fas fa-info-circle mt-1"></i><div>' +
+                  'EMWRAP_CONFIG is not set: only the built-in config is used.' + create + '</div></div>';
+        else if (layer.id === 'site' && layer.unresolved && layer.unresolved.length)
+            msg = '<div class="mp-banner mp-warning"><i class="fas fa-info-circle mt-1"></i><div>' +
+                  'Variables not defined, left as written: <span class="mp-mono">' +
+                  escapeHtml(layer.unresolved.join(', ')) + '</span></div></div>';
+        $('#cf-layer-msg').html(msg);
+    }
+
+    // ------------------------- Editor (right panel) -------------------------
+    // It shows the JSON of the layer, a file of the Files section, or (admins)
+    // what is being edited: the whole site config, one site entry or a site
+    // file. Every save goes to the server, which checks it, refuses it if the
+    // file changed since it was loaded (sig), keeps the previous version
+    // (Undo last save) and writes it; the page then reloads.
+    var cfgEdit = {target: null, editing: false, original: '', timer: null};
+    var cfgSiteRaw = null;  // the site config as written (variables not expanded)
+    var cfgBuiltinRaw = null;
+
+    function cfgParse(text) { try { return JSON.parse(text); } catch (e) { return null; } }
+
+    function cfgApi(url, attrs, done, failed) {
+        send_ajax_json(url, attrs, function (data) {
+            if (data.error) {
+                var m = /ERROR from Server: ([\s\S]*?)\. Traceback:/.exec(data.error);
+                cfgFlash('danger', m ? m[1] : data.error);
+                if (failed) failed();
+                return;
+            }
+            done(data.result);
+        });
+    }
+
+    function cfgFlash(kind, html, keep) {
+        var icon = kind === 'ok' ? 'fa-check-circle' : kind === 'danger' ? 'fa-exclamation-triangle' : 'fa-info-circle';
+        $('#cf-flash').html('<div class="mp-banner mp-' + kind + '"><i class="fas ' + icon + ' mt-1"></i><div>' + html +
+                            '</div><span class="mp-spacer"></span><button type="button" class="mp-ib" ' +
+                            'aria-label="Close" onclick="$(\'#cf-flash\').empty()"><i class="fas fa-times"></i></button></div>');
+    }
+
+    // After a save: reload the page on the same place, with a message
+    function cfgReload(message, kind, queue) {
+        sessionStorage.setItem('cfgReturn', JSON.stringify({
+            queue: queue || null,
+            layer: cfgState.layer, section: cfgState.section, fileKind: $('#cf-filekind').val(),
+            file: cfgEdit.target && cfgEdit.target.type === 'file' ? cfgEdit.target : null,
+            message: message, kind: kind || 'ok'}));
+        cfgEdit.editing = false;  // saved: no "changes not saved" prompt
+        cfgQ = null;
+        window.location.reload();
+    }
+
+    function cfgDirty() {
+        if (cfgQ && cfgCanEdit) {
+            var entry = cfgQ.entry;
+            if (cfgQ.json) entry = cfgParse(cfgAce.getValue()) || {};
+            return JSON.stringify(entry) !== cfgQ.original;
+        }
+        return cfgEdit.editing && cfgAce.getValue() !== cfgEdit.original;
+    }
+
+    // emhub.js replaces window.confirm by its own dialog, which returns at once and calls
+    // back on OK: ask with that one and do the action in the callback.
+    function cfgAsk(title, question, okTxt, then) {
+        confirm(escapeHtml(title), escapeHtml(question), 'Cancel', okTxt, then);
+    }
+
+    // True when the caller must stop: changes not saved are asked about first, and the
+    // action (retry) runs again after Discard.
+    var cfgLeaving = false;
+    function cfgLeave(retry) {
+        if (cfgLeaving || !cfgDirty()) { cfgLeaving = false; return false; }
+        cfgAsk('Discard the changes not saved?', 'The changes not saved in the editor are lost.', 'Discard', function () {
+            cfgLeaving = true;
+            try { retry(); } finally { cfgLeaving = false; }
+        });
+        return true;
+    }
+
+    function cfgSetText(text, mode) {
+        cfgAce.session.setMode(mode || 'ace/mode/json');
+        cfgAce.setValue(text || '', -1);
+        cfgAce.session.clearAnnotations();
+    }
+
+    // Title, badge and buttons of the editor head
+    function renderEditorHead(title, path, badge) {
+        $('#cf-json-title').text(title).attr('title', path || '');
+        $('#cf-json-badge').html(badge || '');
+        var t = cfgEdit.target, b = [];
+        function btn(fn, icon, label, cls, hint) {
+            b.push('<button type="button" class="btn btn-sm ' + (cls || 'btn-light') + '" onclick="' + fn + '"' +
+                   (hint ? ' title="' + escapeHtml(hint) + '"' : '') + '><i class="fas ' + icon + ' mr-1"></i>' + label + '</button>');
+        }
+        if (cfgReturnQueue && t && t.type === 'file')
+            b.push('<button type="button" class="btn btn-sm btn-light" onclick="showQueueForm(cfgReturnQueue)">' +
+                   '<i class="fas fa-arrow-left mr-1"></i>Queue ' + escapeHtml(cfgReturnQueue) + '</button>');
+        if (cfgCanEdit && t) {
+            if (cfgEdit.editing) {
+                btn('saveEdit()', 'fa-save', 'Save', 'btn-primary');
+                btn('cancelEdit()', 'fa-times', 'Cancel');
+                if (t.type === 'entry' && t.inSite)
+                    btn('deleteEntry()', 'fa-undo', t.inBuiltin ? 'Revert to built-in' : 'Delete',
+                        'btn-light', t.inBuiltin ? 'Delete the site entry: the built-in one is used' : 'Delete the site entry');
+                if (t.type === 'entry' && t.section === 'jobs' && t.inBuiltin && !t.removed)
+                    btn('removeJob()', 'fa-ban', 'Remove', 'btn-light', 'null in the site config: the job is not offered');
+            } else if (t.type === 'config') {
+                btn('startEdit()', 'fa-edit', 'Edit', 'btn-light', 'Edit the site config file');
+                if (t.hasBackup) btn('undoSave()', 'fa-history', 'Undo last save', 'btn-light');
+            } else if (t.type === 'file' && t.category === 'site') {
+                btn('startEdit()', 'fa-edit', 'Edit');
+                btn('deleteFile()', t.overrides ? 'fa-undo' : 'fa-trash-alt',
+                    t.overrides ? 'Revert to built-in' : 'Delete', 'btn-light',
+                    t.overrides ? 'Delete the site copy: the built-in file is used' : 'Delete the site file (kept in the history)');
+                if (t.hasBackup) btn('undoSave()', 'fa-history', 'Undo last save', 'btn-light');
+            } else if (t.type === 'file' && t.category === 'builtin' && cfgLayer('site').file) {
+                btn('copyToSite()', 'fa-copy', 'Copy to site', 'btn-light',
+                    t.kind === 'script' ? 'Copy the template to the site scripts' : 'A site copy, used instead of the built-in one');
+            }
+        }
+        $('#cf-json-actions').html(b.join(' '));
+    }
+
+    function renderJson() {
+        var layer = cfgLayer(cfgState.layer);
+        if (cfgQ || !$('#cf-qform').prop('hidden')) closeQueue();
+        cfgState.file = null;
+        cfgState.showingLayer = true;
+        cfgEdit.editing = false;
+        if (!cfgAce) return;
+        cfgAce.setReadOnly(true);
+        var site = layer.id === 'site';
+        cfgEdit.target = site && layer.file ? {type: 'config', sig: layer.sig, hasBackup: layer.has_backup} : null;
+        var titles = {effective: 'Merged config', builtin: 'Built-in config',
+                      site: layer.inline ? 'Inline EMWRAP_CONFIG' : 'Site config'};
+        renderEditorHead(titles[layer.id], layer.file,
+                         layer.error ? cfgBadge('mp-danger', 'Invalid') :
+                         layer.text && !(site && cfgCanEdit && layer.file) ? cfgBadge('mp-neutral', 'read-only') : '');
+        cfgSetText(layer.text);
+        if (layer.error_line) {
+            cfgAce.session.setAnnotations([{row: layer.error_line - 1, column: 0,
+                                            text: layer.error, type: 'error'}]);
+            cfgAce.scrollToLine(layer.error_line - 1, true, false, function () {});
+            cfgAce.gotoLine(layer.error_line, 0, false);
+        }
+    }
+
+    // A form, workflow or script in the editor, instead of the layer JSON
+    function showConfigFile(row, edit) {
+        var key = row.category + '/' + row.kind + '/' + row.name;
+        if (cfgState.file === key && !edit) return;
+        cfgState.file = key;
+        cfgState.showingLayer = false;
+        closeQueue();
+        cfgEdit.editing = false;
+        cfgAce.setReadOnly(true);
+        cfgEdit.target = {type: 'file', kind: row.kind, name: row.name, category: row.category,
+                          overrides: row.origin === 'builtin+site', path: row.value};
+        renderEditorHead(row.name, row.value, cfgBadge('mp-neutral', 'loading'));
+        // No shell mode in the vendored ACE: scripts as plain text
+        var mode = row.kind === 'script' ? 'ace/mode/text' : 'ace/mode/json';
+        cfgSetText('', mode);
+        send_ajax_json("{{ url_for('api.get_emwrap_config_file') }}",
+                       {kind: row.kind, category: row.category, name: row.name},
+                       function (data) {
+                           if (cfgState.file !== key) return;  // another row since
+                           if (data.error) {
+                               renderEditorHead(row.name, row.value, cfgBadge('mp-danger', 'Error', data.error));
+                               return;
+                           }
+                           cfgEdit.target.sig = data.file.sig;
+                           cfgEdit.target.hasBackup = data.file.has_backup;
+                           renderEditorHead(row.name, row.value,
+                                            row.category === 'site' && cfgCanEdit ? '' : cfgBadge('mp-neutral', 'read-only'));
+                           cfgSetText(data.file.text, mode);
+                           if (row.status === 'error') {
+                               var m = /line (\d+)/.exec(row.details || '');
+                               if (m) {
+                                   cfgAce.session.setAnnotations([{row: +m[1] - 1, column: 0,
+                                                                   text: row.details, type: 'error'}]);
+                                   cfgAce.scrollToLine(+m[1] - 1, true, false, function () {});
+                               }
+                           }
+                           if (edit) startEdit();
+                       });
+    }
+
+    // A site script used by an entry (its launcher, template...)
+    function editScript(name) {
+        if (cfgLeave(function () { editScript(name); })) return;
+        var rows = cfgLayer('site').sections.files || [];
+        var row = rows.filter(function (r) { return r.kind === 'script' && r.name === name; })[0];
+        if (row) showConfigFile(row, true);
+    }
+
+    // The value of an entry as written in a layer file (null if not there)
+    function cfgRawEntry(raw, section, name) {
+        if (!raw) return undefined;
+        if (section === 'settings') return name in raw ? raw[name] : undefined;
+        var value = raw[section];
+        if (Array.isArray(value)) {
+            var item = value.filter(function (i) { return i && i.name === name; })[0];
+            if (!item) return undefined;
+            item = $.extend({}, item);
+            delete item.name;  // the name is the one of the entry
+            return item;
+        }
+        return value && name in value ? value[name] : undefined;
+    }
+
+    // Edit one entry of the site config: its site value, or a start for a
+    // new site entry over the built-in one (by the merge rules: jobs and
+    // packages are merged field by field, programs, queues and settings
+    // replaced)
+    function editEntry(section, name, isNew) {
+        if (cfgLeave(function () { editEntry(section, name, isNew); })) return;
+        var site = cfgLayer('site');
+        if (!site.file) return cfgFlash('warning', 'There is no site config file to edit.');
+        if (!cfgSiteRaw) return cfgFlash('danger', 'The site config does not parse: fix it by editing the whole file.');
+        var siteValue = cfgRawEntry(cfgSiteRaw, section, name);
+        var builtinValue = cfgRawEntry(cfgBuiltinRaw, section, name);
+        var inSite = siteValue !== undefined, inBuiltin = builtinValue !== undefined;
+        var value, note;
+        if (inSite) {
+            value = siteValue;
+            note = inBuiltin ? 'Site entry over the built-in one.' : 'Site entry.';
+        } else if (inBuiltin && (section === 'jobs' || section === 'packages')) {
+            value = {};
+            note = 'The site entry is merged into the built-in one: write only the fields to change' +
+                   (section === 'jobs' ? ' (e.g. "visible": false).' : ' ("prefixes" are added).') +
+                   ' Built-in: <span class="mp-mono">' + escapeHtml(JSON.stringify(builtinValue)) + '</span>';
+        } else if (inBuiltin) {
+            value = builtinValue;
+            note = 'Saving makes a site entry that replaces the built-in one.';
+        } else {
+            value = section === 'programs' ? {launcher: ''} : section === 'jobs' ? {label: '', launcher: ''} :
+                    section === 'queues' ? {label: '', template: '', submit: ''} : section === 'settings' ? '' : {};
+            note = 'New site entry.';
+        }
+        if (section === 'queues' && !inSite && (cfgBuiltinRaw.queues || []).length)
+            note += ' The site queues replace the built-in ones.';
+        cfgState.file = null;
+        cfgState.showingLayer = false;
+        closeQueue();
+        cfgEdit.target = {type: 'entry', section: section, name: name, sig: site.sig,
+                          inSite: inSite, inBuiltin: inBuiltin, removed: siteValue === null};
+        cfgSetText(JSON.stringify(value, null, 4));
+        cfgFlash('info', '<b>' + escapeHtml(section + ': ' + name) + '</b> · ' + note);
+        startEdit(section + ': ' + name);
+    }
+
+    function addEntry() {
+        var sec = cfgState.section;
+        if (sec === 'files') return addFile();
+        if (sec === 'queues') return newQueue();
+        var name = prompt('Name of the new ' + sec.replace(/s$/, '') + ' entry:');
+        if (!name) return;
+        name = name.trim();
+        var merged = cfgLayer('effective').sections[sec] || [];
+        if (merged.some(function (r) { return r.name === name; }))
+            return cfgAsk('Entry exists', name + ' exists already: edit it?', 'Edit',
+                          function () { editEntry(sec, name, true); });
+        editEntry(sec, name, true);
+    }
+
+    function addFile() {
+        if (cfgLeave(function () { addFile(); })) return;
+        var kind = $('#cf-filekind').val() || 'script';
+        var name = prompt('Name of the new site ' + kind + (kind === 'script' ? ' (e.g. relion.sh)' : ' (.json)') + ':');
+        if (!name) return;
+        name = name.trim();
+        cfgState.file = null;
+        cfgState.showingLayer = false;
+        closeQueue();
+        cfgEdit.target = {type: 'file', kind: kind, name: name, category: 'site', sig: null, isNew: true};
+        cfgSetText(kind === 'script' ? '#!/bin/bash\n\n' : '{\n}\n',
+                   kind === 'script' ? 'ace/mode/text' : 'ace/mode/json');
+        startEdit('New ' + kind + ': ' + name);
+    }
+
+    function startEdit(title) {
+        var t = cfgEdit.target;
+        if (!cfgCanEdit || !t) return;
+        cfgEdit.editing = true;
+        cfgEdit.original = t.isNew ? '' : cfgAce.getValue();
+        cfgAce.setReadOnly(false);
+        cfgAce.focus();
+        renderEditorHead(title || (t.type === 'config' ? 'Site config' : t.name), t.path || '',
+                         cfgBadge('mp-accent', 'editing'));
+        checkEdit();
+    }
+
+    function cancelEdit() {
+        if (cfgLeave(function () { cancelEdit(); })) return;
+        var t = cfgEdit.target;
+        $('#cf-flash').empty();
+        if (t && t.type === 'file' && !t.isNew) {
+            var rows = cfgLayer(t.category).sections.files || [];
+            var row = rows.filter(function (r) { return r.kind === t.kind && r.name === t.name; })[0];
+            cfgState.file = null;
+            if (row) return showConfigFile(row);
+        }
+        renderJson();
+    }
+
+    // Check while typing: the site config on the server (errors with the
+    // line, warnings, entries that change), JSON files here
+    function checkEdit() {
+        clearTimeout(cfgEdit.timer);
+        cfgEdit.timer = setTimeout(function () {
+            var t = cfgEdit.target;
+            if (!cfgEdit.editing || !t) return;
+            var text = cfgAce.getValue();
+            if (t.type === 'config') {
+                cfgApi("{{ url_for('api.validate_emwrap_site_config') }}", {text: text}, function (r) {
+                    if (!cfgEdit.editing || cfgAce.getValue() !== text) return;
+                    cfgAce.session.setAnnotations(r.error_line ? [{row: r.error_line - 1, column: 0,
+                                                                    text: r.error, type: 'error'}] : []);
+                    var changes = r.changes.map(function (c) { return c.change + ' ' + c.section + ': ' + c.name; });
+                    $('#cf-json-badge').html(
+                        !r.ok ? cfgBadge('mp-danger', 'Not valid', r.error) :
+                        r.warnings.length ? cfgBadge('mp-warning', r.warnings.length + ' warning(s)', r.warnings.join('\n')) :
+                        cfgBadge('mp-ok', changes.length ? changes.length + ' change(s)' : 'Valid', changes.join('\n')));
+                });
+            } else if (t.type === 'entry' || (t.type === 'file' && t.kind !== 'script')) {
+                var ok = cfgParse(text) !== null || text.trim() === 'null';
+                $('#cf-json-badge').html(ok ? cfgBadge('mp-accent', 'editing') : cfgBadge('mp-danger', 'Invalid JSON'));
+            }
+        }, 500);
+    }
+
+    function saveEdit() {
+        var t = cfgEdit.target, text = cfgAce.getValue();
+        if (t.type === 'config') {
+            cfgApi("{{ url_for('api.save_emwrap_site_config') }}", {text: text, signature: t.sig}, function (r) {
+                cfgReload('Site config saved' + (r.changes.length ? ': ' + escapeHtml(r.changes.map(function (c) {
+                    return c.change + ' ' + c.section + ': ' + c.name; }).join(', ')) : '.') +
+                    (r.warnings.length ? '<div>Warnings: ' + escapeHtml(r.warnings.join('; ')) + '</div>' : ''),
+                    r.warnings.length ? 'warning' : 'ok');
+            });
+        } else if (t.type === 'entry') {
+            var value;
+            try { value = JSON.parse(text); }
+            catch (e) { return cfgFlash('danger', 'Invalid JSON: ' + escapeHtml(e.message)); }
+            cfgApi("{{ url_for('api.update_emwrap_site_entry') }}",
+                   {section: t.section, name: t.name, value: value, signature: t.sig}, function (r) {
+                cfgReload('Saved ' + escapeHtml(t.section + ': ' + t.name) + ' in the site config.' +
+                          (r.warnings.length ? '<div>Warnings: ' + escapeHtml(r.warnings.join('; ')) + '</div>' : ''),
+                          r.warnings.length ? 'warning' : 'ok');
+            });
+        } else if (t.type === 'file') {
+            cfgApi("{{ url_for('api.save_emwrap_config_file') }}",
+                   {kind: t.kind, name: t.name, text: text, signature: t.sig || null}, function (r) {
+                cfgReload('Saved ' + escapeHtml(r.path) + '.' + (r.warning ? '<div><b>bash -n</b>: <span class="mp-mono">' +
+                          escapeHtml(r.warning) + '</span></div>' : ''), r.warning ? 'warning' : 'ok');
+            });
+        }
+    }
+
+    function deleteEntry() {
+        var t = cfgEdit.target;
+        cfgAsk((t.inBuiltin ? 'Revert the ' : 'Delete the ') + 'entry', (t.inBuiltin ? 'Revert ' : 'Delete ') + t.section + ': ' + t.name + ' in the site config?', t.inBuiltin ? 'Revert' : 'Delete', function () {
+            cfgApi("{{ url_for('api.update_emwrap_site_entry') }}",
+                   {section: t.section, name: t.name, delete: true, signature: t.sig}, function () {
+                cfgReload((t.inBuiltin ? 'Reverted ' : 'Deleted ') + escapeHtml(t.section + ': ' + t.name) + '.');
+            });
+        });
+    }
+
+    function removeJob() {
+        var t = cfgEdit.target;
+        cfgAsk('Remove the job', 'Remove the job ' + t.name + ' (null in the site config)?', 'Remove', function () {
+            cfgApi("{{ url_for('api.update_emwrap_site_entry') }}",
+                   {section: 'jobs', name: t.name, value: null, signature: t.sig}, function () {
+                cfgReload('Removed the job ' + escapeHtml(t.name) + ' (null in the site config).');
+            });
+        });
+    }
+
+    function deleteFile() {
+        var t = cfgEdit.target;
+        cfgAsk((t.overrides ? 'Revert the ' : 'Delete the ') + 'file', (t.overrides ? 'Revert ' : 'Delete ') + t.name + '? It is kept in the history.', t.overrides ? 'Revert' : 'Delete', function () {
+            cfgApi("{{ url_for('api.delete_emwrap_config_file') }}",
+                   {kind: t.kind, name: t.name, signature: t.sig}, function () {
+                cfgEdit.target = null;
+                cfgReload((t.overrides ? 'Reverted ' : 'Deleted ') + escapeHtml(t.name) + '.');
+            });
+        });
+    }
+
+    function copyToSite() {
+        var t = cfgEdit.target;
+        var attrs = {kind: t.kind, name: t.name};
+        cfgApi("{{ url_for('api.copy_emwrap_config_file') }}", attrs, function (r) {
+            cfgEdit.target = {type: 'file', kind: t.kind, name: r.name, category: 'site'};
+            cfgState.layer = 'site';
+            cfgReload('Copied to ' + escapeHtml(r.path) + '.');
+        });
+    }
+
+    function undoSave() {
+        var t = cfgEdit.target;
+        var what = t.type === 'config' ? 'the site config' : t.name;
+        cfgAsk('Undo last save', 'Restore the previous version of ' + what + '?', 'Restore', function () {
+            cfgApi("{{ url_for('api.undo_emwrap_config_save') }}",
+                   {kind: t.type === 'config' ? 'config' : t.kind, name: t.name}, function () {
+                cfgReload('Restored the previous version of ' + escapeHtml(what) + '.');
+            });
+        });
+    }
+
+    function createSiteConfig() {
+        cfgAsk('Create site config', 'Create the site config file in the installation folder (' + cfgEmhHome + ')?', 'Create', function () {
+            cfgApi("{{ url_for('api.create_emwrap_site_config') }}", {}, function (r) {
+                cfgFlash('ok', 'Created <span class="mp-mono">' + escapeHtml(r.path) + '</span>. Set it in ' +
+                         '<span class="mp-mono">emwrap.bashrc</span> and restart EMhub (once): ' +
+                         '<span class="mp-mono">' + escapeHtml(r.line) + '</span>');
+            });
+        });
+    }
+
+    // ------------------------- Queues: form editor -------------------------
+    // A queue of the site config as a form (the JSON stays one click away),
+    // checked on the server while typing (emwrap config_check.check_queue, the
+    // messages under each field) and saved with the whole site config.
+    var cfgPresets = {{ (queue_presets or [])|tojson }};
+    var cfgQ = null;  // {index, entry (as written), isNew, original, check, json}
+    var cfgReturnQueue = null;  // the queue to go back to from one of its scripts
+    var QUEUE_SCRIPTS = [
+        ['template', 'Template', 'The job script, a file with {placeholders}'],
+        ['submit', 'Submit', 'Command with {job_script}: prints the job id'],
+        ['cancel', 'Cancel', 'Command with {job_id}'],
+        ['inspect', 'Inspect', 'Optional: command with {job_id}, shows the job state'],
+        ['gpu_line', 'GPU line', 'Optional: {gpu_line} of the template, with {gpus}, {gpu_type}, {mig} (LSF line by default)']];
+    var PARAM_TYPES = [['StringParam', 'Text'], ['IntParam', 'Integer'], ['FloatParam', 'Number'],
+                       ['EnumParam', 'Choice'], ['BooleanParam', 'Yes/No']];
+
+    function cfgShowPane(which) {
+        $('#cf-ace').prop('hidden', which !== 'ace');
+        $('#cf-qform').prop('hidden', which !== 'form');
+        if (which === 'ace' && cfgAce) cfgAce.resize();
+    }
+
+    function cfgSiteQueues() {
+        return cfgSiteRaw && Array.isArray(cfgSiteRaw.queues) ? cfgSiteRaw.queues : [];
+    }
+
+    function cfgClone(value) { return JSON.parse(JSON.stringify(value)); }
+
+    function showQueueForm(name) {
+        if (cfgLeave(function () { showQueueForm(name); })) return;
+        if (!cfgSiteRaw) return cfgFlash('danger', 'The site config does not parse: fix it by editing the whole file.');
+        var queues = cfgSiteQueues();
+        var index = queues.findIndex(function (q) { return q && q.name === name; });
+        if (index < 0) return cfgFlash('warning', 'Queue ' + escapeHtml(name) + ' is not in the site config.');
+        openQueue({index: index, entry: cfgClone(queues[index]), isNew: false});
+    }
+
+    function newQueue(from) {
+        if (cfgLeave(function () { newQueue(from); })) return;
+        if (!cfgLayer('site').file || !cfgSiteRaw)
+            return cfgFlash('warning', 'There is no site config file to add a queue to.');
+        var preset = cfgPresets[0];
+        var entry = from ? cfgClone(from) : $.extend(true, {name: ''}, preset ? preset.entry : {});
+        if (from) entry.name = (from.name || 'queue') + '_copy';
+        openQueue({index: -1, entry: entry, isNew: true, preset: from ? null : (preset || {}).id});
+    }
+
+    function openQueue(q) {
+        cfgState.file = null;
+        cfgState.showingLayer = false;
+        cfgEdit.editing = false;
+        cfgAce.setReadOnly(true);
+        cfgReturnQueue = null;
+        q.original = JSON.stringify(q.entry);
+        q.check = null;
+        q.json = false;
+        cfgQ = q;
+        cfgEdit.target = {type: 'queue'};
+        $('#cf-flash').empty();
+        renderQueueForm();
+        cfgShowPane('form');
+        renderQueueHead();
+        checkQueue();
+    }
+
+    function closeQueue() { cfgQ = null; cfgShowPane('ace'); }
+
+    function renderQueueHead(badge) {
+        var e = cfgQ.entry, b = [];
+        function btn(fn, icon, label, cls, hint) {
+            b.push('<button type="button" class="btn btn-sm ' + (cls || 'btn-light') + '" onclick="' + fn + '"' +
+                   (hint ? ' title="' + escapeHtml(hint) + '"' : '') + '><i class="fas ' + icon + ' mr-1"></i>' + label + '</button>');
+        }
+        if (cfgCanEdit) btn('saveQueue()', 'fa-save', 'Save', 'btn-primary', 'Save the queue in the site config');
+        btn('toggleQueueJson()', cfgQ.json ? 'fa-list-alt' : 'fa-code', cfgQ.json ? 'Form' : 'JSON');
+        if (cfgCanEdit && !cfgQ.isNew) {
+            btn('newQueue(cfgQ.entry)', 'fa-copy', 'Duplicate');
+            btn('removeQueue()', 'fa-trash-alt', 'Remove');
+        }
+        if (cfgCanEdit && cfgDirty()) btn('cancelQueue()', 'fa-times', 'Cancel', 'btn-light', 'Discard the changes');
+        $('#cf-json-title').text(cfgQ.isNew ? 'New queue' : 'Queue: ' + (e.name || '')).attr('title', '');
+        if (badge !== undefined) $('#cf-json-badge').html(badge);
+        $('#cf-json-actions').html(b.join(' '));
+    }
+
+    function qMsgs(id) { return '<div class="cf-qmsg" id="cf-qm-' + id + '"></div>'; }
+
+    function qRow(label, control, id, hint) {
+        return '<div class="cf-qrow"><label class="mp-small" title="' + escapeHtml(hint || '') + '">' + label + '</label>' +
+               '<div class="cf-qctl">' + control + '</div></div>' + (id ? qMsgs(id) : '');
+    }
+
+    function qText(key, value, cls, ph) {
+        return '<input type="text" class="form-control form-control-sm ' + (cls || '') + '" data-q="' + key + '" value="' +
+               escapeHtml(value === undefined || value === null ? '' : String(value)) + '"' +
+               (ph ? ' placeholder="' + escapeHtml(ph) + '"' : '') + (cfgCanEdit ? '' : ' disabled') + '>';
+    }
+
+    function renderQueueForm() {
+        var e = cfgQ.entry, dis = cfgCanEdit ? '' : ' disabled', h = '';
+        if (cfgQ.isNew && cfgPresets.length && cfgCanEdit) {
+            h += '<div class="cf-qsec">Start from</div><div class="cf-qpresets">' +
+                 cfgPresets.map(function (p) {
+                     return '<button type="button" class="btn btn-sm ' + (cfgQ.preset === p.id ? 'btn-primary' : 'btn-light') +
+                            '" onclick="applyQueuePreset(\'' + p.id + '\')">' + escapeHtml(p.label) + '</button>';
+                 }).join(' ') + '</div><div id="cf-qcopy"></div>';
+        }
+        h += '<div class="cf-qsec">Queue</div>' +
+             qRow('Name', qText('name', e.name, 'mp-mono', 'cryo'), 'name', 'The name users choose in the job form (and {queue_name})') +
+             qRow('Label', qText('label', e.label, '', 'Optional, shown instead of the name'), 'label');
+        h += '<div class="cf-qsec">Scripts and commands</div>';
+        QUEUE_SCRIPTS.forEach(function (s) {
+            h += qRow(s[1], qText(s[0], e[s[0]], 'mp-mono', s[2]) +
+                      '<span class="cf-qstat" id="cf-qs-' + s[0] + '"></span>', s[0], s[2]);
+            if (s[0] === 'template') h += qMsgs('template-file') + '<div class="cf-qph" id="cf-qph"></div>';
+        });
+        h += '<div class="cf-qsec">Parameters in the job form <span class="mp-small mp-muted">' +
+             '(each one is a {placeholder} of the template)</span></div>';
+        var params = Array.isArray(e.params) ? e.params : [];
+        if (params.length)
+            h += '<table class="mp-table cf-qparams"><thead><tr><th style="width: 19%">Name</th><th style="width: 19%">Label</th>' +
+                 '<th style="width: 14%">Type</th><th style="width: 16%">Default</th><th>Choices / help</th>' +
+                 '<th style="width: 28px"></th></tr></thead><tbody>' +
+                 params.map(function (p, i) {
+                     p = p || {};
+                     var type = p.paramClass || (p.choices ? 'EnumParam' : 'StringParam');
+                     var def = p.default === undefined || p.default === null ? '' : String(p.default);
+                     var defCtl = type === 'BooleanParam' ?
+                         '<select class="form-control form-control-sm" data-p="' + i + '" data-f="default"' + dis + '>' +
+                         ['', 'true', 'false'].map(function (v) {
+                             return '<option value="' + v + '"' + (def === v ? ' selected' : '') + '>' + (v || '-') + '</option>'; }).join('') +
+                         '</select>' :
+                         '<input type="text" class="form-control form-control-sm mp-mono" data-p="' + i + '" data-f="default" value="' +
+                         escapeHtml(def) + '"' + dis + '>';
+                     return '<tr><td><input type="text" class="form-control form-control-sm mp-mono" data-p="' + i +
+                            '" data-f="name" value="' + escapeHtml(p.name || '') + '"' + dis + '></td>' +
+                            '<td><input type="text" class="form-control form-control-sm" data-p="' + i + '" data-f="label" value="' +
+                            escapeHtml(p.label || '') + '"' + dis + '></td>' +
+                            '<td><select class="form-control form-control-sm" data-p="' + i + '" data-f="paramClass"' + dis + '>' +
+                            PARAM_TYPES.map(function (t) {
+                                return '<option value="' + t[0] + '"' + (t[0] === type ? ' selected' : '') + '>' + t[1] + '</option>';
+                            }).join('') + '</select></td><td>' + defCtl + '</td>' +
+                            '<td>' + (type === 'EnumParam' ?
+                                '<input type="text" class="form-control form-control-sm mp-mono" data-p="' + i +
+                                '" data-f="choices" placeholder="a, b, c" value="' + escapeHtml((p.choices || []).join(', ')) + '"' + dis + '>' : '') +
+                            '<input type="text" class="form-control form-control-sm" data-p="' + i + '" data-f="help" ' +
+                            'placeholder="Help shown in the form" value="' + escapeHtml(p.help || '') + '"' + dis + '></td>' +
+                            '<td>' + (cfgCanEdit ? '<button type="button" class="mp-ib" title="Remove the parameter" ' +
+                            'aria-label="Remove ' + escapeHtml(p.name || '') + '" onclick="removeQueueParam(' + i + ')">' +
+                            '<i class="fas fa-times"></i></button>' : '') + '</td></tr>' +
+                            '<tr class="cf-qpmsg"><td colspan="6">' + qMsgs('param-' + i) + '</td></tr>';
+                 }).join('') + '</tbody></table>';
+        else
+            h += '<div class="mp-small mp-muted">No parameters: the template uses only the built-in placeholders.</div>';
+        if (cfgCanEdit)
+            h += '<button type="button" class="btn btn-sm btn-light mt-1" onclick="addQueueParam()">' +
+                 '<i class="fas fa-plus mr-1"></i>Add parameter</button>';
+        var mappings = e.mappings && typeof e.mappings === 'object' ?
+            Object.keys(e.mappings).map(function (k) { return k + ' = ' + e.mappings[k]; }).join('\n') : '';
+        h += '<div class="cf-qsec">Resources</div>' +
+             qRow('Cores per GPU', '<input type="number" min="1" class="form-control form-control-sm cf-qnum" data-q="cores_per_gpu" value="' +
+                  escapeHtml(e.cores_per_gpu === undefined ? '' : String(e.cores_per_gpu)) + '" placeholder="10"' + dis + '>' +
+                  '<label class="mp-small ml-3"><input type="checkbox" data-q="cpu_only"' + (e.cpu_only ? ' checked' : '') + dis +
+                  '> CPU only (jobs asking for GPUs are refused)</label>', 'cores_per_gpu',
+                  'CPUs requested per GPU: jobs get at least GPUs × this') + qMsgs('cpu_only') +
+             qRow('Path mappings', '<textarea rows="2" class="form-control form-control-sm mp-mono" data-q="mappings" ' +
+                  'placeholder="/local/prefix = /cluster/prefix"' + dis + '>' + escapeHtml(mappings) + '</textarea>', 'mappings',
+                  'Prefixes of the job script path to change for the cluster nodes, one per line');
+        h += '<div id="cf-qother"></div>';
+        $('#cf-qform').html(h);
+        renderQueueCopy();
+    }
+
+    // The scripts of a new queue's preset missing in the site scripts folder
+    function renderQueueCopy() {
+        var p = cfgPresets.filter(function (p) { return p.id === cfgQ.preset; })[0];
+        var missing = p ? p.scripts.filter(function (s) { return !s.exists; }) : [];
+        $('#cf-qcopy').html(missing.length ?
+            '<div class="mp-banner mp-warning"><i class="fas fa-info-circle mt-1"></i><div>Not in the site scripts yet: ' +
+            missing.map(function (s) {
+                return '<span class="mp-mono">' + escapeHtml(s.name) + '</span> <button type="button" class="btn btn-sm btn-light" ' +
+                       'onclick="copyQueueScript(\'' + escapeHtml(s.template) + '\')">Copy template</button>';
+            }).join(' ') + '</div></div>' : '');
+    }
+
+    function applyQueuePreset(id) {
+        var p = cfgPresets.filter(function (p) { return p.id === id; })[0];
+        if (!p) return;
+        cfgQ.entry = $.extend(true, {name: cfgQ.entry.name || ''}, p.entry);
+        cfgQ.preset = id;
+        renderQueueForm();
+        renderQueueHead();
+        checkQueue();
+    }
+
+    function copyQueueScript(template) {
+        cfgApi("{{ url_for('api.copy_emwrap_config_file') }}", {kind: 'script', name: template}, function (r) {
+            cfgPresets.forEach(function (p) {
+                p.scripts.forEach(function (s) { if (s.template === template) s.exists = true; });
+            });
+            cfgFlash('ok', 'Copied to <span class="mp-mono">' + escapeHtml(r.path) + '</span>.');
+            renderQueueCopy();
+            checkQueue();
+        });
+    }
+
+    // The form back into the entry: keys left empty are removed, other keys
+    // of the entry (and of its params) are kept as they are
+    function readQueueForm() {
+        var e = cfgQ.entry;
+        $('#cf-qform [data-q]').each(function () {
+            var key = this.dataset.q, v = this.type === 'checkbox' ? this.checked : this.value;
+            if (key === 'cpu_only') { if (v) e.cpu_only = true; else delete e.cpu_only; return; }
+            if (key === 'cores_per_gpu') {
+                if (v === '') delete e.cores_per_gpu; else e.cores_per_gpu = isNaN(+v) ? v : +v;
+                return;
+            }
+            if (key === 'mappings') {
+                var m = {};
+                v.split('\n').forEach(function (line) {
+                    var i = line.indexOf('=');
+                    if (i > 0) m[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+                });
+                if (Object.keys(m).length) e.mappings = m; else delete e.mappings;
+                return;
+            }
+            if (v === '' && ['label', 'inspect', 'gpu_line'].indexOf(key) >= 0) delete e[key];
+            else e[key] = key === 'name' ? v.trim() : v;
+        });
+        var params = Array.isArray(e.params) ? e.params : [];
+        $('#cf-qform [data-p]').each(function () {
+            var p = params[+this.dataset.p] = params[+this.dataset.p] || {};
+            var f = this.dataset.f, v = this.value;
+            if (f === 'choices') p.choices = v.split(',').map(function (c) { return c.trim(); }).filter(Boolean);
+            else if (f === 'paramClass') p.paramClass = v;
+            else if (f === 'default') p.default = v;
+            else if (v === '') delete p[f];
+            else p[f] = f === 'name' ? v.trim() : v;
+        });
+        params.forEach(function (p) {
+            if (p.paramClass !== 'EnumParam') delete p.choices;
+            if (p.default === '' || p.default === undefined) { delete p.default; return; }
+            if (p.paramClass === 'IntParam' && /^-?\d+$/.test(p.default)) p.default = parseInt(p.default, 10);
+            else if (p.paramClass === 'FloatParam' && !isNaN(+p.default)) p.default = +p.default;
+            else if (p.paramClass === 'BooleanParam') p.default = p.default === 'true';
+        });
+        if (params.length) e.params = params; else delete e.params;
+    }
+
+    function addQueueParam() {
+        readQueueForm();
+        cfgQ.entry.params = (cfgQ.entry.params || []).concat([{name: '', label: ''}]);
+        renderQueueForm();
+        renderQueueHead();
+        checkQueue();
+        $('#cf-qform [data-p="' + (cfgQ.entry.params.length - 1) + '"][data-f="name"]').focus();
+    }
+
+    function removeQueueParam(i) {
+        readQueueForm();
+        cfgQ.entry.params.splice(i, 1);
+        renderQueueForm();
+        renderQueueHead();
+        checkQueue();
+    }
+
+    function toggleQueueJson() {
+        if (cfgQ.json) {
+            var e = cfgParse(cfgAce.getValue());
+            if (!e || typeof e !== 'object') return cfgFlash('danger', 'The JSON of the queue is not valid.');
+            cfgQ.entry = e;
+            cfgQ.json = false;
+            renderQueueForm();
+            cfgShowPane('form');
+            cfgAce.setReadOnly(true);
+        } else {
+            readQueueForm();
+            cfgQ.json = true;
+            cfgSetText(JSON.stringify(cfgQ.entry, null, 4));
+            cfgAce.setReadOnly(!cfgCanEdit);
+            cfgShowPane('ace');
+        }
+        renderQueueHead();
+        checkQueue();
+    }
+
+    // The site config with this queue (changed, added or removed), as the
+    // file would be written
+    function queueCandidate(remove) {
+        var site = cfgClone(cfgSiteRaw), queues = (site.queues || []).slice();
+        if (remove) queues.splice(cfgQ.index, 1);
+        else if (cfgQ.index >= 0) queues[cfgQ.index] = cfgQ.entry;
+        else queues.push(cfgQ.entry);
+        if (queues.length) site.queues = queues; else delete site.queues;
+        return site;
+    }
+
+    var cfgQTimer = null;
+    function checkQueue() {
+        clearTimeout(cfgQTimer);
+        cfgQTimer = setTimeout(function () {
+            if (!cfgQ) return;
+            var text = JSON.stringify(queueCandidate(), null, 4), name = cfgQ.entry.name || '';
+            cfgApi("{{ url_for('api.validate_emwrap_site_config') }}", {text: text}, function (r) {
+                if (!cfgQ || JSON.stringify(queueCandidate(), null, 4) !== text) return;
+                renderQueueChecks(r, (r.queues || {})[name]);
+            });
+        }, 400);
+    }
+
+    function renderQueueChecks(r, check) {
+        $('#cf-qform .cf-qmsg').empty();
+        $('#cf-qform .cf-qstat').empty();
+        var other = [], nErr = 0, nWarn = 0, prefix = 'queues: ' + (cfgQ.entry.name || '') + ': ';
+        var params = cfgQ.entry.params || [];
+        function put(field, status, message) {
+            status === 'error' ? nErr++ : nWarn++;
+            var id = field === 'template.file' ? 'template-file' : field;
+            if (field.indexOf('params.') === 0) {
+                var pname = field.slice(7);
+                var i = params.findIndex(function (p) { return p && (p.name === pname || String(params.indexOf(p)) === pname); });
+                id = i >= 0 ? 'param-' + i : 'params';
+            }
+            var el = $('#cf-qm-' + id.replace(/[^\w-]/g, '_'));
+            var html = '<div class="cf-qm-' + status + '"><i class="fas ' +
+                       (status === 'error' ? 'fa-times-circle' : 'fa-exclamation-triangle') + ' mr-1"></i>' + escapeHtml(message) + '</div>';
+            if (el.length) el.append(html); else other.push(html);
+        }
+        (check ? check.issues : []).forEach(function (i) { put(i.field, i.status, i.message); });
+        // Errors of the site config outside this queue (or before its checks)
+        (r.errors || []).forEach(function (msg) { if (msg.indexOf(prefix) !== 0) put('_', 'error', msg); });
+        QUEUE_SCRIPTS.forEach(function (s) {
+            var v = cfgQ.entry[s[0]];
+            if (!v) return;
+            var bad = check && check.issues.some(function (i) { return i.field === s[0] || (s[0] === 'template' && i.field === 'template.file'); });
+            var fn = check && check.scripts[s[0]];
+            $('#cf-qs-' + s[0]).html(
+                (check ? '<i class="fas ' + (bad ? 'fa-exclamation-triangle cf-qwarn' : 'fa-check-circle cf-qok') + '"></i>' : '') +
+                (fn ? ' <button type="button" class="btn btn-sm btn-light" title="' + (cfgCanEdit ? 'Edit' : 'Show') +
+                      ' the site script ' + escapeHtml(fn) + '" onclick="editQueueScript(\'' + escapeHtml(fn) + '\')">' +
+                      '<i class="fas fa-file-code mr-1"></i>' + (cfgCanEdit ? 'Edit file' : 'Show file') + '</button>' : ''));
+        });
+        var ph = check ? check.placeholders : [];
+        $('#cf-qph').html(ph.length ? '<span class="mp-small mp-muted">Placeholders:</span> ' + ph.map(function (p) {
+            var cls = p.source === 'unknown' ? 'mp-danger' : p.source === 'param' ? 'mp-accent' : 'mp-neutral';
+            var tip = p.source === 'unknown' ? 'Not defined: jobs would fail' : p.source === 'param' ? 'A parameter' : 'Always set';
+            return cfgBadge(cls, '{' + p.name + '}', tip);
+        }).join(' ') : '');
+        $('#cf-qother').html(other.length ? '<div class="cf-qsec">Other</div>' + other.join('') : '');
+        cfgQ.check = check;
+        renderQueueHead(nErr ? cfgBadge('mp-danger', nErr + ' error(s)', 'Fix them to save') :
+                        nWarn ? cfgBadge('mp-warning', nWarn + ' warning(s)', 'Saved anyway: check them') :
+                        cfgBadge('mp-ok', 'Valid'));
+    }
+
+    function editQueueScript(fn) {
+        var name = cfgQ.entry.name;
+        if (cfgLeave(function () { editQueueScript(fn); })) return;
+        cfgQ = null;
+        cfgShowPane('ace');
+        editScript(fn);
+        cfgReturnQueue = name;
+    }
+
+    function saveQueue() {
+        if (cfgQ.json) {
+            var e = cfgParse(cfgAce.getValue());
+            if (!e || typeof e !== 'object') return cfgFlash('danger', 'The JSON of the queue is not valid.');
+            cfgQ.entry = e;
+        } else readQueueForm();
+        var name = cfgQ.entry.name;
+        cfgApi("{{ url_for('api.save_emwrap_site_config') }}",
+               {text: JSON.stringify(queueCandidate(), null, 4), signature: cfgLayer('site').sig}, function (r) {
+            cfgQ.original = JSON.stringify(cfgQ.entry);
+            cfgReload('Saved the queue ' + escapeHtml(name) + '.' + (r.warnings.length ? '<div>Warnings: ' +
+                      escapeHtml(r.warnings.join('; ')) + '</div>' : ''), r.warnings.length ? 'warning' : 'ok', name);
+        });
+    }
+
+    function removeQueue() {
+        var name = cfgQ.entry.name;
+        cfgAsk('Remove the queue', 'Remove the queue ' + name + '? Jobs already submitted to it can not be cancelled or inspected from EMhub after that.', 'Remove', function () {
+            cfgApi("{{ url_for('api.save_emwrap_site_config') }}",
+                   {text: JSON.stringify(queueCandidate(true), null, 4), signature: cfgLayer('site').sig}, function () {
+                cfgQ = null;
+                cfgReload('Removed the queue ' + escapeHtml(name) + '.');
+            });
+        });
+    }
+
+    function cancelQueue() {
+        if (cfgLeave(function () { cancelQueue(); })) return;
+        if (cfgQ.isNew) { closeQueue(); return renderJson(); }
+        cfgQ.entry = JSON.parse(cfgQ.original);
+        cfgQ.json = false;
+        renderQueueForm();
+        cfgShowPane('form');
+        renderQueueHead();
+        checkQueue();
+    }
+
+    // Move a queue up or down: the order of the queue menu of the job form
+    // The 'None' queue (jobs run on the machine of the project): first when turned on,
+    // and written as {"name": "None"}: its other keys are not used.
+    function setLocalQueue(on) {
+        if (cfgLeave(function () { setLocalQueue(on); })) return renderConfigTable();
+        var site = cfgClone(cfgSiteRaw);
+        var queues = (site.queues || []).filter(function (q) { return !(q && q.name === 'None'); });
+        if (on) queues.unshift({name: 'None'});
+        if (queues.length) site.queues = queues; else delete site.queues;
+        cfgApi("{{ url_for('api.save_emwrap_site_config') }}",
+               {text: JSON.stringify(site, null, 4), signature: cfgLayer('site').sig}, function () {
+            cfgQ = null;
+            cfgReload(on ? 'Jobs can run on the machine of the project (queue None).' :
+                           'Jobs can not run on the machine of the project anymore (queue None removed).');
+        }, function () { renderConfigTable(); });
+    }
+
+    function moveQueue(name, delta) {
+        if (cfgLeave(function () { moveQueue(name, delta); })) return;
+        var site = cfgClone(cfgSiteRaw), queues = site.queues || [];
+        var i = queues.findIndex(function (q) { return q && q.name === name; }), j = i + delta;
+        if (i < 0 || j < 0 || j >= queues.length) return;
+        queues.splice(j, 0, queues.splice(i, 1)[0]);
+        cfgApi("{{ url_for('api.save_emwrap_site_config') }}",
+               {text: JSON.stringify(site, null, 4), signature: cfgLayer('site').sig}, function () {
+            cfgQ = null;
+            cfgReload('Moved the queue ' + escapeHtml(name) + (delta < 0 ? ' up.' : ' down.'));
+        });
+    }
+
+    $('#cf-qform').on('input change', 'input, select, textarea', function (ev) {
+        if (!cfgQ || !cfgCanEdit) return;
+        $('#cf-flash').has('.mp-danger').empty();  // a refused save: being fixed
+        readQueueForm();
+        // A new type shows other controls (choices, yes/no default)
+        if (this.dataset.f === 'paramClass' && ev.type === 'change') renderQueueForm();
+        if (this.dataset.q === 'name') renderQueueHead();
+        checkQueue();
+    });
+
+    function selectConfigRow(i) {
+        var row = cfgState.rows[i];
+        if (!row || !cfgAce) return;
+        // While editing the whole site file, a row only finds its entry
+        var inFile = cfgEdit.editing && cfgEdit.target.type === 'config';
+        if (!inFile && cfgLeave(function () { selectConfigRow(i); })) return;
+        $('#cf-tbody tr').removeClass('cf-sel');
+        $('#cf-tbody tr[data-row="' + i + '"]').addClass('cf-sel');
+        if (row.kind) return showConfigFile(row);
+        if (row.localOff) { closeQueue(); return; }
+        if (row.queue && row.name !== 'None' && cfgState.layer !== 'builtin' && !inFile)
+            return showQueueForm(row.name);
+        if (!inFile && (!cfgState.showingLayer || cfgEdit.editing)) {
+            $('#cf-flash').empty();
+            renderJson();
+        }
+        if (row.find) {
+            cfgAce.resize(true);  // measured, also before its first drawing
+            cfgAce.find(row.find, {regExp: true, wrap: true, caseSensitive: true, start: {row: 0, column: 0}});
+            cfgAce.scrollToLine(cfgAce.getSelectionRange().start.row, true, false, function () {});
+            cfgAce.renderer.updateFull(true);
+        }
+    }
+
+    function showConfigLayer(id) {
+        if (cfgLeave(function () { showConfigLayer(id); })) return;
+        cfgQ = null;
+        cfgReturnQueue = null;
+        $('#cf-flash').empty();
+        cfgState.layer = id;
+        $('.cf-layer').each(function () {
+            var on = this.dataset.layer === id;
             $(this).toggleClass('active', on).attr('aria-selected', on ? 'true' : 'false');
         });
-        $('.cf-pane').prop('hidden', true);
-        $('#cf-' + key).prop('hidden', false);
-        filterConfigRows();
+        renderSectionTabs();
+        renderLayerMessage();
+        renderConfigTable();
+        renderJson();
     }
 
-    function filterConfigRows() {
-        var text = ($('#cf-search').val() || '').toLowerCase();
-        var pane = $('.cf-pane:not([hidden])');
-        var shown = 0;
-        pane.find('tbody tr').each(function () {
-            var match = !text || this.textContent.toLowerCase().indexOf(text) >= 0;
-            $(this).toggle(match);
-            if (match) shown++;
+    $('.cf-layer').on('click', function () { showConfigLayer(this.dataset.layer); });
+    $('#cf-section-tabs').on('click', '.cf-section', function () { selectSection(this.dataset.section); });
+    function selectSection(section) {
+        if (cfgLeave(function () { selectSection(section); })) return;
+        cfgReturnQueue = null;
+        cfgState.section = section;
+        renderSectionTabs();
+        renderConfigTable();
+        if (cfgState.file || cfgEdit.editing || cfgQ) { cfgQ = null; $('#cf-flash').empty(); renderJson(); }
+    }
+    $('#cf-siteonly, #cf-filekind').on('change', renderConfigTable);
+    $('#cf-tbody').on('click', 'tr', function () { selectConfigRow(+this.dataset.row); });
+    $('#cf-tbody').on('click', '.cf-wf-edit', function (e) {
+        e.stopPropagation();
+        var row = cfgState.rows[+$(this).closest('tr').data('row')];
+        showWorkflowFile(row.workflow_id, row.category);
+    });
+    $('#cf-tbody').on('click', '.cf-entry-edit', function (e) {
+        e.stopPropagation();
+        var row = cfgState.rows[+$(this).closest('tr').data('row')];
+        editEntry(cfgState.section, row.name);
+    });
+    $('#cf-tbody').on('click', '.cf-q-local', function (e) { e.stopPropagation(); });
+    $('#cf-tbody').on('change', '.cf-q-local input', function () { setLocalQueue(this.checked); });
+    $('#cf-tbody').on('click', '.cf-q-move', function (e) {
+        e.stopPropagation();
+        var row = cfgState.rows[+$(this).closest('tr').data('row')];
+        moveQueue(row.name, +this.dataset.delta);
+    });
+    $('#cf-tbody').on('click', '.cf-script-edit', function (e) {
+        e.stopPropagation();
+        editScript(this.dataset.script);
+    });
+    $('#cf-tbody').on('click', 'a.mp-ib', function (e) { e.stopPropagation(); });
+    var cfgWorkflowUrl = "{{ url_for_content('processing_tomo_workflows') }}";
+    window.addEventListener('beforeunload', function (e) {
+        if (cfgDirty()) { e.preventDefault(); e.returnValue = ''; }
+    });
+
+    $(function () {
+        cfgAce = ace.edit('cf-ace');
+        // The editor follows the light / dark switch of the top bar
+        function aceTheme() {
+            var dark = document.documentElement.classList.contains('emh-theme-dark');
+            cfgAce.setTheme(dark ? 'ace/theme/monokai' : 'ace/theme/textmate');
+        }
+        aceTheme();
+        new MutationObserver(aceTheme).observe(document.documentElement,
+                                               {attributes: true, attributeFilter: ['class']});
+        cfgAce.session.setMode('ace/mode/json');
+        cfgAce.session.setUseWorker(false);  // the server checks the JSON
+        cfgAce.setReadOnly(true);
+        cfgAce.setShowPrintMargin(false);
+        cfgAce.session.on('change', function () {
+            if (cfgEdit.editing) checkEdit();
+            if (cfgQ && cfgQ.json) {
+                var e = cfgParse(cfgAce.getValue());
+                if (e && typeof e === 'object') { cfgQ.entry = e; checkQueue(); }
+                else $('#cf-json-badge').html(cfgBadge('mp-danger', 'Invalid JSON'));
+            }
         });
-        $('#cf-nomatch').prop('hidden', shown > 0 || !pane.find('tbody tr').length);
-    }
+        cfgAce.commands.addCommand({name: 'save', bindKey: {win: 'Ctrl-S', mac: 'Command-S'},
+                                    exec: function () { if (cfgEdit.editing) saveEdit(); }});
+        var site = cfgLayer('site');
+        cfgSiteRaw = site.file && !site.error ? cfgParse(site.text) : null;
+        cfgBuiltinRaw = cfgParse(cfgLayer('builtin').text) || {};
+        renderLayerCards();
 
-    $('.cf-tab').on('click', function () { showConfigPane(this.dataset.pane); });
-    $('#cf-search').on('input', filterConfigRows);
+        // Back from a save: the same layer, section and file, and its message
+        var back = cfgParse(sessionStorage.getItem('cfgReturn') || 'null');
+        sessionStorage.removeItem('cfgReturn');
+        if (back) {
+            cfgState.section = back.section || cfgState.section;
+            $('#cf-filekind').val(back.fileKind || '');
+            showConfigLayer(site.error ? 'site' : back.layer || 'effective');
+            if (back.file) {
+                var rows = cfgLayer(back.file.category || 'site').sections.files || [];
+                var row = rows.filter(function (r) { return r.kind === back.file.kind && r.name === back.file.name; })[0];
+                if (row) showConfigFile(row);
+            }
+            if (back.queue && cfgState.section === 'queues' && cfgState.layer !== 'builtin')
+                showQueueForm(back.queue);
+            if (back.message) cfgFlash(back.kind, back.message);
+        } else {
+            // The site config first when it has an error, else the merged one
+            showConfigLayer(site.error ? 'site' : 'effective');
+        }
+    });
 
-    function showWorkflowFile(workflowId) {
+    function showWorkflowFile(workflowId, category) {
         show_modal_from_ajax('workflow-modal',
-            get_ajax_content('emwrap_workflow_overview', {workflow_id: workflowId}));
-    }
-
-    function showWorkflowEditor(workflowId) {
-        show_modal_from_ajax('workflow-modal',
-            get_ajax_content('project_widget_workflow', {workflow_id: workflowId}));
+            get_ajax_content('emwrap_workflow_overview',
+                             {workflow_id: workflowId, category: category || 'builtin'}));
     }
 </script>

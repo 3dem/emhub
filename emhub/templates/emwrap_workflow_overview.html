@@ -83,7 +83,20 @@
             function(jsonResponse) {
                 if ('workflow' in jsonResponse) {
                     $('#workflow-modal').modal('hide');
-                    if (typeof window.onWorkflowJsonSaved === 'function')
+                    if (jsonResponse.workflow.site_copy) {
+                        // Built-in workflows are not changed: the changes
+                        // are in a site copy, show it
+                        var url = new URL(window.location.href);
+                        if (url.searchParams.get('workflow_id')) {
+                            url.searchParams.set('category', 'site');
+                            url.hash = '';
+                        } else {
+                            url.hash = 'site';
+                        }
+                        window.location.href = url.toString();
+                        if (url.hash) window.location.reload();
+                    }
+                    else if (typeof window.onWorkflowJsonSaved === 'function')
                         window.onWorkflowJsonSaved();
                     else
                         showMessage('Workflow saved', 'Saved the changes to <code>' + escapeHtml(wfo_file) + '</code>.');
