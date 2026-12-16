@@ -483,7 +483,8 @@ def register_content(dc):
     def emwrap_config(**kwargs):
         """ Configuration > EMwrap: the config by layers (effective =
         built-in + site, see ProcessingConfig.get_config_view), with the
-        files of each layer (forms, workflows). Read-only for now. """
+        files of each layer (forms, workflows, scripts). Admins can edit
+        the site layer (see emwrap.base.config_edit). """
         if not dc.app.user.is_manager:
             raise Exception("Invalid access")
 
@@ -497,7 +498,11 @@ def register_content(dc):
             for row in effective['sections']['jobs']:
                 row['package'] = _find_package_for_job(row['name'], packages)
 
-        return {'config_view': view}
+        emh_home = os.environ.get('EMH_HOME', '')
+        return {'config_view': view,
+                # Editing the site config and its files: admins only
+                'can_edit': dc.app.user.is_admin,
+                'emh_home': emh_home if os.path.isdir(emh_home) else ''}
 
     @dc.content
     def emwrap_workflow_overview(**kwargs):
