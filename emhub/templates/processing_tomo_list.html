@@ -38,7 +38,8 @@
         <div class="tp-foot">
             <span class="mr-auto">{% if tp['last_modified_str'] %}Last activity {{ tp['last_modified_str'] }}{% endif %}</span>
             <a href="{{ url }}" class="tp-btn tp-btn-primary">Open</a>
-            <a href="{{ url_for_content('tomo_otf_dashboard', entry_id=tp['id']) }}" class="tp-btn">Dashboard</a>
+            <a href="{{ url_for_content('tomo_session', tomo_session_id=tp['id'], view='otf-dashboard') }}" class="tp-btn"
+               title="Open the project in its Dashboard view (if it has a tilt analysis)">Dashboard</a>
         </div>
     </div>
 {%- endmacro %}
@@ -68,7 +69,8 @@
         <td class="tp-muted tp-opt">{{ tp['last_modified_str'] or '—' }}</td>
         <td>
             <div class="d-flex align-items-center justify-content-end tp-gap6">
-                <a href="{{ url_for_content('tomo_otf_dashboard', entry_id=tp['id']) }}" class="tp-btn">Dashboard</a>
+                <a href="{{ url_for_content('tomo_session', tomo_session_id=tp['id'], view='otf-dashboard') }}" class="tp-btn"
+               title="Open the project in its Dashboard view (if it has a tilt analysis)">Dashboard</a>
                 <div class="dropdown">
                     <a href="#" class="tp-more" data-toggle="dropdown" aria-label="More actions"><i class="fas fa-ellipsis-v"></i></a>
                     <div class="dropdown-menu dropdown-menu-right">

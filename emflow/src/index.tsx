@@ -5,7 +5,7 @@
 // scoped under `.emflow-root` (see postcss.config.js).
 //
 //   EMFlow.mount(name, {container, props, ...})   any registered component
-//   EMFlow.mountProjectPage({container, service, projectName, header?})
+//   EMFlow.mountProjectPage({container, service, projectName, header?, view?, onViewChange?})
 //   EMFlow.components                              names that can be mounted
 //   EMFlow.DataLoader                              data access (DataLoader.emhub())
 //   EMFlow.Plotly                                  the bundled plotly.js
@@ -14,7 +14,7 @@ import "./pages/Dashboard/projects/ProjectPage.css";
 import { Toaster } from "react-hot-toast";
 
 import { DragProvider } from "./components/protocol/DragContext";
-import ProjectPage from "./pages/Dashboard/projects/ProjectPage";
+import ProjectPage, { type ProjectPageProps } from "./pages/Dashboard/projects/ProjectPage";
 import VolumeViewer from "./components/viewers/VolumeViewer";
 import Plot from "./components/viewers/Plot";
 import ImageSlider from "./components/viewers/ImageSlider";
@@ -111,6 +111,11 @@ export type MountProjectPageOptions = Omit<MountOptions<never>, "props" | "fill"
   /** Project header: a two-row card (title, job counts, path, tags and
    *  actions, then the toolbar) instead of the toolbar alone. */
   header?: ProjectHeaderInfo;
+  /** View to start with: "tree", "tree-lr", "grid", "table" or a host view
+   *  id (ProjectPageProps.view), e.g. the one the host remembers. */
+  view?: string;
+  /** Called with the view the user selects, e.g. to remember it. */
+  onViewChange?: (view: string) => void;
 };
 
 /** The project page (graph, forms, viewers) of one project. */
@@ -119,10 +124,15 @@ export function mountProjectPage(options: MountProjectPageOptions) {
   if (!projectName) {
     throw new Error("emflow: missing projectName/projectId");
   }
-  const { header, ...rest } = options;
-  return mount<{ projectName: string; header?: ProjectHeaderInfo }>("ProjectPage", {
+  const { header, view, onViewChange, ...rest } = options;
+  return mount<ProjectPageProps>("ProjectPage", {
     ...rest,
-    props: header ? { projectName, header } : { projectName },
+    props: {
+      projectName,
+      ...(header ? { header } : {}),
+      ...(view ? { view } : {}),
+      ...(onViewChange ? { onViewChange } : {}),
+    },
   });
 }
 

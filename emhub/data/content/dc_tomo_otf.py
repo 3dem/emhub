@@ -874,12 +874,24 @@ def register_content(dc):
                                     'reviewed', 'updated', 'updatedBy')}
 
     # ---------------------------------------------------------------- page
-    @dc.content
-    def tomo_otf_dashboard(**kwargs):
-        # The page around the content; a refresh asks for the content only
+    def _view_page(otf_content_id, **kwargs):
+        """ The page around the refreshed content (otf_content_id); a
+        refresh asks for the content only. """
         return dict(tomo_otf_dashboard_content(**kwargs),
+                    otf_content_id=otf_content_id,
                     refresh_seconds=max(10, _int(kwargs, 'refresh_seconds', 30)),
                     palette=PALETTE, proposalLabels=TILT_FLAG_LABELS)
+
+    @dc.content
+    def tomo_otf_dashboard(**kwargs):
+        # The OTF page: the view with the session header and summary
+        return _view_page('tomo_otf_dashboard_content', **kwargs)
+
+    @dc.content
+    def tomo_otf_view(**kwargs):
+        # The view alone (trends and tilt series), e.g. the Dashboard view
+        # of the project page
+        return _view_page('tomo_otf_view_content', **kwargs)
 
     # ------------------------------------------------------ refreshed part
     @dc.content
@@ -1007,6 +1019,11 @@ def register_content(dc):
             'selectBy': [dict(STATUS_STYLE[s], key=s) for s in (STATUS_OK, STATUS_SUSPECT,
                                                                STATUS_BAD, STATUS_FAILED)],
         }
+
+    @dc.content
+    def tomo_otf_view_content(**kwargs):
+        # The same data, shown without the session header and summary
+        return tomo_otf_dashboard_content(**kwargs)
 
     # ---------------------------------------------------------- detail view
     @dc.content

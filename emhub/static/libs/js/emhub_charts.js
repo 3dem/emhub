@@ -1235,38 +1235,6 @@ class VolumeSliderCard extends Card {
 }
 
 
-function createVolume(array, dimensions) {
-
-    //volComp.autoView();
-
-    console.log(surface.getParameters());
-}
-
-
-function renderVolume3D(containerId, arrayJson, dimensions) {
-    //var data = JSON.parse(dataJson);
-    var array = new Uint8Array(atob(arrayJson).split("").map(function (c) {
-            return c.charCodeAt(0);
-        }));
-        const nx = dimensions[0], ny = dimensions[1], nz = dimensions[2];
-        const cx = nx / 2, cy = ny / 2, cz = nz / 2;
-        var volume = new NGL.Volume("volume", '', array, nx, ny, nz);
-        var stage = new NGL.Stage(containerId);
-        var volComp = stage.addComponentFromObject(volume);
-        var surface = volComp.addRepresentation("surface",
-            {isolevelType: 'value', isolevel: 180});
-        volComp.setPosition([-cx, -cy, -cz]);
-
-        const sliderId = '#' + containerId + "_slider";
-
-        $(sliderId).val(surface.getParameters()['isolevel']);
-        $(sliderId).on("input", function() {
-            surface.setParameters({isolevel: parseInt($(this).val())});
-        });
-} // function renderVolume3D
-
-
-
 class MicrographCard extends Card {
     constructor(containerId, params, gsCard) {
         super(containerId);
