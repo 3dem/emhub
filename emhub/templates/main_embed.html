@@ -23,6 +23,7 @@
         /* While a dialog is open: the page around shows through, under the
            dialog's backdrop, and the content is in its box (emhEmbedExpand) */
         html.emh-embed-expanded, html.emh-embed-expanded body { background: transparent !important; }
+        html.emh-embed-expanded { overflow: hidden; }
     </style>
 </head>
 
@@ -58,12 +59,18 @@
         var box = document.getElementById('emh-embed-content');
         saved = {frameStyle: frame.getAttribute('style'), scroll: window.scrollY};
         // The content in a box at the iframe's place, as it was scrolled
+        // Not position: fixed, which makes a stacking context: the dialogs
+        // inside the content would be under Bootstrap's backdrop (in body).
+        // Relative, moved by the distance to the iframe's place, makes none.
         var bg = window.getComputedStyle(document.body).backgroundColor;
-        $(box).css({position: 'fixed', top: r.top, left: r.left, width: r.width, height: r.height,
+        $(box).css({position: 'relative', top: 0, left: 0, width: r.width, height: r.height,
                     overflow: 'hidden', background: bg});
         document.documentElement.classList.add('emh-embed-expanded');
         $(frame).css({position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
                       maxWidth: 'none', maxHeight: 'none', zIndex: 2000});
+        window.scrollTo(0, 0);
+        var b = box.getBoundingClientRect();
+        $(box).css({top: r.top - b.top, left: r.left - b.left});
         box.scrollTop = saved.scroll;
     }
     function emhEmbedCollapse() {
