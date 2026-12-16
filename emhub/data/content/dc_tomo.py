@@ -464,30 +464,40 @@ def register_content(dc):
         return {'workflow_groups': groups}
 
     @dc.content
-    def emwrap_config(**kwargs):
+    def emhub_environment(**kwargs):
+        """ Configuration > Environment: the Python environment and the
+        variables read when EMhub starts (changing them needs a restart). """
         if not dc.app.user.is_manager:
             raise Exception("Invalid access")
 
-        data = {'python_env_rows': python_env_rows(dc.app.instance_path),
-                'config_error': None}
+        python_rows = python_env_rows(dc.app.instance_path)
         try:
-            report = ProcessingConfig.get_config_report()
+            config_rows = ProcessingConfig.get_environment_rows()
         except Exception as e:
-            # E.g. a syntax error in the site file: show it, not a broken page
-            report = {}
-            data['config_error'] = str(e)
+            config_rows = [{'label': 'EMWRAP_CONFIG', 'value': '', 'status': 'error',
+                            'status_label': 'Error', 'details': str(e)}]
+        return {'environment_rows': config_rows + python_rows,
+                'python_env_rows': python_rows}
 
-        if 'layer_rows' not in report:
-            # The layers (files, site entries) help to find the error
-            try:
-                report['layer_rows'] = ProcessingConfig.get_layer_rows()
-            except Exception:
-                pass
+    @dc.content
+    def emwrap_config(**kwargs):
+        """ Configuration > EMwrap: the config by layers (effective =
+        built-in + site, see ProcessingConfig.get_config_view), with the
+        files of each layer (forms, workflows). Read-only for now. """
+        if not dc.app.user.is_manager:
+            raise Exception("Invalid access")
 
-        for key in ['summary', 'workflow_rows', 'job_rows', 'program_rows',
-                    'queue_rows', 'layer_rows']:
-            data['config_summary' if key == 'summary' else key] = report.get(key, [])
-        return data
+        from emhub.data.widget_menu import _find_package_for_job
+
+        view = ProcessingConfig.get_config_view()
+        effective = view['layers'][0]
+        if not effective['error']:
+            # The section of the processing menu of each job
+            packages = ProcessingConfig.get_packages()
+            for row in effective['sections']['jobs']:
+                row['package'] = _find_package_for_job(row['name'], packages)
+
+        return {'config_view': view}
 
     @dc.content
     def emwrap_workflow_overview(**kwargs):

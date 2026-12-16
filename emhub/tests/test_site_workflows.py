@@ -161,24 +161,66 @@ class TestSiteWorkflows(unittest.TestCase):
                             category='builtin')
         self.assertIn('Built-in (overridden by site)', html)
 
+    def config_view(self, html):
+        """ The layers passed to the page script (var cfgView = ...;). """
+        start = html.index('var cfgView = ') + len('var cfgView = ')
+        return json.JSONDecoder().raw_decode(html[start:])[0]
+
     def test_config_page(self):
         self.write(os.path.join(self.site, 'forms', 'no-such-job.json'), '{}')
+        self.write(self.site_wf, {'title': 'Site copy', 'jobs': []})
         html = self.content('emwrap_config')
-        self.assertIn('id="cf-layers"', html)
-        self.assertIn('id="cf-queues"', html)
-        self.assertIn(self.site_file, html)
-        self.assertIn('site override', html)  # emw-maskseg
-        self.assertIn('no job with id no-such-job', html)
+        self.assertIn('id="cf-cfg"', html)
+        for gone in ('cf-env', 'cf-files', 'cf-search'):  # own page, a pill, removed
+            self.assertNotIn(f'id="{gone}"', html)
+        self.assertIn(self.site_file, html)  # the Site card
+        effective, builtin, site = self.config_view(html)['layers']
 
-        # A syntax error in the site file is shown, not a broken page
+        # The files of each layer: the site ones, the built-in ones and the
+        # ones used (the site workflow overrides the built-in one)
+        files = {l['id']: {r['name']: r for r in l['sections']['files']}
+                 for l in (effective, builtin, site)}
+        form = files['site']['no-such-job.json']
+        self.assertEqual((form['status'], form['kind'], form['category']),
+                         ('error', 'form', 'site'))
+        self.assertIn('no job with id no-such-job', form['details'])
+        self.assertEqual(files['site'][f'{WID}.json']['origin'], 'builtin+site')
+        used = files['effective'][f'{WID}.json']
+        self.assertEqual((used['category'], used['value']), ('site', self.site_wf))
+        self.assertEqual(files['builtin'][f'{WID}.json']['value'], self.builtin_file)
+        self.assertEqual(files['builtin']['emw-import-ts.json']['status'], 'ok')
+        self.assertNotIn('no-such-job.json', files['builtin'])
+
+        # The text of a file, managers only, from the config folders only
+        read = {'kind': 'workflow', 'category': 'site', 'name': f'{WID}.json'}
+        self.assertIn('Site copy', self.call('manager_id', 'get_emwrap_config_file',
+                                             read)['file']['text'])
+        self.assertIn('error', self.call('user_id', 'get_emwrap_config_file', read))
+        for name in ('../emwrap_config.json', 'emwrap_config.json', '.hidden.json'):
+            self.assertIn('error', self.call('manager_id', 'get_emwrap_config_file',
+                                             dict(read, name=name)))
+        jobs = {r['name']: r for r in effective['sections']['jobs']}
+        self.assertEqual(jobs['emw-maskseg']['origin'], 'builtin+site')
+        self.assertEqual(jobs['emw-import-ts']['package'], 'emwrap')
+        self.assertEqual(site['file'], self.site_file)
+        self.assertIn('"emw-maskseg"', site['text'])
+
+        # A syntax error in the site file: the page shows it in the site
+        # layer, the built-in one is still there
         self.write(self.site_file, '{"jobs": ')
         html = self.content('emwrap_config')
-        self.assertIn('The configuration can not be loaded', html)
-        self.assertIn('Invalid JSON', html)
-        self.write(self.site_file, {'jobs': {}})  # no programs
-        html = self.content('emwrap_config')
-        self.assertIn('&#39;programs&#39; is required', html)
-        self.assertIn(self.site_file, html)  # the layers are still shown
+        effective, builtin, site = self.config_view(html)['layers']
+        self.assertIn('Invalid JSON', site['error'])
+        self.assertIsNotNone(effective['error'])
+        self.assertTrue(builtin['sections']['jobs'])
+
+    def test_environment_page(self):
+        html = self.content('emhub_environment')
+        self.assertIn('id="env-table"', html)
+        for label in ('EMWRAP_CONFIG', 'EMH_HOME', 'SCRIPTS', 'emwrap'):
+            self.assertIn(f'>{label}</td>', html)
+        self.assertIn(self.site_file, html)
+        self.assertIn('Site file', html)
 
 
 if __name__ == '__main__':
