@@ -465,28 +465,30 @@ def register_content(dc):
 
     @dc.content
     def emwrap_config(**kwargs):
+        """ Configuration page: the environment (fixed), the config by layers
+        (effective = built-in + site, see ProcessingConfig.get_config_view)
+        and the site files (forms, workflows). Read-only for now. """
         if not dc.app.user.is_manager:
             raise Exception("Invalid access")
 
+        from emhub.data.widget_menu import _find_package_for_job
+
+        view = ProcessingConfig.get_config_view()
+        effective = view['layers'][0]
+        if not effective['error']:
+            # The section of the processing menu of each job
+            packages = ProcessingConfig.get_packages()
+            for row in effective['sections']['jobs']:
+                row['package'] = _find_package_for_job(row['name'], packages)
+
         data = {'python_env_rows': python_env_rows(dc.app.instance_path),
-                'config_error': None}
+                'config_view': view, 'workflow_rows': [], 'form_rows': []}
         try:
-            report = ProcessingConfig.get_config_report()
-        except Exception as e:
-            # E.g. a syntax error in the site file: show it, not a broken page
-            report = {}
-            data['config_error'] = str(e)
-
-        if 'layer_rows' not in report:
-            # The layers (files, site entries) help to find the error
-            try:
-                report['layer_rows'] = ProcessingConfig.get_layer_rows()
-            except Exception:
-                pass
-
-        for key in ['summary', 'workflow_rows', 'job_rows', 'program_rows',
-                    'queue_rows', 'layer_rows']:
-            data['config_summary' if key == 'summary' else key] = report.get(key, [])
+            data['workflow_rows'] = ProcessingConfig.get_config_report()['workflow_rows']
+            data['form_rows'] = [r for r in ProcessingConfig.get_layer_rows()
+                                 if r['kind'] == 'form']
+        except Exception:
+            pass  # The error of the site config is shown in its layer
         return data
 
     @dc.content

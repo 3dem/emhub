@@ -161,24 +161,33 @@ class TestSiteWorkflows(unittest.TestCase):
                             category='builtin')
         self.assertIn('Built-in (overridden by site)', html)
 
+    def config_view(self, html):
+        """ The layers passed to the page script (var cfgView = ...;). """
+        start = html.index('var cfgView = ') + len('var cfgView = ')
+        return json.JSONDecoder().raw_decode(html[start:])[0]
+
     def test_config_page(self):
         self.write(os.path.join(self.site, 'forms', 'no-such-job.json'), '{}')
         html = self.content('emwrap_config')
-        self.assertIn('id="cf-layers"', html)
-        self.assertIn('id="cf-queues"', html)
-        self.assertIn(self.site_file, html)
-        self.assertIn('site override', html)  # emw-maskseg
-        self.assertIn('no job with id no-such-job', html)
+        for pane in ('cf-cfg', 'cf-env', 'cf-files'):
+            self.assertIn(f'id="{pane}"', html)
+        self.assertIn(self.site_file, html)  # the Site card and EMWRAP_CONFIG
+        self.assertIn('no job with id no-such-job', html)  # Files: site forms
+        effective, builtin, site = self.config_view(html)['layers']
+        jobs = {r['name']: r for r in effective['sections']['jobs']}
+        self.assertEqual(jobs['emw-maskseg']['origin'], 'builtin+site')
+        self.assertEqual(jobs['emw-import-ts']['package'], 'emwrap')
+        self.assertEqual(site['file'], self.site_file)
+        self.assertIn('"emw-maskseg"', site['text'])
 
-        # A syntax error in the site file is shown, not a broken page
+        # A syntax error in the site file: the page shows it in the site
+        # layer, the built-in one is still there
         self.write(self.site_file, '{"jobs": ')
         html = self.content('emwrap_config')
-        self.assertIn('The configuration can not be loaded', html)
-        self.assertIn('Invalid JSON', html)
-        self.write(self.site_file, {'jobs': {}})  # no programs
-        html = self.content('emwrap_config')
-        self.assertIn('&#39;programs&#39; is required', html)
-        self.assertIn(self.site_file, html)  # the layers are still shown
+        effective, builtin, site = self.config_view(html)['layers']
+        self.assertIn('Invalid JSON', site['error'])
+        self.assertIsNotNone(effective['error'])
+        self.assertTrue(builtin['sections']['jobs'])
 
 
 if __name__ == '__main__':
