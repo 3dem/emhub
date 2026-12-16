@@ -335,7 +335,7 @@ class RelionRun(SessionRun):
         result = {
             'template': 'processing_volume_card.html',
             'data': self.project.get_volume_data(volumeFile,
-                                                 volume_data='slices array',
+                                                 volume_data='slices',
                                                  axis='zyx',
                                                  slice_number=32)
         }
