@@ -191,8 +191,13 @@ def create_app(test_config=None):
             params = flask.request.form.to_dict()
 
         content_id = params.pop('content_id', 'empty')
+        # embed=1: the content alone, without the top bar, sidebar and
+        # footer, to show inside an iframe of another page (main_embed.html)
+        embed = bool(params.pop('embed', ''))
+        template = 'main_embed.html' if embed else 'main.html'
         kwargs = {'content_id': content_id,
-                  'params': params
+                  'params': params,
+                  'embed': embed
                   }
 
         dm = app.dm  # shortcut
@@ -228,7 +233,7 @@ def create_app(test_config=None):
 
         register_basic_params(kwargs)
 
-        return flask.render_template("main.html", **kwargs)
+        return flask.render_template(template, **kwargs)
 
     def _redirect(endpoint, **kwargs):
         return flask.redirect(flask.url_for(endpoint, _external=emhub_url_external, **kwargs))

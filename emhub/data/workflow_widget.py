@@ -116,7 +116,8 @@ def jobs_to_protocols(jobs):
 class WorkflowEditor:
     """Read and update a single workflow template JSON file: a built-in
     one (emwrap, folder=None) or one of the site or project folders (see
-    data/workflow_store.py) with its folder. """
+    data/workflow_store.py) with its folder. Built-in workflows are never
+    changed: saving one writes a site copy that overrides it. """
 
     def __init__(self, workflow_id, jobs=None, folder=None):
         self.workflow_id = workflow_id
@@ -124,7 +125,8 @@ class WorkflowEditor:
         if folder:
             self.workflow_path = workflow_store.workflow_path(folder, workflow_id)
         else:
-            self.workflow_path = ProcessingConfig.get_workflow_file(workflow_id)
+            self.workflow_path = ProcessingConfig.get_workflow_file(workflow_id,
+                                                                    site=False)
         self._workflow_def = None
         self.jobs = copy.deepcopy(jobs) if jobs is not None else None
 
@@ -133,7 +135,8 @@ class WorkflowEditor:
             self._workflow_def = workflow_store.read_workflow(self.folder,
                                                               self.workflow_id)
         else:
-            self._workflow_def = ProcessingConfig.get_workflow(self.workflow_id)
+            self._workflow_def = ProcessingConfig.get_workflow(self.workflow_id,
+                                                               site=False)
         if self.jobs is None:
             self.jobs = copy.deepcopy(self._workflow_def.get('jobs', []))
         return self._workflow_def
@@ -145,11 +148,20 @@ class WorkflowEditor:
         return self._workflow_def
 
     def save(self, workflow_def):
-        """ Write the workflow definition in its file, return the path. """
+        """ Write the workflow definition in its file, return the path.
+        A built-in workflow is saved as a new site copy: it fails when
+        there is one already (it is edited from the site workflows). """
         if self.folder:
             return workflow_store.write_workflow(self.folder, self.workflow_id,
                                                  workflow_def, overwrite=True)
-        return ProcessingConfig.save_workflow(self.workflow_id, workflow_def)
+        site_file = os.path.join(ProcessingConfig.get_site_workflows_dir() or '',
+                                 f'{self.workflow_id}.json')
+        if os.path.exists(site_file):
+            raise Exception(f"Built-in workflows are not changed and there is "
+                            f"already a site copy of '{self.workflow_id}': "
+                            f"edit it from the Site workflows ({site_file}).")
+        return ProcessingConfig.save_workflow(self.workflow_id, workflow_def,
+                                              overwrite=False)
 
     def _ensure_jobs(self):
         if self.jobs is None:

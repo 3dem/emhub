@@ -1,0 +1,19 @@
+/* Over the graph area, which stays laid out (and measured) under it: after
+   it, so painted above.  No z-index: it would make a stacking context that
+   keeps the iframe under the host's top bar when its page covers the window. */
+.host {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  background: var(--background);
+}
+
+.frame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  display: block;
+  /* The page shows through where it is transparent (its dialogs' state) */
+  background: transparent;
+}

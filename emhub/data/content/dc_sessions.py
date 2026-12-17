@@ -30,10 +30,8 @@ Register content functions related to Sessions
 """
 import os
 import json
-import base64
 from glob import glob
 import datetime as dt
-import numpy as np
 
 
 import mrcfile
@@ -632,14 +630,6 @@ def register_content(dc):
                 'axis': axis
             })
             t.toc("Loaded slices")
-
-        if 'array' in volume_data:
-            t.tic()
-            iMax = mrc.data.max()  # min(imean + 10 * isd, imageArray.max())
-            iMin = mrc.data.min()  # max(imean - 10 * isd, imageArray.min())
-            im255 = ((mrc.data - iMin) / (iMax - iMin) * 255).astype(np.uint8)
-            data['array'] = base64.b64encode(im255).decode("utf-8")
-            t.toc("Loaded array")
 
         return data
 

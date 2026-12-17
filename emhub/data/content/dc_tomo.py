@@ -373,6 +373,12 @@ def register_content(dc):
         """ Label of where a workflow is stored, for the editor pages. """
         info = dict(WORKFLOW_GROUPS)[args['category']]
         source = {'category': args['category'], 'label': info['label'], 'title': ''}
+        if args['category'] == workflow_store.BUILTIN:
+            # Its site copy is used instead (and is the one to edit)
+            site_dir = ProcessingConfig.get_site_workflows_dir()
+            if site_dir and os.path.exists(
+                    os.path.join(site_dir, f"{args['workflow_id']}.json")):
+                source['label'] += ' (overridden by site)'
         if entry_id := args.get('entry_id'):
             if entry := dc.app.dm.get_entry_by(id=entry_id):
                 data = entry.extra.get('data', {})
@@ -414,17 +420,27 @@ def register_content(dc):
         if kwargs.get('workflow_id'):
             return _get_workflow_widget_data(**kwargs)
 
+        from emhub.blueprints.api import workflow_editor_folder
         from emhub.data.workflow_widget import project_workflows_folder
         groups = []
         for category, info in WORKFLOW_GROUPS:
-            if category == workflow_store.BUILTIN:
-                folder = ProcessingConfig.get_workflows_dir()
-            elif category == workflow_store.SITE:
-                folder = os.path.join(dc.app.instance_path, 'workflows')
-            else:
+            if category == workflow_store.PROJECT:
                 continue
+            folder = (ProcessingConfig.get_workflows_dir()
+                      if category == workflow_store.BUILTIN
+                      else workflow_editor_folder(category=category))
             groups.append(dict(info, id=category, folder=folder,
                                workflows=workflow_store.list_workflows(folder, category)))
+        # A site workflow with the id of a built-in one overrides it (only
+        # with a site config folder: the inline EMWRAP_CONFIG has none)
+        if ProcessingConfig.get_site_workflows_dir():
+            builtin, site = groups[0]['workflows'], groups[1]['workflows']
+            site_ids = {wf['id'] for wf in site}
+            builtin_ids = {wf['id'] for wf in builtin}
+            for wf in builtin:
+                wf['overridden'] = wf['id'] in site_ids
+            for wf in site:
+                wf['overrides'] = wf['id'] in builtin_ids
 
         projects = []
         for e in _project_workflow_entries():
@@ -448,19 +464,50 @@ def register_content(dc):
         return {'workflow_groups': groups}
 
     @dc.content
-    def emwrap_config(**kwargs):
+    def emhub_environment(**kwargs):
+        """ Configuration > Environment: the Python environment and the
+        variables read when EMhub starts (changing them needs a restart). """
         if not dc.app.user.is_manager:
             raise Exception("Invalid access")
 
-        report = ProcessingConfig.get_config_report()
+        from emwrap.base.config_view import get_environment_rows
 
-        return {
-            'python_env_rows': python_env_rows(dc.app.instance_path),
-            'config_summary': report['summary'],
-            'workflow_rows': report['workflow_rows'],
-            'job_rows': report['job_rows'],
-            'program_rows': report['program_rows'],
-        }
+        python_rows = python_env_rows(dc.app.instance_path)
+        try:
+            config_rows = get_environment_rows()
+        except Exception as e:
+            config_rows = [{'label': 'EMWRAP_CONFIG', 'value': '', 'status': 'error',
+                            'status_label': 'Error', 'details': str(e)}]
+        return {'environment_rows': config_rows + python_rows,
+                'python_env_rows': python_rows}
+
+    @dc.content
+    def emwrap_config(**kwargs):
+        """ Configuration > EMwrap: the config by layers (effective =
+        built-in + site, see emwrap.base.config_view), with the
+        files of each layer (forms, workflows, scripts). Admins can edit
+        the site layer (see emwrap.base.config_edit). """
+        if not dc.app.user.is_manager:
+            raise Exception("Invalid access")
+
+        from emhub.data.widget_menu import _find_package_for_job
+        from emwrap.base.config_check import get_queue_presets
+        from emwrap.base.config_view import get_config_view
+
+        view = get_config_view()
+        effective = view['layers'][0]
+        if not effective['error']:
+            # The section of the processing menu of each job
+            packages = ProcessingConfig.get_packages()
+            for row in effective['sections']['jobs']:
+                row['package'] = _find_package_for_job(row['name'], packages)
+
+        emh_home = os.environ.get('EMH_HOME', '')
+        return {'config_view': view,
+                # Editing the site config and its files: admins only
+                'can_edit': dc.app.user.is_admin,
+                'queue_presets': get_queue_presets(),
+                'emh_home': emh_home if os.path.isdir(emh_home) else ''}
 
     @dc.content
     def emwrap_workflow_overview(**kwargs):

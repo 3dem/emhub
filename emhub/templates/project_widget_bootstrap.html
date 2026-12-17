@@ -81,6 +81,29 @@
 
   fitHost();
 
+  /* The view of the project page (Tree, Table, Dashboard...): the one asked
+     in the page address (view=..., e.g. the Dashboard button of the
+     Tomography projects page), else the one last selected for this project
+     in this browser.  The address argument is used once: it is taken out,
+     so a reload shows the view selected since. */
+  var details = (typeof project_details !== "undefined" && project_details) || {};
+  var VIEW_KEY = "emhub:projectView:" + (details.path || project_id);
+  var view = null;
+  if (!inModal) {
+    var params = new URLSearchParams(window.location.search);
+    view = params.get("view");
+    if (params.has("view")) {
+      params.delete("view");
+      var query = params.toString();
+      window.history.replaceState(window.history.state, "",
+                                  window.location.pathname + (query ? "?" + query : "") + window.location.hash);
+    }
+  }
+  try {
+    if (view) localStorage.setItem(VIEW_KEY, view);
+    else view = localStorage.getItem(VIEW_KEY);
+  } catch (e) {}
+
   loadEmflow().then(function (EMFlow) {
     var viewer = EMFlow.mountProjectPage({
       container: host,
@@ -91,6 +114,10 @@
       // Header card of the page (title, job counts, actions), when the page
       // defines one (tomo_session.html)
       header: window.project_header || undefined,
+      view: view || undefined,
+      onViewChange: function (v) {
+        try { localStorage.setItem(VIEW_KEY, v); } catch (e) {}
+      },
     });
 
     // Inside a modal (workflow editor), stop the viewer when it is closed.

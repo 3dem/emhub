@@ -1347,12 +1347,6 @@ class RelionSessionData(SessionData):
                 'axis': axis
             })
 
-        if 'array' in volume_data:
-            iMax = mrc.data.max()  # min(imean + 10 * isd, imageArray.max())
-            iMin = mrc.data.min()  # max(imean - 10 * isd, imageArray.min())
-            im255 = ((mrc.data - iMin) / (iMax - iMin) * 255).astype(np.uint8)
-            data['array'] = base64.b64encode(im255).decode("utf-8")
-
         return data
 
     # ----------------------- UTILS ---------------------------

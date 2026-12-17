@@ -94,9 +94,32 @@ shared default (fetch, no base url). VolumeViewer and Plot take a
   modal is hidden. It sets the height of `#project-page-host` to what is left
   of the window below it (minus the card padding and footer), refitted on
   window/content resize, so the EMhub page does not scroll (`85vh` inside a
-  modal). The shell template removes the `.dashboard-wrapper` min-height
+  modal). It remembers the view of each project in this browser
+  (localStorage `emhub:projectView:<project path>`, from `onViewChange`) and
+  mounts the page with it (`view`); a `view` argument in the page address
+  (the Dashboard button of the Tomography projects page: `otf-dashboard`)
+  wins once and is taken out of the address, so a reload shows the view
+  selected since. The shell template removes the `.dashboard-wrapper` min-height
   while the viewer is shown.
-- Volume viewers: `tomo_otf_dashboard.html` (`otfOrthoViewer`, the pane from
+- Host views (`getHostViews`): EMhub pages rendered with `/main?embed=1`
+  (`main_embed.html`: the content without top bar, sidebar and footer). The
+  theme follows the project page through the `storage` event of
+  `emflow:theme`. While a Bootstrap modal is open the embed page sets the
+  iframe (`window.frameElement`) fixed over the window (z-index 2000) and
+  transparent, keeping its content in a box at the iframe's place, so the
+  dialog and its backdrop cover the whole window; back in place when the
+  last modal is hidden. That box is `position: relative` (moved to the
+  iframe's place), never `fixed`: a fixed box is a stacking context and the
+  dialogs inside it end under Bootstrap's backdrop. The embed page has the
+  color scheme of the iframe element in the dark theme (`color-scheme:
+  dark`): with different ones the browser paints the iframe opaque. To load
+  fast it skips the libraries marked `{% if not embed %}` in
+  `main_javascript.html` and `main_stylesheet.html` (calendar, charts,
+  DataTables, ace...): 12 scripts instead of 54, none from other
+  servers; a content that needs one of those must load it itself. Its
+  console line `[emhub embed] page ready in ... ms, content in ... ms` tells
+  where the load time went.
+- Volume viewers: `tomo_otf_view.html` (`otfOrthoViewer`, the pane from
   `resolve_table_view_pane` as `data` with its `viewerConfig` spread in the
   props, so the tomogram is the same view as in the project tables: slices
   and 3D planes, no 3D volume tab) and `processing_tomogram_card.html`
@@ -109,9 +132,10 @@ shared default (fetch, no base url). VolumeViewer and Plot take a
   `theme: otfTheme()` (its `otf-dark` class, which emflow does not see) and
   gives their box the background of that emflow theme
   (`.otf-viewer-body > .emflow-root { background: var(--background) }`). The
-  theme button of the dashboard is not reachable while the tilt series
-  window (a modal) is open, so the mounted viewers need no update.
-- Tilt series viewer: `tomo_otf_dashboard.html` (`otfViewer`, a `tiltSeries`
+  dashboard follows EMhub's theme (no button of its own); it is not changed
+  while the tilt series window (a modal) is open, so the mounted viewers
+  need no update.
+- Tilt series viewer: `tomo_otf_view.html` (`otfViewer`, a `tiltSeries`
   pane of the `aligned-slices` action with the stack and the series STAR in
   the row cells; `otfViewStack`) mounts `TiltSeriesViewer` in the tilt
   series window's "Alignment & tomogram" tab with `fit` and `expandable`,

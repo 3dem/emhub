@@ -13,7 +13,8 @@ Workflow templates (JSON files with a list of jobs) grouped in categories:
 
 - builtin: shipped with emwrap (emwrap/config/workflows), read-only; its
            'internal' sub-folder (OTF and test workflows) is not offered.
-- site:    the EMhub instance folder, <instance>/workflows.
+- site:    the 'workflows' folder of the emwrap site config (next to the
+           EMWRAP_CONFIG file), <instance>/workflows with an inline JSON.
 - project: the processing project folder, <project>/.emhub/workflows.
 
 A workflow is identified by its file name without the .json extension

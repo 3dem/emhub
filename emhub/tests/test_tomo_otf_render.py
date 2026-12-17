@@ -237,6 +237,8 @@ def main():
     env.globals['url_for_content'] = lambda *a, **k: '#'
     env.globals['url_for'] = lambda *a, **k: '#'
     env.globals['current_user'] = types.SimpleNamespace(is_manager=True)
+    # emhub's filter (the Report issue link of a session)
+    env.filters['can_report_issue'] = lambda booking: False
     env.policies['json.dumps_function'] = lambda v, **kw: json.dumps(v)
 
     failures = 0
@@ -255,6 +257,23 @@ def main():
         try:
             html = render(env, name, data)
             print(f'  rendered {name}: {len(html)} chars')
+        except Exception:
+            failures += 1
+
+    # ---- the view alone (the Dashboard view of the project page) ----
+    vdata = dc.funcs['tomo_otf_view'](entry_id=6)
+    if vdata['otf_content_id'] != 'tomo_otf_view_content' or \
+            data['otf_content_id'] != 'tomo_otf_dashboard_content':
+        print(f'  FAIL: content ids: {vdata["otf_content_id"]}, {data["otf_content_id"]}')
+        failures += 1
+    for name in ('tomo_otf_view_content.html', 'tomo_otf_view.html'):
+        try:
+            html = render(env, name, vdata)
+            print(f'  rendered {name}: {len(html)} chars')
+            # Without the session header and summary of the OTF page
+            if 'otf-counters"' in html or 'last movie' in html:
+                print(f'  FAIL: {name} shows the session header')
+                failures += 1
         except Exception:
             failures += 1
 
