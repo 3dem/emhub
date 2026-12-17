@@ -125,10 +125,6 @@ const parentPath = (p: string) => {
   const i = clean.lastIndexOf("/");
   return i <= 0 ? "/" : clean.slice(0, i);
 };
-const insideRoot = (p: string, root: string) => {
-  const r = root.replace(/\/+$/, "");
-  return p === r || p.startsWith(`${r}/`);
-};
 const pluralJobs = (n: number) => `${n} job${n === 1 ? "" : "s"}`;
 
 /** A "?" icon showing a help text in a tooltip on hover (or focus/tap). */
@@ -318,11 +314,13 @@ export default function CreateTomoProjectDialog({
     const r = await browseRoot!();
     const root = r.root.replace(/\/+$/, "") || "/";
     browseRootRef.current = root;
-    // Start where the current value is: its parent folder (inside the root)
-    const start = browseValue ? parentPath(browseValue) : "";
-    const startPath = start && insideRoot(start, root) ? start.slice(root.length).replace(/^\/+/, "") : "";
-    return { rootAbs: root, startPath };
-  }, [browseRoot, browseValue]);
+    // Where it starts is the current value, see browseStartAt
+    return { rootAbs: root, startPath: "" };
+  }, [browseRoot]);
+  // The browser starts at the current value: the data folder itself, the
+  // parent of the processing folder (its name is typed, save mode)
+  const browseStartAt = !browseValue ? ""
+    : browse === "processing" ? parentPath(browseValue) : browseValue;
   const toAbsolute = (p: string) => {
     if (p.startsWith("/")) return p.replace(/\/+$/, "") || "/";
     const root = browseRootRef.current;
@@ -616,6 +614,7 @@ export default function CreateTomoProjectDialog({
           ? "Processing folder: open the parent folder and type the new name"
           : "Raw data folder: select the folder with the frames and mdoc files"}
         resolveBrowserPaths={resolveBrowserPaths}
+        startAt={browseStartAt}
         listRemoteDirectory={listDir}
         previewRemoteEntry={previewEntry}
         mode={browse === "processing" ? "save" : "select"}

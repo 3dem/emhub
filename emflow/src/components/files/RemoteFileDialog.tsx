@@ -127,6 +127,11 @@ type RemoteFileDialogProps = {
 
   // initialPathRel: relative to root ("" means root)
   initialPath?: string;
+  /** Path to start at, usually the value of the field being browsed
+   *  (absolute inside the root, or relative to it): its folder if it is a
+   *  folder, the parent folder if it is a file. The deepest existing folder
+   *  is used; outside the root (or empty) it is ignored. */
+  startAt?: string;
   resolveBrowserPaths?: () => Promise<ResolveBrowserPathsResult>;
   listRemoteDirectory: (relPath: string) => Promise<RemoteEntry[]>;
   previewRemoteEntry?: (relPath: string) => Promise<RemotePreview | null>;
@@ -179,6 +184,7 @@ export default function RemoteFileDialog({
   onClose,
   title = "Browse protocol files",
   initialPath = "",
+  startAt,
   resolveBrowserPaths,
   listRemoteDirectory,
   previewRemoteEntry,
@@ -229,6 +235,7 @@ export default function RemoteFileDialog({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const refreshSeqRef = useRef<number>(0);
   const previewSeqRef = useRef<number>(0);
+  const startFileRef = useRef<string>("");
 
   // fixedLayoutSizes
   const dialogWidthClass = styles.dialogWidth;
@@ -536,6 +543,25 @@ export default function RemoteFileDialog({
     return "";
   };
 
+  /** startAtRelParts: parts of a path relative to the root, null when it is
+   *  empty or outside the root */
+  const startAtRelParts = (path: string | undefined, rootAbs: string): string[] | null => {
+    const raw = normalizePosixPath(path || "");
+    if (!raw) return null;
+
+    if (!isAbsolutePath(raw)) {
+      if (raw.split("/").includes("..")) return null;
+      return normalizeRelPath(raw).split("/").filter(Boolean);
+    }
+
+    const root = normalizePosixPath(rootAbs || "").replace(/\/+$/g, "");
+    const abs = raw.replace(/\/+$/g, "");
+    if (!rootAbs) return null;
+    if (abs === root) return [];
+    if (!abs.startsWith(`${root}/`) || abs.split("/").includes("..")) return null;
+    return abs.slice(root.length + 1).split("/").filter(Boolean);
+  };
+
   /** buildRelPathForEntry */
   const buildRelPathForEntry = (entry: RemoteEntry) => {
     const rawPath = normalizePosixPath(entry?.path || "");
@@ -835,7 +861,7 @@ export default function RemoteFileDialog({
   };
 
   /** refresh */
-  const refresh = async (relPath: string) => {
+  const refresh = async (relPath: string): Promise<RemoteEntry[] | null> => {
     const seq = ++refreshSeqRef.current;
 
     try {
@@ -846,18 +872,21 @@ export default function RemoteFileDialog({
       const listing = await listRemoteDirectory(safeRel);
 
       // ignoreStaleRefreshResults
-      if (refreshSeqRef.current !== seq) return;
+      if (refreshSeqRef.current !== seq) return null;
 
-      setItems(Array.isArray(listing) ? listing : []);
+      const entries: RemoteEntry[] = Array.isArray(listing) ? listing : [];
+      setItems(entries);
       setCwdRel(safeRel);
 
       // resetSelectionAndPreviewOnDirectoryChange
       setSelected(null);
       clearPreviewState();
+      return entries;
     } catch (e: unknown) {
-      if (refreshSeqRef.current !== seq) return;
+      if (refreshSeqRef.current !== seq) return null;
       const msg = e instanceof Error ? e.message : "Failed to list directory contents";
       setError(msg);
+      return null;
     } finally {
       if (refreshSeqRef.current === seq) setLoading(false);
     }
@@ -1053,6 +1082,37 @@ export default function RemoteFileDialog({
 
       setBrowserRootAbs(rootAbs);
       setProtocolRootRel(startRel);
+
+      // startAt (the value of the field): walk down from the root while the
+      // next part is a folder, so only existing folders are listed. What is
+      // left (a file name, a pattern, a folder to create) stays in its parent.
+      const wanted = startAtRelParts(startAt, rootAbs);
+      if (wanted && wanted.length > 0) {
+        let folder = "";
+        let leaf = "";
+        for (const part of wanted) {
+          let entries: RemoteEntry[] = [];
+          try {
+            const listing = await listRemoteDirectory(folder);
+            entries = Array.isArray(listing) ? listing : [];
+          } catch {
+            entries = [];
+          }
+          if (!mounted) return;
+          if (!entries.some((e) => e.isDir && e.name === part)) {
+            leaf = part;
+            break;
+          }
+          folder = folder ? `${folder}/${part}` : part;
+        }
+        // The file of the field gets selected (see autoSelectFirstVisibleEntry)
+        startFileRef.current = leaf;
+        const shown = await refresh(folder);
+        if (!mounted) return;
+        if (shown) return;
+        startFileRef.current = "";
+      }
+
       await refresh(startRel);
     };
 
@@ -1205,6 +1265,17 @@ export default function RemoteFileDialog({
   useEffect(() => {
   // autoSelectFirstVisibleEntry (not in save mode: it would set the name)
   if (!open || loading || error || mode === "save") return;
+
+  // The file the dialog was opened for (startAt), once
+  const startFile = startFileRef.current;
+  if (startFile && visibleItems.length > 0) {
+    startFileRef.current = "";
+    const wanted = visibleItems.find((e) => !e.isDir && e.name === startFile);
+    if (wanted) {
+      handleSelectEntry(wanted);
+      return;
+    }
+  }
 
   const firstVisible = visibleItems[0] ?? null;
 
