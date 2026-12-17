@@ -1,0 +1,90 @@
+{# Approve dialog of a registration request (content 'registration_approve_form', #}
+{# opened from registration_requests.html): the request data as the person   #}
+{# sent it, to correct before the account is created, then roles and PI.     #}
+{# Params laid out as on the public page (user_registration.html).            #}
+<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg dl-form ra-form" role="document">
+    <div class="modal-content">
+        <style>
+        .ra-form .ra-params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; }
+        .ra-form .dp-param { margin: 0; display: block; }
+        .ra-form .dp-param > [class*="col-"] { max-width: 100%; padding: 0; text-align: left !important; }
+        .ra-form .dp-param > label { font-size: 12px; font-weight: 600; color: #3d405c; margin-bottom: 4px; }
+        .ra-form .dp-wide, .ra-form .dp-full, .ra-form .dp-text, .ra-form .dp-table, .ra-form .dp-label { grid-column: span 2; }
+        .ra-form .dp-nolabel > label { display: none; }
+        .ra-form .dp-label > label { margin: 6px 0 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+        .ra-form .dp-param .custom-control-inline { margin-right: 14px; font-size: 13px; }
+        .ra-form .bootstrap-select { width: 100% !important; }
+        .ra-form textarea { min-width: 0 !important; }
+        .ra-form .ra-section { border-top: 1px solid #e6e6f2; margin-top: 16px; padding-top: 14px; }
+        @media (max-width: 575.98px) {
+            .ra-form .ra-params { grid-template-columns: minmax(0, 1fr); }
+            .ra-form .ra-params > * { grid-column: auto; }
+        }
+        </style>
+
+        <div class="modal-header">
+            <h3 class="modal-title">
+                <i class="fas fa-user-plus dl-icon dl-icon-success"></i>
+                <div>Approve request
+                    <div class="dl-sub">{{ data.name }} · {{ data.email }}</div>
+                </div>
+            </h3>
+            <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+
+        <div class="modal-body">
+            <div class="dl-msg mb-3">Correct the data if needed. Approve creates the account; the user gets an email with a link to set a password.</div>
+
+            <form id="registration-approve-form" novalidate="" onsubmit="return false;">
+                <div class="ra-params">
+                    <div class="form-group row dp-param dp-string">
+                        <label for="registration-approve-name">Name *</label>
+                        <div class="col-12">
+                            <input type="text" id="registration-approve-name" data-key="name" value="{{ data.name }}" maxlength="200" class="form-control">
+                        </div>
+                    </div>
+                    <div class="form-group row dp-param dp-string">
+                        <label for="registration-approve-email">Email *</label>
+                        <div class="col-12">
+                            <input type="email" id="registration-approve-email" data-key="email" value="{{ data.email }}" maxlength="254" class="form-control">
+                        </div>
+                    </div>
+
+                    {% include 'dynamic_form_params.html' %}
+                </div>
+            </form>
+
+            <div class="ra-section">
+                <div class="mb-3">
+                    <span class="dl-label">Roles</span>
+                    {% for role in roles %}
+                        <label class="custom-control custom-checkbox custom-control-inline" style="font-size: 13px">
+                            <input type="checkbox" name="{{ role }}" class="custom-control-input registration-role" {{ 'checked' if role == 'user' else '' }}>
+                            <span class="custom-control-label">{{ role }}</span>
+                        </label>
+                    {% endfor %}
+                </div>
+                <div>
+                    <label class="dl-label" for="registration-approve-pi">PI <span class="dl-hint">not needed when the new user is a PI</span></label>
+                    <select id="registration-approve-pi" class="selectpicker show-tick" data-width="100%" data-live-search="true">
+                        <option value=""></option>
+                        {% for pi in possible_pis|sort(attribute='name') %}
+                            <option value="{{ pi.id }}">{{ pi.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal-footer">
+            <button type="button" class="btn btn-light border" data-dismiss="modal">Cancel</button>
+            <button type="button" class="btn btn-success" onclick="approveRegistration({{ entry_id }})">Approve</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    $('#registration-approve-modal .selectpicker').selectpicker();
+</script>

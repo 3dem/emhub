@@ -308,9 +308,11 @@ def create_registration_request():
 def approve_registration_request():
     """ Create the user of a pending registration request, as register_user
     does for a local login, with the user.extra from 'user_extra' of
-    config:registration. """
+    config:registration. Optional 'data': the form values as the manager
+    corrected them in the approve dialog. """
     def approve(**attrs):
-        data, extra = app.dm.get_registration_approval(attrs['id'])
+        data, extra = app.dm.get_registration_approval(attrs['id'],
+                                                       attrs.get('data'))
         roles = attrs.get('roles') or ['user']
         if invalid := set(roles) - set(app.dm.USER_ROLES):
             raise Exception(f"Invalid roles: {', '.join(sorted(invalid))}")
@@ -328,7 +330,8 @@ def approve_registration_request():
                                'roles': roles,
                                'pi_id': pi_id},
                               extra=extra)
-        app.dm.approve_registration_request(id=attrs['id'], user_id=user.id)
+        app.dm.approve_registration_request(id=attrs['id'], user_id=user.id,
+                                            data=data)
         return user.json()
 
     return _handle_item(approve, 'user')

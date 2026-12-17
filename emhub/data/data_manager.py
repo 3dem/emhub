@@ -459,8 +459,10 @@ class DataManager(DbManager):
     REGISTRATION_STATUS = 'special:registration'
     REGISTRATION_ENTRY = 'registration'
     # Keys of the request data that the config params can not use
-    # ('share_table' would show the entry to other users, see api.py)
-    REGISTRATION_KEYS = {'name', 'email', 'status', 'user_id', 'share_table'}
+    # ('share_table' would show the entry to other users, see api.py;
+    # 'requested' keeps the values a manager corrected at approval)
+    REGISTRATION_KEYS = {'name', 'email', 'status', 'user_id', 'share_table',
+                         'requested'}
     REGISTRATION_MAX_LEN = 2000  # Max length of any text in a request
     REGISTRATION_EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
     # Keys of user.extra that 'user_extra' of the config can not set
@@ -521,6 +523,42 @@ class DataManager(DbManager):
             raise Exception("There is no Registration project "
                             f"(status '{self.REGISTRATION_STATUS}').")
 
+        data = self.__registration_data(attrs)
+        email = data['email']
+        name = data['name']
+        data['status'] = 'pending'
+
+        # Checked after the form, so all answers look the same. The check
+        # and the insert run in one SQLite write transaction: BEGIN IMMEDIATE
+        # takes the write lock, so a parallel request with the same email
+        # waits here until this one is committed (pysqlite itself only
+        # begins a transaction before the INSERT).
+        lower = email.lower()
+        self.commit()  # end the session's transaction, if one is open
+        self._db_session.execute(sqlalchemy.text('BEGIN IMMEDIATE'))
+        if (any((u.email or '').lower() == lower for u in self.get_users())
+                or self.__has_pending(project, lower)):
+            self.commit()  # release the write lock
+            return None
+
+        # Nobody is logged in, the owner of the project creates the entry
+        now = self.now()
+        return self.__create_item(self.Entry,
+                                  project_id=project.id,
+                                  type=self.REGISTRATION_ENTRY,
+                                  title=name,
+                                  description='',
+                                  date=now,
+                                  creation_date=now,
+                                  creation_user_id=project.user_id,
+                                  last_update_date=now,
+                                  last_update_user_id=project.user_id,
+                                  extra={'data': data})
+
+    def __registration_data(self, attrs):
+        """ Checked request data from the form values: 'name', 'email' and
+        the params of 'config:registration' (from the public page, or as a
+        manager corrected them at approval). """
         def _text(v):
             return str('' if v is None else v).strip()[:self.REGISTRATION_MAX_LEN]
 
@@ -559,34 +597,7 @@ class DataManager(DbManager):
                     raise RegistrationError(
                         f"Please choose a valid '{p.get('label', pid)}'.")
             data[pid] = value
-        data['status'] = 'pending'
-
-        # Checked after the form, so all answers look the same. The check
-        # and the insert run in one SQLite write transaction: BEGIN IMMEDIATE
-        # takes the write lock, so a parallel request with the same email
-        # waits here until this one is committed (pysqlite itself only
-        # begins a transaction before the INSERT).
-        lower = email.lower()
-        self.commit()  # end the session's transaction, if one is open
-        self._db_session.execute(sqlalchemy.text('BEGIN IMMEDIATE'))
-        if (any((u.email or '').lower() == lower for u in self.get_users())
-                or self.__has_pending(project, lower)):
-            self.commit()  # release the write lock
-            return None
-
-        # Nobody is logged in, the owner of the project creates the entry
-        now = self.now()
-        return self.__create_item(self.Entry,
-                                  project_id=project.id,
-                                  type=self.REGISTRATION_ENTRY,
-                                  title=name,
-                                  description='',
-                                  date=now,
-                                  creation_date=now,
-                                  creation_user_id=project.user_id,
-                                  last_update_date=now,
-                                  last_update_user_id=project.user_id,
-                                  extra={'data': data})
+        return data
 
     def __pending_registration(self, entry_id):
         """ Return the entry of a pending request and a copy of its data. """
@@ -626,13 +637,28 @@ class DataManager(DbManager):
                 return data[field]
         return None
 
-    def get_registration_approval(self, entry_id):
+    def get_registration_request(self, entry_id):
+        """ Data of a pending registration request (managers only). """
+        self.__check_registration_manager()
+        return self.__pending_registration(entry_id)[1]
+
+    def get_registration_approval(self, entry_id, changes=None):
         """ Data of a pending registration request and the user.extra of its
         new user: 'user_extra' of config:registration copies request fields
         into user.extra (e.g. invoice data). The user is created by
-        api.approve_registration_request, as register_user does. """
+        api.approve_registration_request, as register_user does.
+
+        'changes' are all form values as the manager corrected them in the
+        approve dialog; they are checked as on the public page. The values
+        the person sent for the changed fields are kept in 'requested'. """
         self.__check_registration_manager()
         entry, data = self.__pending_registration(entry_id)
+        if changes is not None:
+            new = self.__registration_data(changes)
+            requested = {k: data.get(k) for k, v in new.items()
+                         if v != data.get(k)}
+            if requested:
+                data.update(new, requested=requested)
         user_extra = self.get_config('registration').get('user_extra', {})
         extra = self.__registration_extra(
             {k: v for k, v in user_extra.items()
@@ -641,9 +667,11 @@ class DataManager(DbManager):
 
     def approve_registration_request(self, **attrs):
         """ Mark a pending registration request as approved
-        (args: id of the entry, user_id of its new user). """
+        (args: id of the entry, user_id of its new user and, optional, the
+        data from get_registration_approval with the manager's changes). """
         self.__check_registration_manager()
         entry, data = self.__pending_registration(attrs['id'])
+        data = dict(attrs.get('data') or data)
         data.update({'status': 'approved', 'user_id': int(attrs['user_id'])})
         return self.__update_registration(entry, data)
 

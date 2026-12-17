@@ -235,6 +235,45 @@ class TestRegistrationData(unittest.TestCase):
         with self.assertRaisesRegex(Exception, 'already approved'):
             self.dm.get_registration_approval(entry.id)
 
+    def test_manager_corrects_request(self):
+        entry = self._request(email='typo@exmaple.org', university='KTH')
+        self._login(self.manager)
+        changes = _request_attrs(name='New  Person ', email='typo@example.org',
+                                 university='SU', status='approved',
+                                 user_id=1, requested={'x': 1})
+        data, _ = self.dm.get_registration_approval(entry.id, changes)
+        # Checked as on the public page: trimmed, reserved keys ignored,
+        # and the values the person sent are kept in 'requested'
+        self.assertEqual((data['name'], data['email'], data['university']),
+                         ('New  Person', 'typo@example.org', 'SU'))
+        self.assertEqual(data['status'], 'pending')
+        self.assertEqual(data['requested'], {'name': 'New Person',
+                                             'email': 'typo@exmaple.org',
+                                             'university': 'KTH'})
+        self.dm.approve_registration_request(id=entry.id, user_id=self.user.id,
+                                             data=data)
+        stored = self._data(entry.id)
+        self.assertEqual((stored['status'], stored['email']),
+                         ('approved', 'typo@example.org'))
+        self.assertEqual(stored['requested']['email'], 'typo@exmaple.org')
+
+        # Invalid corrections are refused, the request stays pending
+        entry = self._request(email='second@example.org')
+        self._login(self.manager)
+        for bad in [{'email': 'not-an-email'}, {'institution': ''},
+                    {'university': 'MIT'}]:
+            with self.subTest(bad=bad):
+                with self.assertRaises(RegistrationError):
+                    self.dm.get_registration_approval(
+                        entry.id, _request_attrs(**dict(
+                            {'email': 'second@example.org'}, **bad)))
+        self.assertEqual(self._data(entry.id)['status'], 'pending')
+
+        # Without changes nothing is kept in 'requested'
+        data, _ = self.dm.get_registration_approval(
+            entry.id, _request_attrs(email='second@example.org'))
+        self.assertNotIn('requested', data)
+
     def test_count_pending_requests(self):
         """ Number next to 'Registrations' in the sidebar. """
         first = self._request(email='first@example.org')
@@ -517,6 +556,33 @@ class TestRegistrationApi(unittest.TestCase):
         result = self.call('manager_id', 'approve_registration_request',
                            {'attrs': {'id': rid}})
         self.assertIn('already approved', result['error'])
+
+    def test_approve_dialog_corrects_request(self):
+        self.send_request('dialog.typo@exmaple.org')
+        rid = self.request_id('dialog.typo@exmaple.org')
+        # The dialog shows the request values, only for managers
+        r = self.client('manager_id').get(
+            f'/get_content?content_id=registration_approve_form&entry_id={rid}')
+        html = r.data.decode()
+        self.assertIn('value="dialog.typo@exmaple.org"', html)
+        self.assertIn('Institution *', html)
+        r = self.client('user_id').get(
+            f'/get_content?content_id=registration_approve_form&entry_id={rid}')
+        self.assertNotIn('dialog.typo@exmaple.org', r.data.decode())
+
+        # An invalid correction creates no user
+        result = self.call('manager_id', 'approve_registration_request', {
+            'attrs': {'id': rid, 'data': _request_attrs(email='bad')}})
+        self.assertIn('valid email', result['error'])
+
+        result = self.call('manager_id', 'approve_registration_request', {
+            'attrs': {'id': rid,
+                      'data': _request_attrs(email='dialog.fixed@example.org')}})
+        self.assertEqual(result['user']['email'], 'dialog.fixed@example.org')
+        self.assertEqual(result['user']['username'], 'dialog.fixed@example.org')
+        with self.app.app_context():
+            self.assertIsNone(self.app.dm.get_user_by(
+                email='dialog.typo@exmaple.org'))
 
 
 if __name__ == '__main__':
