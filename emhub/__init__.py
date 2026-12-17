@@ -377,8 +377,10 @@ def create_app(test_config=None):
                                      token=token, actor=user)
             if not records or any(r.get('status') not in ('sending', 'sent', 'captured')
                                   for r in records):
+                # Not the records: their body has the reset link
+                errors = [(r.get('status'), r.get('error')) for r in records or []]
                 app.logger.error(f"Password reset email for user {user.id} "
-                                 f"could not be sent: {records}")
+                                 f"could not be sent: {errors}")
 
         flask.flash("If this email belongs to an EMhub account, you will get "
                     "an email with the next steps. Please also check your "

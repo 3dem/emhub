@@ -77,6 +77,9 @@ def notifications_resend():
                     if r['id'] == attrs['id']), None)
         if rec is None or rec.get('status') != 'failed' or not rec.get('subject'):
             raise Exception("Only failed messages can be sent again.")
+        if rec.get('redacted'):
+            raise Exception("This message has a link that is not kept in "
+                            "the log, so it can not be sent again.")
         msg = {k: rec.get(k) for k in ('event', 'rule', 'name', 'sender',
                                         'subject', 'body')}
         msg.update(to=rec.get('to') or [], cc=rec.get('cc') or [],

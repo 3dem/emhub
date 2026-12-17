@@ -523,5 +523,48 @@ class TestRegisterUser(unittest.TestCase):
         self.assertIn('https://emhub.example.org/do_reset_password/', body)
         self.assertNotIn('attacker.example', body)
 
+    def test_reset_link_not_in_logs(self):
+        # The email has the link, the notification log (read by managers)
+        # and the application log do not
+        self.new_local_user('log.reset@example.org')
+        client = self.app.test_client()
+        data = {'user-email': 'log.reset@example.org'}
+
+        def log_record():
+            return next(r for r in self.app.nm.read_log()
+                        if r['event'] == 'account.password_reset')
+
+        client.post('/reset_password_request', data=data)
+        token = self.mail_body().split('/do_reset_password/')[1].split()[0]
+        rec = log_record()
+        self.assertTrue(rec.get('redacted'))
+        self.assertIn('/do_reset_password/***', rec['body'])
+        with open(self.app.nm.log_path) as f:
+            self.assertNotIn(token, f.read())
+
+        # The email could not be sent: no link in the logs either, and
+        # the logged message (without the link) can not be sent again
+        tokens = []
+
+        class Failing:
+            name = 'failing'
+
+            def deliver(self, nm, msg):
+                tokens.append(msg['body'].split('/do_reset_password/')[1].split()[0])
+                raise RuntimeError('smtp down')
+
+        self.app.nm.backend = Failing()
+        with self.assertLogs(self.app.logger, level='ERROR') as logs:
+            client.post('/reset_password_request', data=data)
+        self.assertNotIn(tokens[0], '\n'.join(logs.output))
+        self.assertIn('could not be sent', '\n'.join(logs.output))
+        with open(self.app.nm.log_path) as f:
+            self.assertNotIn(tokens[0], f.read())
+        rec = log_record()
+        self.assertEqual(rec['status'], 'failed')
+        r = as_json(self.client_for(self.manager).post(
+            '/api/notifications_resend', json={'attrs': {'id': rec['id']}}))
+        self.assertIn('can not be sent again', r.get('error', ''), r)
+
 if __name__ == '__main__':
     unittest.main()

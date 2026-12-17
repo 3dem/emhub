@@ -155,7 +155,7 @@ def register_core_events(nm):
         description='A user asked to reset the password from the login page.',
         context=_account_context, recipients={'user': 'to'}, allowed=['user'],
         subject='Reset your password', template='email/reset_password.txt',
-        sample=_sample_user, locked=True))
+        sample=_sample_user, locked=True, secret=['token']))
 
     nm.register(Event(
         'account.password_changed', group='Accounts', label='Password changed',
