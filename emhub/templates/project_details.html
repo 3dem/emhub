@@ -253,6 +253,12 @@
                         <h4 style="color: gray">{{ entry.title }}</h4>
                     </div>
 
+                    {# Extra lines of the entry, e.g. who approved a sample: entry_stamps = {entry id: [(label, user name, date)]} #}
+                    {% for label, name, date in (entry_stamps|default({})).get(entry.id, []) %}
+                    <div class="row col-12  justify-content-start pr-0">
+                        {{ label }}: <span style="color: black; margin-left: 5px; margin-right: 5px">{{ name }}</span>{% if date %}, {{ date|pretty_datetime }}{% endif %}
+                    </div>
+                    {% endfor %}
                     <div class="row col-12  justify-content-start pr-0">
                         Last update: <span style="color: black; margin-left: 5px; margin-right: 5px">{{ entry.last_update_user.name }}</span>, {{ entry.last_update_date|pretty_datetime }}
                     </div>
