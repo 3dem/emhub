@@ -298,6 +298,10 @@ html.emh-theme-dark .emh-theme-knob { transform: translateX(24px); }
 .emh-sb-toggle:focus { outline: none; }
 .emh-sb-toggle:focus-visible { box-shadow: 0 0 0 2px #7a80b4; }
 .emh-sb-toggle .fa-angle-double-right { display: none; }
+/* Number next to a sidebar link, e.g. pending registrations (the theme
+   hides .badge in the dark sidebar, style.css) */
+.emh-sb-count { display: inline-block; min-width: 18px; margin-left: 8px; padding: 2px 6px; border-radius: 9px;
+    background: #5969ff; color: #fff; font-size: 11px; font-weight: 600; line-height: 14px; text-align: center; }
 @media (max-width: 991.98px) { .emh-sb-toggle { display: none; } }
 @media (min-width: 992px) {
     .dashboard-wrapper { transition: margin-left .3s ease; }
@@ -316,6 +320,10 @@ html.emh-theme-dark .emh-theme-knob { transform: translateX(24px); }
     /* Links: only the icons (names as tooltips, emhSetSidebar) */
     html.emh-sidebar-collapsed #sidebar-sections .nav-link { font-size: 0; white-space: nowrap; overflow: hidden; }
     html.emh-sidebar-collapsed #sidebar-sections .nav-link i { font-size: 14px; margin-right: 0; }
+    /* A number next to a link becomes a dot on its icon */
+    html.emh-sidebar-collapsed #sidebar-sections .nav-link:has(.emh-sb-count) { position: relative; }
+    html.emh-sidebar-collapsed #sidebar-sections .emh-sb-count { position: absolute; top: 8px; left: 50%; margin-left: 4px;
+        min-width: 0; width: 8px; height: 8px; padding: 0; font-size: 0; }
     html.emh-sidebar-collapsed #sidebar-sections .nav-link[data-toggle="collapse"]::after { display: none; }
     /* The pages of the groups are hidden: a group with the current page is
        highlighted, clicking a group expands the sidebar */
