@@ -29,7 +29,10 @@ Data updates for the release of Jan 27, 2027 (prepared in Dec 2026).
    lab, email and phone), and the manager who approves it and the dates
    are recorded by the project workflow (submitted_by / approved_by). It creates (or updates) the form 'entry_form:sample'
    and registers the 'sample' entry type in 'config:projects'
-   (entries and entries_menu).
+   (entries and entries_menu). It also sets there 'samples' (the samples
+   of a project are shown, in red when it has none, with a color per
+   status) and 'status_colors' (project status 'in_preparation'): these
+   are St. Jude rules, EMhub does not show samples without 'samples'.
 
 2. Request-based instruments: users request these instruments from a project
    with a 'Request Microscope Access' entry. Only the resources listed in
@@ -165,6 +168,16 @@ ENTRY_CONFIG = {
     "imageClass": "img--picture"
 }
 MENU_ITEM = [ENTRY_TYPE, "Sample Description"]
+# config:projects 'samples': show the samples of the projects (Projects list,
+# project page and dialog, booking form). 'required': a project without
+# samples is shown as a warning. 'status_colors': color of the sample status
+SAMPLES_CONFIG = {
+    "required": True,
+    "status_colors": {"In preparation": "warning", "Ready": "info",
+                      "Approved": "success"}
+}
+# config:projects 'status_colors': badge of the project status in its dialog
+PROJECT_STATUS_COLORS = {"in_preparation": "warning"}
 
 # Definition of the entry form (sample intake and biosafety declaration)
 FORM_SAMPLE = """
@@ -755,9 +768,13 @@ def update_sample_form(dc, forms, dry_run):
         menu.insert(0, MENU_ITEM)
     else:
         menu[index] = MENU_ITEM  # Update the label if changed
+    config['samples'] = SAMPLES_CONFIG
+    config.setdefault('status_colors', {}).update(PROJECT_STATUS_COLORS)
     log(Color.bold("Updating 'config:projects'"))
     print(json.dumps({'entries.sample': ENTRY_CONFIG,
-                      'entries_menu': menu}, indent=4))
+                      'entries_menu': menu,
+                      'samples': config['samples'],
+                      'status_colors': config['status_colors']}, indent=4))
     if not dry_run:
         dc.request('update_form', jsonData={'attrs': form})
 

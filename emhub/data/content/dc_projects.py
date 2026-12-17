@@ -77,6 +77,11 @@ def register_content(dc):
             'project': project,
             'pi_labs': dc.get_pi_labs(all=True),
             'statuses': _project_statuses(project),
+            # Color of the status badge, e.g. in config:projects
+            # "status_colors": {"in_preparation": "warning"}
+            'status_color': {'active': 'success',
+                             **(dm.get_config('projects').get('status_colors', None) or {})
+                             }.get(project.status, ''),
             'summary': _project_form_summary(project)
         }
 
@@ -90,16 +95,17 @@ def register_content(dc):
 
     def _project_form_summary(project):
         """ Counts shown in the Status panel of the project dialog (None for
-        a new project). 'samples' is None if there is no Sample entry form. """
+        a new project). 'samples' is None if samples are not shown (see
+        dc.samples_config). """
         if not project.id:
             return None
-        dm = dc.app.dm
         entries = list(project.entries)
-        has_samples = dm.get_form_by(name='entry_form:sample') is not None
+        samples_config = dc.samples_config()
         return {
             'entries': len(entries),
             'samples': (len([e for e in entries if e.type == 'sample'])
-                        if has_samples else None),
+                        if samples_config is not None else None),
+            'samples_required': dc.samples_required(samples_config),
             'bookings': len(list(project.bookings)),
         }
 
@@ -195,8 +201,9 @@ def register_content(dc):
         }
 
     def _project_summary(sessions, entries):
-        """ Summary of the project: sample entries and, per instrument,
-        the number of sessions, images and data size. """
+        """ Summary of the project: sample entries (None if samples are
+        not shown, see dc.samples_config) and, per instrument, the number
+        of sessions, images and data size. """
         instruments = {}
         total = {'sessions': 0, 'images': 0, 'size': 0}
 
@@ -212,13 +219,17 @@ def register_content(dc):
                 for k, v in values.items():
                     row[k] += v
 
-        samples = [dc.sample_info(e) for e in entries
-                   if getattr(e, 'type', None) == 'sample']
+        samples_config = dc.samples_config()
+        samples = None
+        if samples_config is not None:
+            samples = [dc.sample_info(e, samples_config) for e in entries
+                       if getattr(e, 'type', None) == 'sample']
 
         return {
             'instruments': [instruments[k] for k in sorted(instruments)],
             'total': total,
-            'samples': samples
+            'samples': samples,
+            'samples_required': dc.samples_required(samples_config)
         }
 
     @dc.content

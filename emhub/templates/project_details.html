@@ -87,18 +87,20 @@
                                 {% for s in summary.samples %}
                                     <div>
                                         <a href="javascript:showEntryForm({{ s.id }}, {{ project.id }})">{{ s.name }}</a>
-                                        {% if s.status %}{{ macros.sample_status(s.id, project.id, s.status) }}{% endif %}
+                                        {% if s.status %}{{ macros.sample_status(s) }}{% endif %}
                                     </div>
                                 {% endfor %}
                             </div>
-                        {% elif 'sample' in config['entries'] %}
+                        {% elif summary.samples is not none %}
+                            {# Samples are shown (config:projects 'samples'); a warning only if they are required #}
+                            {% set none_class = 'text-danger font-weight-bold' if summary.samples_required else '' %}
                             <div class="col-5 text-right" style="color: gray">Sample:</div>
                             <div class="col-7 pl-0">
-                                {% if can_edit %}
+                                {% if can_edit and 'sample' in config['entries'] %}
                                     <a href="javascript:showEntryForm(null, {{ project.id }}, 'sample')"
-                                       class="text-danger font-weight-bold" title="Add a Sample Description">None</a>
+                                       class="{{ none_class }}" title="Add a Sample Description">None</a>
                                 {% else %}
-                                    <span class="text-danger font-weight-bold">None</span>
+                                    <span class="{{ none_class }}">None</span>
                                 {% endif %}
                             </div>
                         {% endif %}
