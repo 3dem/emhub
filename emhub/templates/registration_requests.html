@@ -93,33 +93,35 @@
         {% endif %}
     </div>
 
-    <!-- Approve dialog: roles and PI of the new user -->
+    <!-- Approve dialog: roles and PI of the new user (compact dl-form look) -->
     <div class="modal fade" id="registration-approve-modal" tabindex="-1" role="dialog" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-dialog modal-dialog-centered dl-form" role="document" style="max-width: 520px">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h4 class="modal-title">Approve request</h4>
+                    <h3 class="modal-title">
+                        <i class="fas fa-user-plus dl-icon dl-icon-success"></i>
+                        <div>Approve request
+                            <div class="dl-sub"><span id="registration-approve-name"></span> · <span id="registration-approve-email"></span></div>
+                        </div>
+                    </h3>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
                 </div>
                 <div class="modal-body">
-                    <p>
-                        Create the account of <b id="registration-approve-name"></b>
-                        (<span id="registration-approve-email"></span>).
-                        The user gets an email with a link to set a password.
-                    </p>
+                    <div class="dl-msg mb-3">Creates the account. The user gets an email with a link to set a password.</div>
                     <input type="hidden" id="registration-approve-id">
-                    <div class="form-group">
-                        <label>Roles</label>
-                        <div>
-                            {% for role in roles %}
-                                <label class="custom-control custom-checkbox custom-control-inline">
-                                    <input type="checkbox" name="{{ role }}" class="custom-control-input registration-role" {{ 'checked' if role == 'user' else '' }}>
-                                    <span class="custom-control-label">{{ role }}</span>
-                                </label>
-                            {% endfor %}
-                        </div>
+                    <div class="mb-3">
+                        <span class="dl-label">Roles</span>
+                        {% for role in roles %}
+                            <label class="custom-control custom-checkbox custom-control-inline" style="font-size: 13px">
+                                <input type="checkbox" name="{{ role }}" class="custom-control-input registration-role" {{ 'checked' if role == 'user' else '' }}>
+                                <span class="custom-control-label">{{ role }}</span>
+                            </label>
+                        {% endfor %}
                     </div>
-                    <div class="form-group">
-                        <label>PI (not needed when the new user is a PI)</label>
+                    <div>
+                        <label class="dl-label" for="registration-approve-pi">PI <span class="dl-hint">not needed when the new user is a PI</span></label>
                         <select id="registration-approve-pi" class="selectpicker show-tick" data-width="100%" data-live-search="true">
                             <option value=""></option>
                             {% for pi in possible_pis|sort(attribute='name') %}
@@ -129,7 +131,7 @@
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-light border" data-dismiss="modal">Cancel</button>
                     <button type="button" class="btn btn-success" onclick="approveRegistration()">Approve</button>
                 </div>
             </div>

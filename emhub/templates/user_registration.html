@@ -1,55 +1,77 @@
-
-{# Public page to request an account (no login). Only shown when the form #}
-{# 'config:registration' exists: title, description (HTML) and params     #}
-{# (extra fields) come from there. Managers review the requests in        #}
-{# registration_requests.html.                                           #}
+{# Public page to request an account (no login). Only shown when the form
+   'config:registration' exists: title, description (HTML) and params
+   (extra fields) come from there. Managers review the requests in
+   registration_requests.html. Same compact look as the login page; the
+   params are laid out as in entry_form.html (labels above, two columns). #}
+<div class="container-fluid dashboard-content dl-page ur-page">
 <style>
-/* Small screens: long dropdowns and text areas stay inside the card */
-#registration-form .bootstrap-select, #registration-form textarea { max-width: 100%; }
-#registration-form textarea { min-width: 0 !important; }
+.ur-page { display: flex; justify-content: center; padding-top: 6vh; }
+.ur-page .ur-card { width: 100%; max-width: 720px; border: 1px solid #e6e6f2; border-radius: 8px; background: #fff; }
+.ur-page .ur-head { padding: 18px 22px 12px; border-bottom: 1px solid #e6e6f2; }
+.ur-page .ur-head h3 { margin: 0; font-size: 20px; }
+.ur-page .ur-body { padding: 16px 22px 20px; }
+.ur-page .ur-desc { font-size: 13px; color: #3d405c; line-height: 1.55; margin-bottom: 14px; }
+.ur-page .ur-params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
+.ur-page .dp-param { margin: 0; display: block; }
+.ur-page .dp-param > [class*="col-"] { max-width: 100%; padding: 0; text-align: left !important; }
+.ur-page .dp-param > label { font-size: 12px; font-weight: 600; color: #3d405c; margin-bottom: 4px; }
+.ur-page .dp-wide, .ur-page .dp-full, .ur-page .dp-text, .ur-page .dp-table, .ur-page .dp-label { grid-column: span 2; }
+.ur-page .dp-nolabel > label { display: none; }
+.ur-page .dp-label > label { margin: 6px 0 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.ur-page .dp-param .custom-control-inline { margin-right: 14px; font-size: 13px; }
+.ur-page .dp-param .custom-control { font-size: 13px; }
+.ur-page .bootstrap-select { width: 100% !important; }
+.ur-page .bootstrap-select .dropdown-toggle { background: #fff; border: 1px solid #ced4da; height: 32px; padding-top: 4px; font-size: 13px; }
+.ur-page textarea { min-width: 0 !important; }
+.ur-page .ur-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 18px; font-size: 12px; }
+/* Small screens: one column */
+@media (max-width: 575.98px) {
+    .ur-page .ur-params { grid-template-columns: minmax(0, 1fr); }
+    .ur-page .ur-params > * { grid-column: auto; }
+}
 </style>
-<div class="container-fluid  dashboard-content">
-    <div class="col-12 col-lg-8 col-xl-6">
-        <div class="card">
-            <h3 class="card-header">{{ title }}</h3>
-            <div class="card-body">
 
-                {% if description %}
-                    <div class="mb-3">{{ description|safe }}</div>
-                {% endif %}
-
-                <div id="registration-sent" class="alert alert-success" role="alert" style="display: none;">
-                    Thank you. The facility staff reviews requests and contacts you by email.
-                </div>
-                <div id="registration-error" class="alert alert-danger" role="alert" style="display: none;"></div>
-
-                <form id="registration-form" novalidate="" onsubmit="return false;">
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Name *</label>
-                        <div class="col-12 col-sm-9 col-lg-6">
-                            <input type="text" data-key="name" placeholder="First and last name" maxlength="200" class="form-control">
-                        </div>
-                    </div>
-
-                    <div class="form-group row">
-                        <label class="col-12 col-sm-3 col-form-label text-sm-right">Email *</label>
-                        <div class="col-12 col-sm-9 col-lg-6">
-                            <input type="email" data-key="email" placeholder="Your email" maxlength="254" class="form-control">
-                        </div>
-                    </div>
-
-                    {% include 'dynamic_form_params.html' %}
-
-                    <div class="form-group row">
-                        <div class="col-12 text-right">
-                            <a href="{{ url_for('login') }}" class="btn btn-space btn-light">Back to login</a>
-                            <button type="button" id="registration-send" class="btn btn-space btn-primary" onclick="sendRegistrationRequest()">Send request</button>
-                        </div>
-                    </div>
-                </form>
-            </div>
-        </div>
+<div class="ur-card">
+    <div class="ur-head">
+        <h3>{{ title }}</h3>
+        <div class="dl-sub">The facility staff reviews each request.</div>
     </div>
+
+    <div class="ur-body">
+        {% if description %}
+            <div class="ur-desc">{{ description|safe }}</div>
+        {% endif %}
+
+        <div id="registration-sent" class="alert alert-success py-2 px-3" role="alert" style="display: none; font-size: 13px">
+            Thank you. The facility staff reviews requests and contacts you by email.
+        </div>
+        <div id="registration-error" class="alert alert-danger py-2 px-3" role="alert" style="display: none; font-size: 13px"></div>
+
+        <form id="registration-form" novalidate="" onsubmit="return false;">
+            <div class="ur-params">
+                <div class="form-group row dp-param dp-string">
+                    <label for="registration-name">Name *</label>
+                    <div class="col-12">
+                        <input type="text" id="registration-name" data-key="name" placeholder="First and last name" maxlength="200" autocomplete="name" class="form-control">
+                    </div>
+                </div>
+                <div class="form-group row dp-param dp-string">
+                    <label for="registration-email">Email *</label>
+                    <div class="col-12">
+                        <input type="email" id="registration-email" data-key="email" placeholder="Your email" maxlength="254" autocomplete="email" class="form-control">
+                    </div>
+                </div>
+
+                {% include 'dynamic_form_params.html' %}
+            </div>
+
+            <div class="ur-foot">
+                <a href="{{ url_for('login') }}">Back to login</a>
+                <button type="button" id="registration-send" class="btn btn-primary" onclick="sendRegistrationRequest()">Send request</button>
+            </div>
+        </form>
+    </div>
+</div>
 </div>
 
 <script>
