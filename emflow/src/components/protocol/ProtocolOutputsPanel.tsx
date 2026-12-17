@@ -948,6 +948,7 @@ export default function ProtocolOutputsPanel({
                     decision={volumeViewerState}
                     onClose={() => setVolumeViewerState(null)}
                     protocolLabel={protocolLabel}
+                    jobId={protocolIdStr}
                     onDecision={showLinkedViewer}
                 />
             )}
