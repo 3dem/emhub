@@ -700,6 +700,22 @@ export type AnalyzeViewerResolveContext = {
   parentId?: Id;
 };
 
+/** A view of the project that the host renders itself (getHostViews): a
+ * button in the view switch and, while selected, an iframe in place of the
+ * graph. */
+export type HostView = {
+  /** Unique among the views of the project. */
+  id: string;
+  /** Text of its view switch button. */
+  label: string;
+  /** Page shown in the iframe.  Of the host's origin, so that the page can
+   * cover the whole window while it shows a dialog (it sets the iframe's
+   * style: no clipping ancestor stands in the way). */
+  url: string;
+  /** Tooltip of the button and title of the iframe. */
+  title?: string;
+};
+
 export type AnalyzeViewerResolveDecision =
   | {
     handled: false;
@@ -1763,6 +1779,12 @@ export interface ProjectService<
   // computing resources (node, queue, CPUs, GPUs, memory) used by the given
   // protocols, opened from the node menu "Workflow > Computing Summary".
   getComputingSummaryUrl?(projectId: Id, protocolIds: Id[]): Promise<string>;
+
+  // Optional (without it only Tree and Table): views of the project that the
+  // host renders itself (e.g. EMhub's on-the-fly dashboard), offered next to
+  // Tree and Table in the view switch, each shown in an iframe in place of
+  // the graph.
+  getHostViews?(projectId: Id): Promise<HostView[]>;
 
   // Optional (without them the menu item is hidden): a new project from the
   // selected protocols, linked to them (read-only there, they can not be

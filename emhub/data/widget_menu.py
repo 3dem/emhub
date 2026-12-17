@@ -46,6 +46,9 @@ def _job_matches_prefix(jobtype, prefix):
 
 
 def _find_package_for_job(jobtype, packages):
+    # A 'package' set in the job config takes precedence over the prefixes
+    if package := (ProcessingConfig.get_job_conf(jobtype) or {}).get('package'):
+        return package
     best_match = None
     best_len = -1
     for pkg in packages:

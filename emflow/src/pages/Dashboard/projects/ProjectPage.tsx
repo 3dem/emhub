@@ -33,6 +33,7 @@ import "reactflow/dist/style.css";
 import { createStatusNodeWrapper } from "@/components/protocol/ProtocolNodeCardWrapper";
 import { ProtocolsDrawer } from "@/components/protocol/ProtocolsDrawer";
 import { ProjectWorkflowsPanel, ProjectWorkflow } from "@/components/projects/ProjectWorkflowsPanel";
+import { HostViewFrame } from "@/components/projects/HostViewFrame";
 import { GraphMiniMap } from "@/components/projects/GraphMiniMap";
 import { unpackWorkflowsListing } from "@/components/projects/workflowCategories";
 import {
@@ -59,6 +60,7 @@ import {
   RefreshCw,
   XCircle,
   LayoutGrid,
+  LayoutDashboard,
   MapIcon,
   TagsIcon,
   AlertTriangle,
@@ -75,6 +77,7 @@ import { TableIcon, TreeIcon } from "@/icons";
 import { useProjectService } from "@/ProjectServiceContext";
 import {
   hasProjectEffectiveSettingsService,
+  type HostView,
   type ProjectEffectiveSettings,
   type ProtocolOutputThumbnailItem,
   type ProtocolRuntimeSummary,
@@ -1050,9 +1053,27 @@ export type ProjectPageProps = {
   /** Project header given by the host: a two-row header card (the project,
    *  then the toolbar) instead of the toolbar alone (ProjectHeader.tsx). */
   header?: ProjectHeaderInfo;
+  /** View to start with (e.g. the one the host remembers for the project):
+   *  "tree", "tree-lr", "grid", "table" or the id of a host view
+   *  (getHostViews; until it is loaded, or if the project has none, the
+   *  graph is shown).  Default: the user's workflowViewMode setting. */
+  view?: string;
+  /** Called with the view the user selects (same values as view), e.g. for
+   *  the host to remember it. */
+  onViewChange?: (view: string) => void;
 };
 
-export default function ProjectPage({ projectName, header }: ProjectPageProps) {
+/** The views of the project page itself (the others are host views). */
+const GRAPH_VIEWS = ["tree", "tree-lr", "grid", "table"] as const;
+type GraphView = (typeof GRAPH_VIEWS)[number];
+const isGraphView = (v: string): v is GraphView => (GRAPH_VIEWS as readonly string[]).includes(v);
+
+export default function ProjectPage({ projectName, header, view, onViewChange }: ProjectPageProps) {
+  // The view the user selected (or the host asked for), over the default of
+  // the user settings whenever these are applied
+  const chosenViewRef = useRef<string | undefined>(view || undefined);
+  const onViewChangeRef = useRef(onViewChange);
+  onViewChangeRef.current = onViewChange;
   const { theme: widgetTheme } = useTheme();
   const hostIsDark = widgetTheme === "dark";
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform);
@@ -1264,41 +1285,21 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
 
 
   useEffect(() => {
-    const workflowViewMode = effectiveUserSettings.workflowViewMode;
-
-    switch (workflowViewMode) {
-      case "treeLr":
-        setViewMode(
-          "hierarchical"
-        );
-
-        setGraphDirection(
-          "LR"
-        );
-        break;
-
-      case "grid":
-        setViewMode(
-          "grid"
-        );
-        break;
-
-      case "table":
-        setViewMode(
-          "table"
-        );
-        break;
-
-      case "treeTb":
-      default:
-        setViewMode(
-          "hierarchical"
-        );
-
-        setGraphDirection(
-          "TB"
-        );
-        break;
+    const defaultView: GraphView = ({
+      treeLr: "tree-lr",
+      grid: "grid",
+      table: "table",
+    } as Record<string, GraphView>)[effectiveUserSettings.workflowViewMode] ?? "tree";
+    // The view chosen for the project, else the default one; under a host
+    // view, the default graph view (shown until the host views are loaded,
+    // or if the project has not that one)
+    const chosen = chosenViewRef.current;
+    if (chosen && !isGraphView(chosen)) {
+      applyGraphView(defaultView);
+      setHostViewId(chosen);
+    } else {
+      applyGraphView(chosen && isGraphView(chosen) ? chosen : defaultView);
+      setHostViewId(null);
     }
 
     setMiniMapEnabled(effectiveUserSettings.graphMiniMapEnabled);
@@ -1743,6 +1744,50 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
   useEffect(() => { selectedIdRef.current = previousNodeId; }, [previousNodeId]);
 
   const [viewMode, setViewMode] = useState<"hierarchical" | "grid" | "table">("hierarchical");
+  // Views of the project rendered by the host (getHostViews), and the one
+  // shown over the graph area (null: the graph or the table, viewMode)
+  const [hostViews, setHostViews] = useState<HostView[]>([]);
+  const [hostViewId, setHostViewId] = useState<string | null>(null);
+  const activeHostView = hostViews.find((v) => v.id === hostViewId) ?? null;
+  // A view of the page itself (no host view)
+  function applyGraphView(v: GraphView) {
+    if (v === "table" || v === "grid") {
+      setViewMode(v);
+    } else {
+      setViewMode("hierarchical");
+      setGraphDirection(v === "tree-lr" ? "LR" : "TB");
+    }
+  }
+  // The view switch buttons: the view the user selects, told to the host
+  function chooseView(v: string) {
+    chosenViewRef.current = v;
+    if (isGraphView(v)) {
+      setHostViewId(null);
+      applyGraphView(v);
+    } else {
+      setHostViewId(v);
+    }
+    onViewChangeRef.current?.(v);
+  }
+  // For the keyboard shortcuts of the graph, off while a host view is shown
+  const hostViewShownRef = useRef(false);
+  hostViewShownRef.current = activeHostView !== null;
+  useEffect(() => {
+    const id = project?.id;
+    if (id == null || typeof svc.getHostViews !== "function") {
+      setHostViews([]);
+      return;
+    }
+    let cancelled = false;
+    svc.getHostViews(id).then(
+      (views) => { if (!cancelled) setHostViews(Array.isArray(views) ? views : []); },
+      (err) => {
+        console.warn("[emflow] getHostViews failed:", err);
+        if (!cancelled) setHostViews([]);
+      },
+    );
+    return () => { cancelled = true; };
+  }, [svc, project?.id]);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
@@ -8361,6 +8406,7 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
         fileDialogOpen ||
         drawerOpen ||
         contextMenu.visible ||
+        hostViewShownRef.current ||
         isTypingTarget(e.target)
       ) {
         return;
@@ -8852,19 +8898,23 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
                   id: "tree",
                   label: "Tree",
                   icon: TreeIcon,
-                  active: viewMode === "hierarchical",
-                  onSelect: () => {
-                    setViewMode("hierarchical");
-                    setGraphDirection("TB");
-                  },
+                  active: !activeHostView && viewMode === "hierarchical",
+                  onSelect: () => chooseView("tree"),
                 },
                 {
                   id: "table",
                   label: "Table",
                   icon: TableIcon,
-                  active: viewMode === "table",
-                  onSelect: () => setViewMode("table"),
+                  active: !activeHostView && viewMode === "table",
+                  onSelect: () => chooseView("table"),
                 },
+                ...hostViews.map((v) => ({
+                  id: `host:${v.id}`,
+                  label: v.label,
+                  icon: LayoutDashboard,
+                  active: activeHostView?.id === v.id,
+                  onSelect: () => chooseView(v.id),
+                })),
               ]}
             />
           </ProjectHeader>
@@ -8923,12 +8973,9 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
               <div className="pp-toggleGroup" role="group" aria-label="View mode">
                 <button
                   type="button"
-                  onClick={() => {
-                    setViewMode("hierarchical");
-                    setGraphDirection("TB");
-                  }}
-                  aria-pressed={viewMode === "hierarchical" && graphDirection === "TB"}
-                  data-active={viewMode === "hierarchical" && graphDirection === "TB"}
+                  onClick={() => chooseView("tree")}
+                  aria-pressed={!activeHostView && viewMode === "hierarchical" && graphDirection === "TB"}
+                  data-active={!activeHostView && viewMode === "hierarchical" && graphDirection === "TB"}
                   className="pp-toggleBtn"
                   title="Tree TB"
                 >
@@ -8937,12 +8984,9 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setViewMode("hierarchical");
-                    setGraphDirection("LR");
-                  }}
-                  aria-pressed={viewMode === "hierarchical" && graphDirection === "LR"}
-                  data-active={viewMode === "hierarchical" && graphDirection === "LR"}
+                  onClick={() => chooseView("tree-lr")}
+                  aria-pressed={!activeHostView && viewMode === "hierarchical" && graphDirection === "LR"}
+                  data-active={!activeHostView && viewMode === "hierarchical" && graphDirection === "LR"}
                   className="pp-toggleBtn"
                   title="Tree LR"
                 >
@@ -8951,9 +8995,9 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
 
                 <button
                   type="button"
-                  onClick={() => setViewMode("grid")}
-                  aria-pressed={viewMode === "grid"}
-                  data-active={viewMode === "grid"}
+                  onClick={() => chooseView("grid")}
+                  aria-pressed={!activeHostView && viewMode === "grid"}
+                  data-active={!activeHostView && viewMode === "grid"}
                   className="pp-toggleBtn"
                   title="Grid"
                 >
@@ -8962,14 +9006,28 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
 
                 <button
                   type="button"
-                  onClick={() => setViewMode("table")}
-                  aria-pressed={viewMode === "table"}
-                  data-active={viewMode === "table"}
+                  onClick={() => chooseView("table")}
+                  aria-pressed={!activeHostView && viewMode === "table"}
+                  data-active={!activeHostView && viewMode === "table"}
                   className="pp-toggleBtn"
                   title="Table"
                 >
                   <TableIcon className="pp-btnIcon" />
                 </button>
+
+                {hostViews.map((v) => (
+                  <button
+                    key={`host:${v.id}`}
+                    type="button"
+                    onClick={() => chooseView(v.id)}
+                    aria-pressed={activeHostView?.id === v.id}
+                    data-active={activeHostView?.id === v.id}
+                    className="pp-toggleBtn"
+                    title={v.title || v.label}
+                  >
+                    <LayoutDashboard className="pp-btnIcon" />
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -8978,6 +9036,10 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
         </div>
         )}
 
+        {/* The graph area and, over it, the view the host renders (an
+            iframe). Outside the area's paint containment, a containing block
+            that would clip the iframe when its page covers the window. */}
+        <div className="flex-1 relative min-h-0 flex flex-col">
         {/* Content wrapper */}
         <div ref={contentPortalRef} className={`flex-1 relative min-h-0 overflow-hidden ${header ? "pp-canvasPanel" : ""}`} style={{ contain: "paint" }}>
           {/* removed switching overlay to avoid flicker */}
@@ -9448,6 +9510,9 @@ export default function ProjectPage({ projectName, header }: ProjectPageProps) {
 
           />
 
+        </div>
+
+        {activeHostView ? <HostViewFrame key={activeHostView.id} view={activeHostView} /> : null}
         </div>
 
         {/* --- Dialogs --- */}

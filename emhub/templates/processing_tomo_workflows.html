@@ -9,6 +9,8 @@
     {% set url = url_for_content('processing_tomo_workflows', **args) %}
     <tr class="wf-row">
         <td><a class="mp-strong" href="{{ url }}">{{ wf.title }}</a>
+            {% if wf.overridden %}<span class="mp-badge mp-warning ml-1" title="The site copy with the same id is used instead (see the Site tab)">Overridden by site</span>{% endif %}
+            {% if wf.overrides %}<span class="mp-badge mp-accent ml-1" title="Used instead of the built-in workflow with the same id">Overrides built-in</span>{% endif %}
             <div class="mp-mono mp-muted">{{ wf.file }}</div></td>
         <td class="mp-small">
             {% if wf.parseError %}<span class="mp-badge mp-danger" title="{{ wf.parseError }}">Invalid JSON</span>
@@ -21,13 +23,19 @@
                     data-args="{{ args|tojson|forceescape }}" onclick="showWorkflowFile(JSON.parse(this.dataset.args))"><i class="far fa-edit"></i></button>
             {% endif %}
             <a class="mp-ib" href="{{ url }}" title="Open the workflow" aria-label="Open the workflow {{ wf.title }}"><i class="fas fa-external-link-alt"></i></a>
+            {% if current_user.is_manager and args.category == 'site' %}
+            {% set what = 'Revert to the built-in workflow' if wf.overrides else 'Delete the site workflow' %}
+            <button type="button" class="mp-ib" title="{{ what }}" aria-label="{{ what }} {{ wf.title }}"
+                    data-id="{{ wf.id }}" data-revert="{{ 'true' if wf.overrides else '' }}" onclick="deleteSiteWorkflow(this.dataset.id, !!this.dataset.revert)">
+                <i class="fas {{ 'fa-undo' if wf.overrides else 'fa-trash-alt' }}"></i></button>
+            {% endif %}
         </td>
     </tr>
 {% endmacro %}
 
 {% macro workflows_table(rows_html) %}
     <table class="mp-table">
-        <thead><tr><th style="width: 34%">Workflow</th><th>Description</th><th style="width: 60px">Jobs</th><th style="width: 80px"></th></tr></thead>
+        <thead><tr><th style="width: 34%">Workflow</th><th>Description</th><th style="width: 60px">Jobs</th><th style="width: 110px"></th></tr></thead>
         <tbody>{{ rows_html }}</tbody>
     </table>
 {% endmacro %}
@@ -187,6 +195,26 @@
 
     $('.wf-tab').on('click', function () { showWorkflowsPane(this.dataset.pane); });
     $('#wf-search').on('input', filterWorkflows);
+    // #site, #builtin or #project opens that tab
+    if (location.hash && document.getElementById('wf-' + location.hash.slice(1)))
+        showWorkflowsPane(location.hash.slice(1));
+
+    // Delete a site workflow; for the site copy of a built-in one (revert),
+    // the built-in workflow is used again
+    function deleteSiteWorkflow(workflowId, revert) {
+        var file = '<code>' + escapeHtml(workflowId) + '.json</code>';
+        var msg = revert
+            ? 'Delete the site copy ' + file + ' and use the built-in workflow again?'
+            : 'Delete the site workflow ' + file + '?';
+        confirm(revert ? 'Revert to built-in' : 'Delete workflow', msg,
+                'Cancel', revert ? 'Revert' : 'Delete', function () {
+            send_ajax_json("{{ url_for('api.delete_workflow') }}",
+                           {workflow_id: workflowId, category: 'site'}, function (jsonResponse) {
+                if ('error' in jsonResponse) showError(jsonResponse.error);
+                else { window.location.hash = 'site'; window.location.reload(); }
+            });
+        });
+    }
 
     // Edit JSON dialog of a workflow (args: workflow_id, category, entry_id);
     // in the editor page, reload it after saving to show the new jobs

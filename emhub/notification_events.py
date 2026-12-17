@@ -17,7 +17,13 @@ from .notifications import Event, _user_ns
 
 
 def _url(endpoint, **kwargs):
+    """ Full URL of a link in an email. With the config EMHUB_URL (e.g.
+    'https://emhub.example.org') the links use it, not the host of the
+    request, which a client can set (e.g. to put another site into a
+    password reset email). """
     try:
+        if base := flask.current_app.config.get('EMHUB_URL'):
+            return base.rstrip('/') + flask.url_for(endpoint, **kwargs)
         return flask.url_for(endpoint, _external=True, **kwargs)
     except RuntimeError:  # no request context
         return ''
@@ -29,7 +35,8 @@ def _content_url(content_id, **kwargs):
 
 # ------------------------------- Accounts ----------------------------------
 def _account_context(nm, user=None, token=None, password_set=False, **kwargs):
-    use_ldap = getattr(flask.current_app, 'use_ldap', False)
+    app = flask.current_app
+    use_ldap = getattr(app, 'use_ldap', False)
     ctx = {'user': _user_ns(user),
            'username': getattr(user, 'username', ''),
            # LDAP users sign in with the institutional account, not an
@@ -40,7 +47,11 @@ def _account_context(nm, user=None, token=None, password_set=False, **kwargs):
            'emhub_url': _url('index'),
            'docs_url': _url('pages.index', page_id='index'),
            'login_url': _url('login'),
-           'reset_url': _url('reset_password')}
+           'reset_url': _url('reset_password'),
+           'ldap_label': app.config.get('LDAP_ACCOUNT_LABEL', 'institutional account'),
+           'ldap_password_help': app.config.get('LDAP_PASSWORD_HELP', ''),
+           # How long a password reset link is valid
+           'reset_minutes': int(app.config.get('RESET_PASSWORD_EXPIRES', 1200)) // 60}
     if token:
         ctx['reset_url'] = _url('do_reset_password', token=token)
     return ctx
@@ -158,6 +169,13 @@ def register_core_events(nm):
         description='A user asked to reset the password from the login page.',
         context=_account_context, recipients={'user': 'to'}, allowed=['user'],
         subject='Reset your password', template='email/reset_password.txt',
+        sample=_sample_user, locked=True, secret=['token']))
+
+    nm.register(Event(
+        'account.password_changed', group='Accounts', label='Password changed',
+        description='A user set a new password with a reset link.',
+        context=_account_context, recipients={'user': 'to'}, allowed=['user'],
+        subject='Your password was changed', template='email/password_changed.txt',
         sample=_sample_user, locked=True))
 
     nm.register(Event(

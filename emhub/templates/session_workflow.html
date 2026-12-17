@@ -32,7 +32,7 @@
             else if (value.endsWith('.mrc') || value.endsWith('.mrcs'))
                 content = get_ajax_content('processing_volume_card',
                                            {file_path: value,
-                                            volume_data: "slices array",
+                                            volume_data: "slices",
                                             axis: "z x y",
                                             min_max: "auto"});
             else if (value.endsWith('.json') || value.endsWith('.txt') || value.endsWith('.log'))

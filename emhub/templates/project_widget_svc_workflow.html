@@ -195,6 +195,13 @@ function removeJobsFromGraph(protocolIds) {
   });
 }
 
+// The page of a workflow with other request args (e.g. category=site)
+function workflowPageUrl(args) {
+  var url = new URL(window.location.href);
+  jQuery.each(args, function (key, value) { url.searchParams.set(key, value); });
+  return url.toString();
+}
+
 function applyWorkflowSaveResponse(data) {
   var payload = data.workflow;
   if (!payload)
@@ -203,6 +210,12 @@ function applyWorkflowSaveResponse(data) {
     workflow_jobs = payload.jobs;
   if (payload.protocols)
     project_details.protocols = payload.protocols;
+  if (payload.site_copy) {
+    // Built-in workflows are not changed: the changes were saved in a site
+    // copy, open it (next saves go there)
+    get_project_args.category = payload.category;
+    window.location.replace(workflowPageUrl({category: payload.category}));
+  }
 }
 
 async function saveEntireWorkflow(extraAttrs) {

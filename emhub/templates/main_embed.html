@@ -1,0 +1,125 @@
+<!doctype html>
+{# EMhub content without the top bar, sidebar and footer, to show inside an
+   iframe of another EMhub page (e.g. the Dashboard view of the emflow
+   project page, content tomo_otf_view): /main?embed=1&content_id=...
+   - The theme follows the page around it: both read the same localStorage
+     key, whose changes come here as 'storage' events.
+   - Dialogs cover the whole window, not only the iframe: while one is open
+     the iframe is fixed over the window (same origin: window.frameElement),
+     transparent, and the content stays where it was, in a box at the
+     iframe's place.
+   - It loads fast: only the libraries every content needs (jQuery,
+     Bootstrap, the selects and date pickers, emhub*.js, emflow with Plotly),
+     not the ones main_javascript.html and main_stylesheet.html mark with
+     'if not embed' (calendar, charts, DataTables, ace...: 39 scripts,
+     21 of them from other servers).  A content that needs one of those
+     loads it itself. #}
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <title>EMhub {{ emhub_title }}</title>
+
+    {% include 'main_stylesheet.html' %}
+    <link rel="shortcut icon" href="{{ url_for('static', filename='images/emhub.ico') }}">
+    <style>
+        /* The iframe gives the room: no page margins (the content is as wide
+           as the iframe, aligned with what is around it), no sidebar */
+        .emh-embed .dashboard-content { padding: 12px 0 4px; }
+        .emh-embed .dashboard-wrapper { margin-left: 0; min-height: 0 !important; }
+        /* The dark theme, as in the content area of the page around
+           (.dashboard-wrapper), from the first paint.  The same color scheme
+           as the iframe element: with another one, the browser paints the
+           iframe opaque and the page does not show under a dialog. */
+        html.emh-theme-dark { color-scheme: dark; }
+        html.emh-theme-dark body.emh-embed { background: var(--dk-bg); }
+        .emh-embed-loading { padding: 48px 12px; text-align: center; color: #8a8fa3; font-size: .9rem; }
+        /* While a dialog is open: the page around shows through, under the
+           dialog's backdrop, and the content is in its box (emhEmbedExpand) */
+        html.emh-embed-expanded, html.emh-embed-expanded body { background: transparent !important; }
+        html.emh-embed-expanded { overflow: hidden; }
+    </style>
+</head>
+
+<body class="emh-embed">
+<div class="dashboard-wrapper" id="emh-embed-content">
+    <div class="container-fluid p-0" id="main-content">
+        <div class="emh-embed-loading"><i class="fas fa-circle-notch fa-spin mr-2"></i>Loading&hellip;</div>
+    </div>
+</div>
+
+{% include 'main_modals.html' %}
+
+<!-- JavaScript libraries -->
+{% include "main_javascript.html" %}
+
+<script>
+(function(window, document, $) {
+"use strict";
+
+    // The theme chosen in the page around (or another tab)
+    window.addEventListener('storage', function(e) {
+        if (e.key === EMH_THEME_KEY)
+            emhSetPageTheme(e.newValue === 'dark' ? 'dark' : 'light', false);
+    });
+
+    // The first request is the content: where the time to show it went (in
+    // the browser console), and a message instead of 'Loading' if it failed
+    var pageReady = performance.now();
+    $(document).one('ajaxComplete', function(e, xhr) {
+        console.info('[emhub embed] page ready in ' + Math.round(pageReady) + ' ms, content in ' +
+                     Math.round(performance.now() - pageReady) + ' ms more (status ' + xhr.status + ')');
+        if (xhr.status !== 200)
+            $('.emh-embed-loading').html('The content could not be loaded. <a href="">Try again</a>');
+    });
+
+    var frame = null;
+    try { frame = window.frameElement; } catch (e) {}    // null: not in a frame of EMhub
+    if (!frame) return;
+
+    var saved = null;
+    function emhEmbedExpand() {
+        if (saved) return;
+        var r = frame.getBoundingClientRect();
+        var box = document.getElementById('emh-embed-content');
+        saved = {frameStyle: frame.getAttribute('style'), scroll: window.scrollY};
+        // The content in a box at the iframe's place, as it was scrolled
+        // Not position: fixed, which makes a stacking context: the dialogs
+        // inside the content would be under Bootstrap's backdrop (in body).
+        // Relative, moved by the distance to the iframe's place, makes none.
+        var bg = window.getComputedStyle(document.body).backgroundColor;
+        $(box).css({position: 'relative', top: 0, left: 0, width: r.width, height: r.height,
+                    overflow: 'hidden', background: bg});
+        document.documentElement.classList.add('emh-embed-expanded');
+        $(frame).css({position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
+                      maxWidth: 'none', maxHeight: 'none', zIndex: 2000});
+        window.scrollTo(0, 0);
+        var b = box.getBoundingClientRect();
+        $(box).css({top: r.top - b.top, left: r.left - b.left});
+        box.scrollTop = saved.scroll;
+    }
+    function emhEmbedCollapse() {
+        if (!saved) return;
+        var box = document.getElementById('emh-embed-content');
+        var scroll = box.scrollTop;
+        if (saved.frameStyle === null) frame.removeAttribute('style');
+        else frame.setAttribute('style', saved.frameStyle);
+        box.removeAttribute('style');
+        document.documentElement.classList.remove('emh-embed-expanded');
+        saved = null;
+        window.scrollTo(0, scroll);
+    }
+    window.emhEmbedExpand = emhEmbedExpand;
+    window.emhEmbedCollapse = emhEmbedCollapse;
+    // Bootstrap dialogs (also EMhub's messages and confirmations, which can
+    // open over another one): the frame is back in place with the last
+    $(document).on('show.bs.modal', emhEmbedExpand)
+               .on('hidden.bs.modal', function() {
+                   if (!$('.modal.show').length) emhEmbedCollapse();
+               });
+})(window, document, window.jQuery);
+</script>
+
+</body>
+</html>

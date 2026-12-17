@@ -109,11 +109,13 @@ class Event:
         enabled: enabled by default.
         skip_actor: do not email the user who did the action.
         locked: the config can not change the event (only code can).
+        secret: names of the objects (e.g. 'token') whose values are in
+            the message but must not be kept in the log.
     """
     def __init__(self, id, group='', label='', description='', context=None,
                  recipients=None, allowed=None, extra=None, subject='',
                  template=None, body='', sample=None, choices=None,
-                 enabled=True, skip_actor=False, locked=False):
+                 enabled=True, skip_actor=False, locked=False, secret=None):
         self.id = id
         self.group = group or id.split('.')[0].capitalize()
         self.label = label or id
@@ -135,6 +137,7 @@ class Event:
         self.enabled = enabled
         self.skip_actor = skip_actor
         self.locked = locked
+        self.secret = list(secret or [])
 
     def defaults(self):
         return {'enabled': self.enabled, 'recipients': dict(self.recipients),
@@ -578,6 +581,7 @@ class NotificationManager:
         if footer:
             text = text.rstrip('\n') + '\n\n-- \n' + self.render(footer, ctx, strict) + '\n'
         rcpt = self.recipients(event, settings, objs, objs.get('actor'))
+        secrets = [str(objs[k]) for k in event.secret if objs.get(k)]
         return {
             'id': uuid.uuid4().hex[:12],
             'date': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
@@ -588,6 +592,8 @@ class NotificationManager:
             'subject': prefix + ' '.join(self.render(subj_tpl, ctx, strict).split()),
             'body': text,
             **rcpt,
+            # Not logged, see _log_record
+            **({'secrets': secrets} if secrets else {}),
         }
 
     def messages(self, event_id, objs, config=None, subject=None, body=None,
@@ -714,7 +720,21 @@ class NotificationManager:
                 msg['error'] = str(e)
                 self.app.logger.error(f"Email {msg['name']} failed: {e}")
         msg['backend'] = self.backend.name
-        return self.log(msg)
+        return self.log(self._log_record(msg))
+
+    @staticmethod
+    def _log_record(msg):
+        """ The message as it is kept in the log: without its secret values
+        (e.g. the token of a password reset link, which anyone reading
+        the log could use). The email itself has them. """
+        secrets = msg.get('secrets')
+        if not secrets:
+            return msg
+        record = {k: v for k, v in msg.items() if k != 'secrets'}
+        for secret in secrets:
+            record['body'] = (record.get('body') or '').replace(secret, '***')
+        record['redacted'] = True
+        return record
 
     def send_mail(self, recipients, subject, body, name='direct'):
         """ A message without event (e.g. the send_email API). """

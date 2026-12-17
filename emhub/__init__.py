@@ -102,6 +102,12 @@ def create_app(test_config=None):
 
     app.use_ldap = app.config.get('EMHUB_AUTH', 'local') == 'LDAP'
 
+    if not app.config.get('EMHUB_URL') and not app.config.get('TESTING'):
+        # Email links (e.g. password reset) then use the host of the request,
+        # which a client can set if the web server passes any host on
+        app.logger.warning("EMHUB_URL is not set in config.py: links in emails "
+                           "use the host of the request.")
+
     # From this point on, any config items specified override conflicting
     # settings from the config file.
 
@@ -117,7 +123,7 @@ def create_app(test_config=None):
     os.makedirs(app.config['PAGES'], exist_ok=True)
 
     # Define some content_id list that does not requires login
-    NO_LOGIN_CONTENT = ['user_reset_password']
+    NO_LOGIN_CONTENT = ['user_reset_password', 'user_set_password']
 
     def no_login_content(content_id, params):
         """ Return True if the content can be shown without login.
@@ -191,8 +197,13 @@ def create_app(test_config=None):
             params = flask.request.form.to_dict()
 
         content_id = params.pop('content_id', 'empty')
+        # embed=1: the content alone, without the top bar, sidebar and
+        # footer, to show inside an iframe of another page (main_embed.html)
+        embed = bool(params.pop('embed', ''))
+        template = 'main_embed.html' if embed else 'main.html'
         kwargs = {'content_id': content_id,
-                  'params': params
+                  'params': params,
+                  'embed': embed
                   }
 
         dm = app.dm  # shortcut
@@ -228,7 +239,7 @@ def create_app(test_config=None):
 
         register_basic_params(kwargs)
 
-        return flask.render_template("main.html", **kwargs)
+        return flask.render_template(template, **kwargs)
 
     def _redirect(endpoint, **kwargs):
         return flask.redirect(flask.url_for(endpoint, _external=emhub_url_external, **kwargs))
@@ -345,53 +356,94 @@ def create_app(test_config=None):
 
     @app.route('/reset_password_request', methods=['POST'])
     def reset_password_request():
-        """ This view will be called as POST from the user login page. """
+        """ This view will be called as POST from the user login page.
+        The answer is the same whether the email belongs to an account or
+        not, so the page does not tell who has an account. """
         email = flask.request.form['user-email'].strip()
-        user = _find_user_by_email(email) if email else None
-
         if not email:
-            msg = "ERROR: Enter your email."
-        elif user is None:
-            msg = "ERROR: This email is not registered in EMhub."
-        elif _uses_ldap(user):
-            # The password is the one of the institutional account: EMhub
-            # can not reset it, and an EMhub password would not be used
-            label = app.config.get('LDAP_ACCOUNT_LABEL', 'institutional account')
-            msg = (f"ERROR: This account signs in with the {label} "
-                   f"(username {user.username}), so EMhub can not reset its "
-                   f"password.")
-        else:
-            token = user.get_reset_password_token()
-            app.dm.commit()  # store the user token
-            records = app.notify('account.password_reset', user=user,
-                                 token=token, actor=user)
-            if records and all(r.get('status') in ('sending', 'sent', 'captured')
-                               for r in records):
-                msg = ("Instructions about how to reset your password has been "
-                       "sent to your email.")
-            else:
-                msg = ("ERROR: The reset password instructions could not be "
-                       "sent. Please contact the facility staff.")
+            flask.flash("ERROR: Enter your email.")
+            return _redirect('reset_password')
 
-        flask.flash(msg)
+        user = _find_user_by_email(email)
+        if user is not None and not user.is_active:
+            # Same answer, no email: a deactivated (or pending) account
+            # gets no reset link
+            app.logger.info(f"Password reset asked for user {user.id} "
+                            f"with status '{user.status}': no email sent")
+        elif user is not None:
+            if _uses_ldap(user):
+                # The password is the one of the institutional account: EMhub
+                # can not reset it. The email (no link) says so.
+                records = app.notify('account.password_reset', user=user,
+                                     actor=user)
+            else:
+                token = user.get_reset_password_token()
+                app.dm.commit()  # store the token hash
+                records = app.notify('account.password_reset', user=user,
+                                     token=token, actor=user)
+            if not records or any(r.get('status') not in ('sending', 'sent', 'captured')
+                                  for r in records):
+                # Not the records: their body has the reset link
+                errors = [(r.get('status'), r.get('error')) for r in records or []]
+                app.logger.error(f"Password reset email for user {user.id} "
+                                 f"could not be sent: {errors}")
+
+        flask.flash("If this email belongs to an EMhub account, you will get "
+                    "an email with the next steps. Please also check your "
+                    "spam folder.")
         return _redirect('reset_password')
+
+    def _reset_link_user(token):
+        """ User of a valid reset link (not for LDAP accounts), else None. """
+        user = app.dm.User.verify_reset_password_token(token)
+        return None if user is None or _uses_ldap(user) else user
+
+    def _token_page(response):
+        """ Headers of every answer to a reset link: the token is in the URL,
+        so the page must not be stored or sent on to other sites. """
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        return response
 
     @app.route('/do_reset_password/<token>', methods=['GET', 'POST'])
     def do_reset_password(token):
-        """ This view will be called as POST from the user login page. """
+        """ The link of the reset email.
+        GET: shows the form for the new password. It does not use the token
+             and does not log in, so a link opened by an email scanner (or
+             twice) still works.
+        POST: sets the new password and only then makes the token invalid,
+             in one transaction (see DataManager.reset_password_with_token).
+             The user then signs in as usual (no automatic login).
+        """
         if app.user.is_authenticated:
-            return _redirect('index')
+            return _token_page(_redirect('index'))
 
-        user = app.dm.User.verify_reset_password_token(token)
-        app.dm.commit()  # store the user token
+        invalid = ("ERROR: This link to reset the password is not valid "
+                   "or has expired. Please ask for a new one.")
+        if _reset_link_user(token) is None:
+            flask.flash(invalid)
+            return _token_page(_redirect('main', content_id='user_reset_password'))
 
-        if not user or _uses_ldap(user):
-            flask.flash("ERROR: Invalid token for resetting password. ")
-            return _redirect('main', content_id='user_reset_password')
+        if flask.request.method == 'POST':
+            password = flask.request.form.get('password', '')
+            if not password:
+                flask.flash("ERROR: Enter the new password.")
+            elif password != flask.request.form.get('password2', ''):
+                flask.flash("ERROR: The two passwords do not match.")
+            else:
+                user = app.dm.reset_password_with_token(
+                    token, password, accept=lambda u: not _uses_ldap(u))
+                if user is None:  # used or replaced in the meantime
+                    flask.flash(invalid)
+                    return _token_page(_redirect('main', content_id='user_reset_password'))
+                app.notify('account.password_changed', user=user, actor=user)
+                flask.flash("Your password has been changed. Please sign in "
+                            "with the new password.")
+                return _token_page(_redirect('login'))
 
-        flask_login.login_user(user)
-
-        return _redirect('main', content_id='user_form', user_id=user.id)
+        kwargs = {'content_id': 'user_set_password', 'params': {'token': token}}
+        register_basic_params(kwargs)
+        return _token_page(flask.make_response(flask.render_template('main.html', **kwargs)))
 
     @app.route('/get_content', methods=['GET', 'POST'])
     def get_content():
@@ -431,6 +483,10 @@ def create_app(test_config=None):
             if app.is_devel:
                 app.logger.debug(f"template: {content_template}, kwargs: {content_kwargs}")
 
+            if content_id == 'user_set_password':
+                # Has the reset token (form action): see _token_page
+                return _token_page(flask.make_response(
+                    flask.render_template(content_template, **kwargs)))
             return flask.render_template(content_template, **kwargs)
 
         error = {

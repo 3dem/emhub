@@ -18,9 +18,12 @@
         };
     })();
 </script>
+{% if not embed %}{# not in main_embed.html: see there #}
 <script src="{{ url_for('static', filename='vendor/slimscroll/jquery.slimscroll.js') }}"></script>
+{% endif %}
 <script src="{{ url_for('static', filename='vendor/bootstrap-select/js/bootstrap-select.js') }}"></script>
 
+{% if not embed %}{# not in main_embed.html: see there #}
 <script src="{{ url_for('static', filename='vendor/full-calendar/packages/core/main.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/full-calendar/packages/daygrid/main.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/full-calendar/packages/timegrid/main.min.js') }}"></script>
@@ -49,12 +52,14 @@
 
 <!-- parsley -->
 <script src="{{ url_for('static', filename='vendor/parsley/parsley.js') }}"></script>
+{% endif %}
 
 <!-- datepicker -->
 <script src="{{ url_for('static', filename='vendor/datepicker/datepicker.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/datepicker/moment.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/datepicker/tempusdominus-bootstrap-4.js') }}"></script>
 
+{% if not embed %}{# not in main_embed.html: see there #}
 <!-- Highcharts -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highcharts/10.3.2/highcharts.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highcharts/10.3.2/highcharts-more.js"></script>
@@ -67,10 +72,7 @@
 
 {#<script src="https://cdnjs.cloudflare.com/ajax/libs/highcharts/10.3.2/modules/export-data.js"></script>#}
 {#<script src="https://cdnjs.cloudflare.com/ajax/libs/highcharts/10.3.2/modules/accessibility.js"></script>#}
-
-<!-- NGL viewer -->
-<!-- <script src="https://unpkg.com/ngl"></script> -->
-<script src="https://unpkg.com/ngl@2.0.0-dev.39/dist/ngl.js"></script>
+{% endif %}
 
 
 <!-- emhub -->
@@ -272,6 +274,7 @@
 </script>
 
 
+{% if not embed %}{# not in main_embed.html: see there #}
 <script src="{{ url_for('static', filename='vendor/multi-select/js/jquery.multi-select.js') }}"></script>
 <script src="https://cdn.datatables.net/1.10.19/js/jquery.dataTables.min.js"></script>
 
@@ -293,6 +296,7 @@
 <script src="{{ url_for('static', filename='vendor/ace/ace.js') }}"></script>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.8.1/html2pdf.bundle.min.js" integrity="sha512-vDKWohFHe2vkVWXHp3tKvIxxXg0pJxeid5eo+UjdjME3DBFBn2F8yWOE0XmiFcFbXxrEOR1JriWEno5Ckpn15A==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+{% endif %}
 
 <!-- emflow (React components: EMFlow.mount(...)); it also provides window.Plotly
      (plotly.js 3), used by the charts in emhub_charts.js and the OTF dashboard -->

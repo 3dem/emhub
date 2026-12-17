@@ -194,7 +194,8 @@ def register_content(dc):
             'use_ldap': getattr(dc.app, 'use_ldap', False),
             'ldap_label': config.get('LDAP_ACCOUNT_LABEL', 'Institutional account'),
             # Where to get help with the LDAP password (text, may be empty)
-            'ldap_password_help': config.get('LDAP_PASSWORD_HELP', '')
+            'ldap_password_help': config.get('LDAP_PASSWORD_HELP', ''),
+            'reset_minutes': int(config.get('RESET_PASSWORD_EXPIRES', 1200)) // 60
         }
 
     @dc.content
@@ -251,3 +252,15 @@ def register_content(dc):
                              for u in dm.get_users() if u.is_pi],
             'roles': dm.USER_ROLES
         }
+
+    @dc.content
+    def user_set_password(**kwargs):
+        """ Form for the new password, from the link of the reset email
+        (route do_reset_password). Only checks the token, it stays valid
+        until the new password is set. """
+        token = kwargs.get('token', '')
+        user = dc.app.dm.User.verify_reset_password_token(token) if token else None
+        if user is not None and getattr(dc.app, 'use_ldap', False) and not user.auth_local:
+            user = None  # LDAP accounts have no EMhub password
+        return {'token': token if user else '',
+                'username': user.username if user else ''}

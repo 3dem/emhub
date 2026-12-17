@@ -553,9 +553,17 @@
         var tiltAspect = {{ (thumbSize[0] / thumbSize[1]) if thumbSize else 1 }};
         var pane = null, shown = -1;
 
+        /* A figure is --otf-pane-image (a share of the screen height) high
+           and as wide as its proportions give, whether or not the other one
+           is shown: sharing the row's width, the one left alone would fill
+           it, twice as high, and the window would scroll.  In a narrow
+           column both get narrower alike, so they keep one height. */
         function otfFigure($row, caption, aspect) {
-            var $fig = $('<figure></figure>').css('flex', aspect + ' 1 0').appendTo($row);
+            var $fig = $('<figure></figure>')
+                .css('flex', '0 1 calc(' + aspect + ' * var(--otf-pane-image))').appendTo($row);
             $('<img>').css('aspect-ratio', String(aspect)).appendTo($fig);
+            $('<div class="otf-tilt-missing">no image</div>').css('aspect-ratio', String(aspect))
+                .hide().appendTo($fig);
             $('<figcaption></figcaption>').text(caption).appendTo($fig);
             return $fig;
         }
@@ -564,11 +572,8 @@
             if (pane) return pane;
             var $pane = $('#otf-tilt-pane');
             pane = {title: $('<h6></h6>').appendTo($pane)};
-            // At most --otf-pane-image (a share of the screen height) for the two images: the row's
-            // width is capped (the image and the square CTF view keep one height)
-            var $row = $('<div class="otf-tilt-view"></div>').appendTo($pane)
-                .css('max-width', 'calc(' + ((tiltAspect || 1) + 1) + ' * var(--otf-pane-image) + 10px)');
-            pane.image = otfFigure($row, 'Tilt image · click for a larger view', tiltAspect);
+            var $row = $('<div class="otf-tilt-view"></div>').appendTo($pane);
+            pane.image = otfFigure($row, 'Tilt image · click for a larger view', tiltAspect || 1);
             pane.ps = otfFigure($row, 'CTF fit \u24d8', 1);
             pane.ps.find('figcaption').attr('title', CTF_HELP).css('cursor', 'help');
             pane.caption = $('<p class="otf-ctf-caption"></p>').appendTo($pane);
@@ -579,13 +584,29 @@
             return pane;
         }
 
-        // Show src in a figure once it has loaded; hide the figure without one
-        function otfShowImage($fig, src) {
-            $fig.toggle(!!src);
-            if (!src) return;
-            var $img = $fig.find('img').data('want', src), im = new Image();
-            im.onload = function() { if ($img.data('want') === src) $img.attr('src', src); };
+        /* Show src in a figure: at once if the browser has it, else preview
+           (an image it has: the filmstrip's) or nothing until src has
+           loaded, never the image of the tilt shown before.  Without src,
+           or if it cannot be loaded: 'no image' in its place (keep), so the
+           other figure stays where it is, or no figure. */
+        function otfShowImage($fig, src, preview, keep) {
+            var $img = $fig.find('img').data('want', src || '');
+            function missing(yes) {
+                $fig.toggle(!yes || !!keep);
+                $fig.find('.otf-tilt-missing').toggle(yes);
+                $img.toggle(!yes);
+            }
+            missing(!src);
+            if (!src || $img.attr('src') === src) return;
+            var im = new Image();
             im.src = src;
+            if (im.complete && im.naturalWidth) { $img.attr('src', src); return; }
+            if (preview && preview !== src) $img.attr('src', preview);
+            else $img.removeAttr('src');
+            im.onload = function() { if ($img.data('want') === src) $img.attr('src', src); };
+            im.onerror = function() {
+                if ($img.data('want') === src && !(preview && preview !== src)) missing(true);
+            };
         }
 
         function otfOpenTilt(j, scroll) {
@@ -598,7 +619,8 @@
             var p = otfTiltPane(), $fig = $strip.find('.otf-thumb[data-index="' + j + '"]');
             p.title.text(tiltText[j].split('<br>')[0]);
             // The 1024 px jpeg when emwrap wrote one: the pane is wider than 512 px
-            otfShowImage(p.image, $fig.data('medium') || $fig.find('img').attr('src'));
+            var thumb = $fig.find('img').attr('src');
+            otfShowImage(p.image, $fig.data('medium') || thumb, thumb, true);
             otfShowImage(p.ps, $fig.data('ps'));
             var text = $fig.data('ctf') || '';
             p.caption.toggle(!!$fig.data('ps'));
