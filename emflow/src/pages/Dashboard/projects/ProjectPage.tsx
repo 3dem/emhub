@@ -1061,6 +1061,12 @@ export type ProjectPageProps = {
   /** Called with the view the user selects (same values as view), e.g. for
    *  the host to remember it. */
   onViewChange?: (view: string) => void;
+  /** Asks to show a view once the page is mounted (the mount handle's
+   *  update({showView})): `view` as in the view prop and, for a host view,
+   *  the address to load in it when it is not the one of getHostViews (e.g.
+   *  the same view for another job).  A new object for each request.  It is
+   *  told to onViewChange as a view the user selects. */
+  showView?: { view: string; url?: string };
 };
 
 /** The views of the project page itself (the others are host views). */
@@ -1068,7 +1074,7 @@ const GRAPH_VIEWS = ["tree", "tree-lr", "grid", "table"] as const;
 type GraphView = (typeof GRAPH_VIEWS)[number];
 const isGraphView = (v: string): v is GraphView => (GRAPH_VIEWS as readonly string[]).includes(v);
 
-export default function ProjectPage({ projectName, header, view, onViewChange }: ProjectPageProps) {
+export default function ProjectPage({ projectName, header, view, onViewChange, showView }: ProjectPageProps) {
   // The view the user selected (or the host asked for), over the default of
   // the user settings whenever these are applied
   const chosenViewRef = useRef<string | undefined>(view || undefined);
@@ -1748,7 +1754,12 @@ export default function ProjectPage({ projectName, header, view, onViewChange }:
   // shown over the graph area (null: the graph or the table, viewMode)
   const [hostViews, setHostViews] = useState<HostView[]>([]);
   const [hostViewId, setHostViewId] = useState<string | null>(null);
-  const activeHostView = hostViews.find((v) => v.id === hostViewId) ?? null;
+  // Addresses asked for a host view (showView), over the one of getHostViews
+  const [hostViewUrls, setHostViewUrls] = useState<Record<string, string>>({});
+  const listedHostView = hostViews.find((v) => v.id === hostViewId) ?? null;
+  const activeHostView = listedHostView && hostViewUrls[listedHostView.id]
+    ? { ...listedHostView, url: hostViewUrls[listedHostView.id] }
+    : listedHostView;
   // A view of the page itself (no host view)
   function applyGraphView(v: GraphView) {
     if (v === "table" || v === "grid") {
@@ -1769,6 +1780,20 @@ export default function ProjectPage({ projectName, header, view, onViewChange }:
     }
     onViewChangeRef.current?.(v);
   }
+  // A view asked by the host after the mount (showView), e.g. from a viewer
+  // of an output: the Dashboard view of that job
+  useEffect(() => {
+    if (!showView?.view) return;
+    const { view: v, url } = showView;
+    if (!isGraphView(v))
+      setHostViewUrls((prev) => {
+        const next = { ...prev };
+        if (url) next[v] = url; else delete next[v];
+        return next;
+      });
+    chooseView(v);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showView]);
   // For the keyboard shortcuts of the graph, off while a host view is shown
   const hostViewShownRef = useRef(false);
   hostViewShownRef.current = activeHostView !== null;
@@ -9512,7 +9537,7 @@ export default function ProjectPage({ projectName, header, view, onViewChange }:
 
         </div>
 
-        {activeHostView ? <HostViewFrame key={activeHostView.id} view={activeHostView} /> : null}
+        {activeHostView ? <HostViewFrame key={`${activeHostView.id}:${activeHostView.url}`} view={activeHostView} /> : null}
         </div>
 
         {/* --- Dialogs --- */}

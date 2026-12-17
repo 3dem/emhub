@@ -138,6 +138,9 @@ export function mountProjectPage(options: MountProjectPageOptions) {
 
 export { DataLoader, Plotly };
 export const version = APP_VERSION;
+/** What this bundle supports, for a host that may load an older one.
+ *  showView: the project page takes update({showView: {view, url?}}). */
+export const capabilities = { showView: true };
 export const buildTimestamp = WIDGET_BUILD_TIMESTAMP;
 export const rootClass = ROOT_CLASS;
 

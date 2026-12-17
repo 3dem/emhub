@@ -99,7 +99,12 @@ shared default (fetch, no base url). VolumeViewer and Plot take a
   mounts the page with it (`view`); a `view` argument in the page address
   (the Dashboard button of the Tomography projects page: `otf-dashboard`)
   wins once and is taken out of the address, so a reload shows the view
-  selected since. The shell template removes the `.dashboard-wrapper` min-height
+  selected since. After the mount, `window.showProjectView(view, url?)`
+  shows a view from the host code: `handle.update({showView: {view, url?}})`
+  (ProjectPage prop, a new object per request; `url` replaces the address of
+  that host view, e.g. the Dashboard of another tilt analysis job; told to
+  `onViewChange`). It returns false when `EMFlow.capabilities.showView` is
+  missing (an older bundle). The shell template removes the `.dashboard-wrapper` min-height
   while the viewer is shown.
 - Host views (`getHostViews`): EMhub pages rendered with `/main?embed=1`
   (`main_embed.html`: the content without top bar, sidebar and footer). The
