@@ -120,6 +120,16 @@
       },
     });
 
+    // Show a view of the project page from the host code (e.g. the viewer
+    // of a tilt analysis output: the Dashboard view of that job), with the
+    // address to load in a host view. False with a bundle that can not.
+    window.showProjectView = function (view, url) {
+      if (!(EMFlow.capabilities && EMFlow.capabilities.showView))
+        return false;
+      viewer.update({showView: {view: view, url: url || undefined}});
+      return true;
+    };
+
     // Inside a modal (workflow editor), stop the viewer when it is closed.
     // Otherwise it is unmounted when the host leaves the page.
     $(host).closest(".modal").one("hidden.bs.modal", function () {

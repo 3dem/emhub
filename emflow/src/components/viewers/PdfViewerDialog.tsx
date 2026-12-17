@@ -18,6 +18,8 @@ type PdfViewerDialogProps = {
   decision: PdfViewerDecision;
   onClose: () => void;
   protocolLabel?: string;
+  /** Job of the file: the title of the dialog (the data type stays in the chip) */
+  jobId?: string;
 };
 
 const headerButtonSx = {
@@ -25,9 +27,14 @@ const headerButtonSx = {
   "&:hover": { color: "#fff", backgroundColor: "rgba(255,255,255,0.16)" },
 };
 
-export default function PdfViewerDialog({ decision, onClose, protocolLabel = "" }: PdfViewerDialogProps) {
+export default function PdfViewerDialog({ decision, onClose, protocolLabel = "", jobId = "" }: PdfViewerDialogProps) {
   const [loaded, setLoaded] = useState(false);
   const title = decision.title || "PDF";
+  const dataType = decision.pointerClass || "PdfFile";
+  const subtitle = [
+    protocolLabel && `Protocol: ${protocolLabel}`,
+    jobId && title !== dataType ? title : "",
+  ].filter(Boolean).join(" · ");
   // undefined in older browsers: assume they can show it
   const inlineViewer = typeof navigator === "undefined" || navigator.pdfViewerEnabled !== false;
 
@@ -58,17 +65,17 @@ export default function PdfViewerDialog({ decision, onClose, protocolLabel = "" 
           <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
             <Typography sx={{ color: "#fff", fontSize: "1.05rem", fontWeight: 700, overflow: "hidden",
                               textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {title}
+              {jobId || title}
             </Typography>
-            <Chip size="small" label={decision.pointerClass || "PdfFile"}
+            <Chip size="small" label={dataType}
                   sx={{ height: 22, borderRadius: 1.25, color: "#e2e8f0", backgroundColor: "rgba(255,255,255,0.08)",
                         border: "1px solid rgba(255,255,255,0.16)", fontSize: "0.66rem", fontWeight: 600 }} />
           </Box>
-          {protocolLabel && (
+          {subtitle && (
             <Typography variant="caption"
                         sx={{ display: "block", mt: 0.35, color: "#cbd5e1", fontSize: "0.68rem", overflow: "hidden",
                               textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {`Protocol: ${protocolLabel}`}
+              {subtitle}
             </Typography>
           )}
         </Box>

@@ -2446,6 +2446,7 @@ export default function ProtocolNodeCard({
           decision={volumeViewerState}
           onClose={() => setVolumeViewerState(null)}
           protocolLabel={headerDisplayName}
+          jobId={isProjectNode ? "" : String(data.id ?? "")}
           onDecision={showLinkedViewer}
         />
       ) : null}
@@ -2454,6 +2455,7 @@ export default function ProtocolNodeCard({
           decision={pdfViewerState}
           onClose={() => setPdfViewerState(null)}
           protocolLabel={headerDisplayName}
+          jobId={isProjectNode ? "" : String(data.id ?? "")}
         />
       ) : null}
     </>

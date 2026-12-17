@@ -2,8 +2,8 @@
 
 {# Tomography projects: a card per tomo_processing entry (mine and shared
    with me). The user's workspaces are shown as tags: chips on the cards,
-   a "Tags" menu to filter the cards (any/all, untagged) and a picker per
-   card. #}
+   a "Tags" menu to filter the cards (any/all, untagged), with Manage tags
+   (new, edit, delete), and a picker per card. #}
 
 {% macro project_card(tp) -%}
     {% set data = tp['extra'].get('data', {}) %}
@@ -121,8 +121,7 @@
                 </div>
                 <div id="tp-tag-rows"></div>
                 <div class="tp-menu-foot">
-                    <a href="javascript:tagDialog(null)"><i class="fas fa-plus mr-1"></i>New tag</a>
-                    <a href="javascript:clearTagFilter()" class="ml-auto tp-muted">Clear</a>
+                    <a href="javascript:manageTagsDialog()"><i class="fas fa-cog mr-1"></i>Manage tags</a>
                 </div>
             </div>
         </div>
@@ -179,6 +178,18 @@
 {# New / edit tag #}
 <div id="tp-create-host"></div>
 
+{# Manage tags: new, edit and delete (as the Manage tags of the project page) #}
+<div class="modal fade" id="tp-manage-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document" style="max-width: 460px">
+        <div class="modal-content">
+            <div class="modal-header align-items-center"><h4 class="modal-title">Tags</h4>
+                <button type="button" class="btn btn-sm btn-primary ml-auto" id="tp-manage-new"><i class="fas fa-plus mr-1"></i>New tag</button>
+                <button type="button" class="close ml-2" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button></div>
+            <div class="modal-body tp-manage-rows" id="tp-manage-rows"></div>
+        </div>
+    </div>
+</div>
+
 <div class="modal fade" id="tp-tag-modal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" role="document" style="max-width: 420px">
         <div class="modal-content">
@@ -226,15 +237,19 @@
 .tp-search input { border: 0; outline: 0; width: 170px; color: #3d405c; }
 .tp-menu { width: 340px; padding: 10px 12px; font-size: 13px; border: 1px solid #d5d8e3; border-radius: 10px;
     box-shadow: 0 10px 30px rgba(30,32,60,.18); }
-.tp-tag-row { display: grid; grid-template-columns: 16px 10px minmax(0, 1fr) 64px 24px 18px; align-items: center; gap: 8px;
+.tp-tag-row { display: grid; grid-template-columns: 16px 10px minmax(0, 1fr) 64px 24px; align-items: center; gap: 8px;
     padding: 3px 2px; margin: 0; border-radius: 6px; cursor: pointer; }
 .tp-tag-row:hover { background: #f8f9fc; }
 .tp-tag-row input { margin: 0; }
 .tp-tag-row .tp-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tp-tag-row .tp-n { font-size: 12px; font-weight: 600; color: #71748d; text-align: right; }
-.tp-tag-row .tp-edit { color: #a3a6bb; visibility: hidden; text-align: center; }
-.tp-tag-row:hover .tp-edit { visibility: visible; }
-.tp-tag-row .tp-edit:hover { color: #5969ff; }
+.tp-manage-rows { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto; }
+.tp-manage-row { display: flex; align-items: center; gap: 8px; border: 1px solid #e4e6ef; border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+.tp-manage-row .tp-name { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tp-manage-row .tp-n { font-size: 12px; color: #71748d; white-space: nowrap; }
+.tp-manage-row .btn { padding: 2px 10px; font-size: 12px; }
+.tp-manage-row .tp-del { border: 0; background: none; color: #a3a6bb; padding: 2px 4px; cursor: pointer; }
+.tp-manage-row .tp-del:hover { color: #dc3545; }
 .tp-untagged { border-top: 1px solid #f0f1f6; margin-top: 4px; padding-top: 6px; }
 .tp-meter { height: 6px; background: #f0f1f6; border-radius: 3px; overflow: hidden; }
 .tp-meter span { display: block; height: 6px; }
@@ -243,7 +258,6 @@
 .tp-menu-foot { display: flex; gap: 10px; border-top: 1px solid #f0f1f6; padding-top: 8px; margin-top: 6px; font-size: 12px; }
 .tp-menu-foot a { color: #5969ff; }
 .tp-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; color: #71748d; min-height: 20px; }
-.tp-summary a { color: #5969ff; }
 .tp-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; border: 0; border-radius: 999px;
     padding: 2px 9px; color: #3d405c; white-space: nowrap; cursor: pointer; }
 .tp-chip .tp-dot { width: 7px; height: 7px; }
@@ -357,8 +371,11 @@
 .emh-dark .tp-menu .form-control { border-color: #4b5563; }
 .emh-dark .tp-search input::placeholder, .emh-dark .tp-menu .form-control::placeholder { color: #9ca3af; }
 .emh-dark .tp-tag-row:hover { background: #273244; }
+.emh-theme-dark .tp-manage-row { border-color: #374151; }
+.emh-theme-dark .tp-manage-row .tp-n, .emh-theme-dark .tp-manage-row .tp-del { color: #9ca3af; }
+.emh-theme-dark .tp-manage-row .tp-del:hover { color: #f87171; }
 .emh-dark .tp-meter { background: #374151; }
-.emh-dark .tp-summary a, .emh-dark .tp-menu-foot a { color: #8b96ff; }
+.emh-dark .tp-menu-foot a { color: #8b96ff; }
 .emh-dark .tp-chip { color: #e5e7eb; }
 .emh-dark .tp-chip-add { border-color: #4b5563; color: #9ca3af; }
 .emh-dark .tp-chip-add:hover { border-color: #8b96ff; color: #8b96ff; }
@@ -376,7 +393,11 @@
 .emh-dark .tp-group-row td { background: #172033; border-color: #2d3748; }
 .emh-dark .tp-group-row td:first-child { box-shadow: inset 4px 0 0 #6d7bff; }
 .emh-dark .tp-group-row .tp-week-n { background: #1f2937; }
-.emh-dark .tp-color { border-color: #1f2937; }
+/* The tag dialog is outside .tp-page (.emh-dark), so by the theme of the page.
+   Selected color: a light ring (the dark one of the light theme is not seen) */
+.emh-theme-dark .modal .tp-k, .emh-theme-dark .modal .tp-muted { color: #9ca3af; }
+.emh-theme-dark .tp-color { border-color: #1f2937; box-shadow: 0 0 0 1px #4b5563; }
+.emh-theme-dark .tp-color.active { box-shadow: 0 0 0 2px #f3f4f6; }
 .emh-dark .tp-running { border-color: #b8952f; }
 .emh-dark .btn-primary { background: #6d7bff; border-color: #6d7bff; }
 </style>
@@ -454,32 +475,13 @@
         $('#tp-mode button').each(function() { $(this).toggleClass('active', $(this).data('mode') === tpState.mode); });
     }
 
-    // The line under the title: all the projects, or the ones shown by the
-    // scope, search and tags (with the tag chips and Clear filter)
+    // The line under the title: all the projects, or how many are shown by
+    // the scope, search and tags (the checked tags are in the Tags menu)
     function renderSummary(shown) {
         var total = allCards().length;
-        var s = $('#tp-summary').empty();
-        var filtering = tpState.tags.length || tpState.untagged;
-        if (!filtering && !tpState.search && tpState.scope === 'all') {
-            s.append($('<span>').text(`All ${total} project${total === 1 ? '' : 's'}`));
-            return;
-        }
-        var how = tpState.tags.length > 1 ? (tpState.mode === 'any' ? ' · any of' : ' · all of') : (tpState.tags.length ? ' · tagged' : '');
-        s.append($('<span>').text(`Showing ${shown} of ${total} project${total === 1 ? '' : 's'}${how}`));
-        tpState.tags.forEach(function(id) {
-            var w = getTag(id);
-            var chip = $('<button type="button" class="tp-chip">').css('background', tagColor(w) + '26')
-                .append($('<span class="tp-dot">').css('background', tagColor(w)))
-                .append($('<span>').text(w.name)).append(' <i class="fas fa-times"></i>')
-                .on('click', function() { toggleTagFilter(id); });
-            s.append(chip);
-        });
-        if (tpState.untagged)
-            s.append($('<button type="button" class="tp-chip" style="background: #f0f1f6">')
-                .html('<span class="tp-dot tp-dot-none"></span><i>untagged</i> <i class="fas fa-times"></i>')
-                .on('click', function() { tpState.untagged = false; saveState(); applyFilter(); }));
-        if (filtering)
-            s.append($('<a href="javascript:clearTagFilter()">').text('Clear filter'));
+        var filtering = tpState.tags.length || tpState.untagged || tpState.search || tpState.scope !== 'all';
+        var projects = `${total} project${total === 1 ? '' : 's'}`;
+        $('#tp-summary').text(filtering ? `Showing ${shown} of ${projects}` : `All ${projects}`);
     }
 
     function toggleTagFilter(id) {
@@ -505,13 +507,6 @@
         $('#tp-picker').hide();
     }
 
-    function clearTagFilter() {
-        tpState.tags = [];
-        tpState.untagged = false;
-        saveState();
-        applyFilter();
-    }
-
     // ---------------------- Tags menu ------------------------------------
     function tagCount(w) {
         // Projects of the page with the tag (the entries list holds only those)
@@ -525,18 +520,13 @@
         var maxN = Math.max(1, untaggedN, ...tomoWorkspaces.map(tagCount));
         var tags = tomoWorkspaces.slice().sort((a, b) => a.name.localeCompare(b.name));
 
-        function row(checked, dot, name, n, color, onToggle, onEdit) {
+        function row(checked, dot, name, n, color, onToggle) {
             var r = $('<label class="tp-tag-row">');
             r.append($('<input type="checkbox">').prop('checked', checked).on('change', onToggle));
             r.append(dot);
             r.append(name);
             r.append($('<span class="tp-meter">').append($('<span>').css({width: (100 * n / maxN) + '%', background: color})));
             r.append($('<span class="tp-n">').text(n));
-            var edit = $('<span class="tp-edit">');
-            if (onEdit)
-                edit.attr('title', 'Rename, change color or delete').html('<i class="fas fa-pen"></i>')
-                    .on('click', function(e) { e.preventDefault(); e.stopPropagation(); onEdit(); });
-            r.append(edit);
             return r;
         }
 
@@ -546,14 +536,13 @@
                             $('<span class="tp-dot">').css('background', tagColor(w)),
                             $('<span class="tp-name">').text(w.name).attr('title', w.name),
                             tagCount(w), tagColor(w),
-                            function() { toggleTagFilter(w.id); },
-                            function() { $('#tp-tags-dropdown').dropdown('hide'); tagDialog(w.id); }));
+                            function() { toggleTagFilter(w.id); }));
         });
         if (!tomoWorkspaces.length)
-            rows.append('<div class="tp-muted small py-1">No tags yet: create one here, or with the + on a project card.</div>');
+            rows.append('<div class="tp-muted small py-1">No tags yet: create them with Manage tags, or with the + on a project card.</div>');
         var u = row(tpState.untagged, $('<span class="tp-dot tp-dot-none">'),
                     $('<span class="tp-name"><i>Untagged</i></span>'), untaggedN, '#a3a6bb',
-                    function() { tpState.untagged = !tpState.untagged; saveState(); applyFilter(); }, null);
+                    function() { tpState.untagged = !tpState.untagged; saveState(); applyFilter(); });
         rows.append(u.addClass('tp-untagged'));
     }
 
@@ -600,6 +589,7 @@
         saveState();
         renderAllCardTags();
         applyFilter();
+        renderManageRows();
     }
 
     // Set the tags of the entries one after the other (a request each),
@@ -647,11 +637,54 @@
             .append($('<a href="#" class="ml-auto">').text('Done').on('click', function(e) { e.preventDefault(); picker.hide(); })));
     }
 
+    // ---------------------- Manage tags dialog ----------------------------
+    // New, edit and delete tags. Edit and New open the tag dialog and come
+    // back here; Delete is confirmed in the row itself.
+    function renderManageRows() {
+        var rows = $('#tp-manage-rows').empty();
+        var tags = tomoWorkspaces.slice().sort((a, b) => a.name.localeCompare(b.name));
+        if (!tags.length)
+            rows.append('<div class="tp-muted small">No tags yet.</div>');
+        tags.forEach(function(w) {
+            var n = tagCount(w);
+            var r = $('<div class="tp-manage-row">')
+                .append($('<span class="tp-dot">').css('background', tagColor(w)))
+                .append($('<span class="tp-name">').text(w.name).attr('title', w.name))
+                .append($('<span class="tp-n">').text(`${n} project${n === 1 ? '' : 's'}`));
+            var edit = $('<button type="button" class="btn btn-outline-primary">').text('Edit')
+                .on('click', function() { tagDialog(w.id, null, true); });
+            var del = $('<button type="button" class="tp-del" title="Delete" aria-label="Delete tag">')
+                .html('<i class="far fa-trash-alt"></i>')
+                .on('click', function() {
+                    // Confirm in the row: the projects only lose the tag
+                    r.find('.tp-n, .btn, .tp-del').remove();
+                    r.append($('<span class="tp-n">').text(n ? `Delete? ${n} project${n === 1 ? '' : 's'} lose the tag` : 'Delete this tag?'))
+                     .append($('<button type="button" class="btn btn-danger">').text('Delete').on('click', function() {
+                         sendWorkspaces({action: 'delete', id: w.id}, refreshTags); }))
+                     .append($('<button type="button" class="btn btn-outline-secondary">').text('Cancel')
+                         .on('click', renderManageRows));
+                });
+            rows.append(r.append(edit).append(del));
+        });
+    }
+
+    function manageTagsDialog() {
+        $('#tp-tags-dropdown .dropdown-menu, #tp-tags-dropdown').removeClass('show');
+        renderManageRows();
+        $('#tp-manage-modal').modal('show');
+    }
+
     // ---------------------- New / edit tag dialog -------------------------
     var tagDialogColor = null;
 
-    function tagDialog(tagId, entryIds) {
+    // fromManage: opened from the Manage tags dialog, which is shown again
+    // when this one closes (deleting is done there)
+    function tagDialog(tagId, entryIds, fromManage) {
         var w = tagId ? getTag(tagId) : null;
+        if (fromManage) {
+            $('#tp-manage-modal').modal('hide');
+            $('#tp-tag-modal').one('hidden.bs.modal', manageTagsDialog);
+        }
         $('#tp-tag-modal-title').text(w ? 'Edit tag' : 'New tag');
         $('#tp-tag-name').val(w ? w.name : '');
         tagDialogColor = w ? tagColor(w) : TAG_COLORS[tomoWorkspaces.length % TAG_COLORS.length];
@@ -667,8 +700,8 @@
         var nSel = (!w && entryIds) ? entryIds.length : 0;
         $('#tp-tag-add-sel-row').toggle(nSel > 0);
         $('#tp-tag-sel-title').text(nSel === 1 ? cardTitle(entryIds[0]) : `${nSel} projects`);
-        $('#tp-tag-count').text(w ? `${tagCount(w)} projects have this tag. Deleting the tag keeps the projects.` : '');
-        $('#tp-tag-delete').toggle(!!w).off('click').on('click', function() {
+        $('#tp-tag-count').text(w ? `${tagCount(w)} project${tagCount(w) === 1 ? ' has' : 's have'} this tag. Deleting the tag keeps the projects.` : '');
+        $('#tp-tag-delete').toggle(!!w && !fromManage).off('click').on('click', function() {
             $('#tp-tag-modal').modal('hide');
             confirm('Delete Tag', `Do you want to DELETE tag '${escapeHtml(w.name)}'?<br><br>` +
                     'Its projects are not deleted, they only lose the tag.', 'Cancel', 'Delete', function() {
@@ -779,6 +812,7 @@
         $('#tp-mode button').on('click', function(e) { e.stopPropagation(); tpState.mode = $(this).data('mode'); saveState(); applyFilter(); });
         $('#tp-search').on('input', function() { tpState.search = this.value.trim().toLowerCase(); applyFilter(); });
         $('#tp-tag-search').on('input', renderTagRows);
+        $('#tp-manage-new').on('click', function() { tagDialog(null, null, true); });
         // Keep the menus open while checking tags
         $('#tp-tags-menu').on('click', function(e) { e.stopPropagation(); });
         $('#tp-tags-dropdown').on('shown.bs.dropdown', function() { $('#tp-tag-search').trigger('focus'); });

@@ -144,8 +144,10 @@ Return one of (`AnalyzeViewerResolveDecision`):
 - `{handled: true, viewer: "external", url?, target?: "_self"|"_blank"}` (the
   `viewer` field may be omitted) -> navigates / opens the url; without `url`
   emflow does nothing (the host already opened its own viewer). EMhub returns
-  no url after opening its own viewer (`visualizeOutput`), and an OTF
-  dashboard url for `TiltSeriesAnalysis`.
+  no url after opening its own viewer (`visualizeOutput`) and for
+  `TiltSeriesAnalysis`, where it shows the Dashboard view of the project
+  for that job (`showProjectView`, see embedding.md; with a bundle without
+  `capabilities.showView`, the OTF dashboard url in a new tab).
 - `{handled: true, viewer: "table", title?, context, table}` -> `TableViewerDialog`.
 - `{handled: true, viewer: "volume", title?, pointerClass?, context?, data? | source?: {path, payload}}`
   -> `VolumeViewerDialog`: the VolumeViewer pane content inline or loaded
