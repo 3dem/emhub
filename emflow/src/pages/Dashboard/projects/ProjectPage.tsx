@@ -5871,15 +5871,21 @@ export default function ProjectPage({ projectName, header, view, onViewChange, s
     const results: Array<{ item: SearchResult; score: number; numId: number }> = [];
 
     // Same matching in the tree and the table: the job id, the job type
-    // (protocol label) and the run name, if any
-    const pushIfMatch = (idRaw: any, typeRaw: any, runNameRaw: any, statusRaw?: any) => {
+    // (protocol label), the run name, if any, and the labels (tags) of the job
+    const pushIfMatch = (idRaw: any, typeRaw: any, runNameRaw: any, statusRaw?: any, tagsRaw?: any) => {
       const id = String(idRaw ?? "");
       if (!id || id === "PROJECT") return;
 
       const type = String(typeRaw ?? "").trim();
       const runName = String(runNameRaw ?? "").trim();
-      const label = [runName, type].filter(Boolean).join(" · ") || id;
       const status = statusRaw != null ? String(statusRaw) : undefined;
+
+      // Labels of the job whose title matches (shown in the result)
+      const tagHits = pickFirstNonEmptyTagIds(tagAssignments[id], tagsRaw)
+        .map((tagId) => String(tagById.get(tagId)?.title ?? "").trim())
+        .filter((title) => title.toLowerCase().includes(q));
+      const label = [runName, type, ...tagHits.map((t) => `label: ${t}`)]
+        .filter(Boolean).join(" · ") || id;
 
       const idL = id.toLowerCase();
       const names = [type, runName].filter(Boolean).map((x) => x.toLowerCase());
@@ -5890,14 +5896,15 @@ export default function ProjectPage({ projectName, header, view, onViewChange, s
       const idIncludes = idL.includes(q);
       const labelIncludes = names.some((x) => x.includes(q));
 
-      if (!(idIncludes || labelIncludes)) return;
+      if (!(idIncludes || labelIncludes || tagHits.length)) return;
 
       let score = 0;
       if (idExact) score = 100;
       else if (idStarts) score = 90;
       else if (labelStarts) score = 80;
       else if (idIncludes) score = 70;
-      else score = 60;
+      else if (labelIncludes) score = 60;
+      else score = 50;
 
       const numId = Number.parseInt(id, 10);
       results.push({
@@ -5909,12 +5916,12 @@ export default function ProjectPage({ projectName, header, view, onViewChange, s
 
     if (viewMode === "table") {
       for (const row of filteredTableData) {
-        pushIfMatch(row?.id, row?.label, row?.runName, row?.status);
+        pushIfMatch(row?.id, row?.label, row?.runName, row?.status, row?.tagIds ?? row?.tags);
       }
     } else {
       for (const n of nodes) {
         const d: any = (n as any).data ?? {};
-        pushIfMatch(n.id, d.label, d.runName, d.status);
+        pushIfMatch(n.id, d.label, d.runName, d.status, d.tagIds ?? d.tags);
       }
     }
 
@@ -5925,7 +5932,7 @@ export default function ProjectPage({ projectName, header, view, onViewChange, s
     });
 
     return results.slice(0, limit).map((x) => x.item);
-  }, [searchQuery, viewMode, filteredTableData, nodes]);
+  }, [searchQuery, viewMode, filteredTableData, nodes, tagAssignments, tagById]);
 
   const jumpToSearchResult = useCallback(
     async (res: SearchResult, opts?: { openForm?: boolean }) => {
@@ -8786,7 +8793,7 @@ export default function ProjectPage({ projectName, header, view, onViewChange, s
 
       <input
         type="text"
-        placeholder={header ? "Search job id or type" : "Search protocol..."}
+        placeholder={header ? "Search job id, type or label" : "Search protocol..."}
         value={searchQuery}
         onChange={(e) => handleSearchInputChange(e.target.value)}
         onKeyDown={handleSearchKeyDown}
