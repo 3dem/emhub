@@ -395,6 +395,7 @@
 .emh-dark .tp-group-row .tp-week-n { background: #1f2937; }
 /* The tag dialog is outside .tp-page (.emh-dark), so by the theme of the page.
    Selected color: a light ring (the dark one of the light theme is not seen) */
+.emh-theme-dark .modal .tp-k, .emh-theme-dark .modal .tp-muted { color: #9ca3af; }
 .emh-theme-dark .tp-color { border-color: #1f2937; box-shadow: 0 0 0 1px #4b5563; }
 .emh-theme-dark .tp-color.active { box-shadow: 0 0 0 2px #f3f4f6; }
 .emh-dark .tp-running { border-color: #b8952f; }
@@ -699,7 +700,7 @@
         var nSel = (!w && entryIds) ? entryIds.length : 0;
         $('#tp-tag-add-sel-row').toggle(nSel > 0);
         $('#tp-tag-sel-title').text(nSel === 1 ? cardTitle(entryIds[0]) : `${nSel} projects`);
-        $('#tp-tag-count').text(w ? `${tagCount(w)} projects have this tag. Deleting the tag keeps the projects.` : '');
+        $('#tp-tag-count').text(w ? `${tagCount(w)} project${tagCount(w) === 1 ? ' has' : 's have'} this tag. Deleting the tag keeps the projects.` : '');
         $('#tp-tag-delete').toggle(!!w && !fromManage).off('click').on('click', function() {
             $('#tp-tag-modal').modal('hide');
             confirm('Delete Tag', `Do you want to DELETE tag '${escapeHtml(w.name)}'?<br><br>` +

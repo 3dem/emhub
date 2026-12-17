@@ -334,6 +334,8 @@ def register_content(dc):
             data = dc.get(content_id=dialog, entry_id=entry.id)
             data['report_dialog'] = f'{dialog}.html'
         elif report := entry_config.get('report', None):
+            # Name of the report content (some forms have it with .html)
+            report = report.removesuffix('.html')
             kwargs['content_id'] = report
             data = dc.get(**kwargs)
             data['template'] = f'{report}.html'

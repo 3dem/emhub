@@ -167,7 +167,9 @@
 
         <!-- Block 1 -->
     {% for entry in entries %}
-        {% set entry_config = config['entries'][entry.type] %}
+        {# Entries of a type that is not (or no longer) in config:projects 'entries': a generic icon and the type as label #}
+        {% set entry_config = config['entries'].get(entry.type) or
+                              {'label': entry.type|replace('_', ' ')|capitalize, 'iconClass': 'far fa-file-alt fa-inverse', 'imageClass': 'img--picture'} %}
         <div class="cd-timeline__block js-cd-block">
             <div class="cd-timeline__img cd-timeline__{{ entry_config['imageClass'] }} js-cd-img">
                 <div class="fa-2x ml-3 mt-2">

@@ -191,6 +191,21 @@ class TestDialogForms(unittest.TestCase):
         self.assertRegex(html['details'], r'class="text-danger font-weight-bold"[^>]*>None<')
         self.assertIn('#fff4d6', html['form'])
 
+    def test_project_page_unknown_entry_type(self):
+        """ The project page shows the entries of a type that is not in
+        config:projects 'entries' (here the sample), with a generic label. """
+        form = self.app.dm.get_form_by(name='config:projects')
+        definition = dict(form.definition)
+        definition['entries'] = {k: v for k, v in definition['entries'].items()
+                                 if k != 'sample'}
+        resp = self.client_for(self.manager).post('/api/update_form', json={
+            'attrs': {'id': form.id, 'definition': definition}})
+        self.assertIn('form', as_json(resp))
+        html = self.content(self.manager, content_id='project_details',
+                            project_id=str(self.project_id))
+        self.assertRegex(html, r'<h3>Sample \(id=\d+\)')
+        self.assertNotIn('Something went wrong', html)
+
     def test_project_manager(self):
         self.addCleanup(self.set_samples_config, None)
         self.set_samples_config(self.ST_JUDE_SAMPLES)
