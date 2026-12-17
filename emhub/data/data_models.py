@@ -30,7 +30,9 @@ import datetime as dt
 import re
 from collections import OrderedDict
 import math
+import hashlib
 import hmac
+import secrets
 import jwt
 
 from sqlalchemy import (Column, Integer, String, JSON,
@@ -272,30 +274,51 @@ def create_data_models(dm):
             """Check hashed password."""
             return check_password_hash(self.password_hash, password)
 
-        def get_reset_password_token(self, expires_in=600):
+        @staticmethod
+        def _reset_token_hash(token):
+            """ Only this hash of a reset token is stored, so a copy of the
+            database does not give usable reset links. """
+            return hashlib.sha256(token.encode()).hexdigest()
+
+        def get_reset_password_token(self, expires_in=None):
+            """ New password reset token: valid for 'expires_in' seconds
+            (config RESET_PASSWORD_EXPIRES, default 20 minutes) and replaces
+            any previous one. """
+            if expires_in is None:
+                expires_in = int(app.config.get('RESET_PASSWORD_EXPIRES', 1200))
             token = jwt.encode(
                 {'reset_password': self.id,
-                 'exp': dm.now() + dt.timedelta(seconds=expires_in)},
+                 'exp': dm.now() + dt.timedelta(seconds=expires_in),
+                 # Random part: every token is new, also within one second
+                 'nonce': secrets.token_urlsafe(16)},
                 app.config['SECRET_KEY'], algorithm='HS256')
-            self.reset_token = token
+            self.reset_token = User._reset_token_hash(token)
 
             return token
 
         @staticmethod
         def verify_reset_password_token(token):
+            """ User of a valid reset token, or None. The token stays valid:
+            only setting the new password uses it (see clear_reset_token),
+            so opening the link (e.g. by an email link scanner) does not.
+            Only active accounts: a deactivated account keeps its password
+            (it can not be changed before the account is active again). """
             try:
                 user_id = jwt.decode(token, app.config['SECRET_KEY'],
                                 algorithms=['HS256'])['reset_password']
-            except:
+            except Exception:
                 return None
             user = User.query.get(user_id)
 
-            if user is not None:
-                if token != user.reset_token:
-                    return None
-                # Valid token, let's make it invalid from now
-                user.reset_token = None
+            if (user is None or not user.is_active or not user.reset_token
+                    or not hmac.compare_digest(user.reset_token,
+                                               User._reset_token_hash(token))):
+                return None
             return user
+
+        def clear_reset_token(self):
+            """ The reset token is used: it can not be used again. """
+            self.reset_token = None
 
         def __repr__(self):
             return '<User {}>'.format(self.username)
