@@ -84,7 +84,7 @@
 
                         <!-- Project -->
                         <div>
-                            {% call label('Project', 'booking-projectid-select') %}{% if show_samples %}<span class="bk-hint" id="bk-project-samples"></span>{% endif %}{% endcall %}
+                            {% call label('Project', 'booking-projectid-select') %}{% if show_samples %}<span class="bk-hint" id="bk-project-samples" data-required="{{ 1 if samples_required else 0 }}"></span>{% endif %}{% endcall %}
                             <select id="booking-projectid-select" class="selectpicker show-tick" data-width="100%" data-live-search="true" data-key="project_id" {{ select_readonly }} onchange="updateProjectSamples()">
                                 <option value="0" data-samples="-1">Not set</option>
                                 {% for p in projects %}
@@ -355,8 +355,8 @@
         updateExperimentPanel();
     }
 
-    /** Show how many samples the selected project has
-     * (bookings may require a project with at least one sample). */
+    /** Show how many samples the selected project has, only if samples are
+     * shown (config:projects 'samples'); none is a warning if 'required'. */
     function updateProjectSamples() {
         var hint = $('#bk-project-samples');
         if (!hint.length)
@@ -365,7 +365,7 @@
         if (isNaN(n) || n < 0)
             hint.html('');
         else if (n === 0)
-            hint.html('<span class="text-danger">No samples</span>');
+            hint.html('<span class="' + (hint.data('required') ? 'text-danger' : 'text-muted') + '">No samples</span>');
         else
             hint.html('<span class="text-success">&#9679; ' + n + (n === 1 ? ' sample' : ' samples') + '</span>');
     }

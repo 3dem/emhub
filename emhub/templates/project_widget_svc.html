@@ -410,6 +410,20 @@ function adaptTableViewData(tableViewData, outputPath, pointerClass) {
 // Decision for a map or a mask (emflow's volume viewer dialog): its pane is
 // loaded by the viewer. ctx: of the output or of the viewer it is linked
 // from; its project and protocol are passed back with the links of the pane
+// The Dashboard view of the project page (getHostViews): the on-the-fly
+// CryoET view (tomo_otf_view) alone (embed), of the first tilt analysis job
+// or of the given one (the viewer of a TiltSeriesAnalysis output)
+var OTF_VIEW_ID = 'otf-dashboard';
+
+function otfViewUrl(jobId) {
+  // The OTF project of a session is loaded from the session
+  var args = project_details.session_id
+      ? '&session_id=' + encodeURIComponent(project_details.session_id)
+      : '&entry_id=' + encodeURIComponent(project_details.id);
+  return "{{ url_for_content('tomo_otf_view') }}&embed=1" + args
+      + (jobId ? '&job_id=' + encodeURIComponent(jobId) : '');
+}
+
 function volumeViewerDecision(ctx, title, pointerClass, path) {
   return {
     handled: true,
@@ -827,10 +841,16 @@ var svc = {
       return buildTableViewerAnalyzeDecision(ctx, pointerClass);
     }
 
-    // A tilt analysis opens its OTF dashboard
+    // A tilt analysis shows the Dashboard view of the project (getHostViews)
+    // for that job: its branch is the one in the job selectors of the view
     if (pointerClass === 'TiltSeriesAnalysis') {
       var jobId = outputPath ? outputPath.split('/').slice(0, -1).join('/') : ctx.protocolId;
-      // The OTF project of a session is shown in the session live page
+      if (typeof window.showProjectView === 'function' &&
+          window.showProjectView(OTF_VIEW_ID, otfViewUrl(jobId)))
+        return { handled: true, viewer: "external" };  // nothing to open
+
+      // An older emflow bundle can not switch the view: the OTF dashboard
+      // page in a new tab (the session live page for the project of a session)
       var url = project_details.session_id
           ? "{{ url_for_content('session_live') }}"
              + '&session_id=' + encodeURIComponent(project_details.session_id)
@@ -983,15 +1003,11 @@ var svc = {
     var protocols = Object.values(project_details.protocols || {});
     if (!protocols.some(function (p) { return p.type === 'emw-tilt-analyze'; }))
       return [];
-    // The OTF project of a session is loaded from the session
-    var args = project_details.session_id
-        ? '&session_id=' + encodeURIComponent(project_details.session_id)
-        : '&entry_id=' + encodeURIComponent(project_details.id);
     return [{
-      id: 'otf-dashboard',
+      id: OTF_VIEW_ID,
       label: 'Dashboard',
       title: 'On-the-fly dashboard: session trends and tilt series',
-      url: "{{ url_for_content('tomo_otf_view') }}&embed=1" + args
+      url: otfViewUrl()
     }];
   },
 

@@ -112,8 +112,103 @@ class TestDialogForms(unittest.TestCase):
         self.assertNotIn('Traceback', html)
         return html
 
+    def set_samples_config(self, samples=None, **others):
+        """ Set (or remove with None) 'samples' and other sections of
+        config:projects. """
+        form = self.app.dm.get_form_by(name='config:projects')
+        form_id, definition = form.id, dict(form.definition)
+        # The 'sample' entry type, for the project page
+        definition['entries'] = dict(definition.get('entries', {}), sample={
+            'label': 'Sample Description', 'group': 1,
+            'iconClass': 'fas fa-vial fa-inverse', 'imageClass': 'img--picture'})
+        for key, value in dict(others, samples=samples).items():
+            definition.pop(key, None)
+            if value is not None:
+                definition[key] = value
+        resp = self.client_for(self.manager).post('/api/update_form', json={
+            'attrs': {'id': form_id, 'definition': definition}})
+        self.assertIn('form', as_json(resp), resp.get_data(as_text=True)[:500])
+
+    ST_JUDE_SAMPLES = {'required': True,
+                       'status_colors': {'In preparation': 'warning',
+                                         'Approved': 'success'}}
+
     # ------------------------- Project ---------------------------------------
+    def test_samples_config(self):
+        """ Samples are only shown with 'samples' in config:projects; its
+        'required' makes a project without samples a warning and its
+        'status_colors' color the sample pills. """
+        resp = self.client_for(self.manager).post('/api/create_project', json={'attrs': {
+            'status': 'inactive', 'title': 'No samples project', 'description': '',
+            'user_id': self.owner.id, 'user_can_edit': True}})
+        empty_id = str(as_json(resp)['project']['id'])
+        pid = str(self.project_id)
+
+        def pages(project_id):
+            get = lambda **params: self.content(self.manager, **params)
+            return {'form': get(content_id='project_form', project_id=project_id),
+                    'details': get(content_id='project_details', project_id=project_id),
+                    'list': get(content_id='projects_list_table'),  # active projects
+                    'booking': get(content_id='booking_form',
+                                   start='2027-03-01T09:00:00', end='2027-03-01T17:00:00',
+                                   resource_id=str(self.krios_id))}
+
+        # Without 'samples': nothing about samples in the pages
+        self.addCleanup(self.set_samples_config, None)
+        self.set_samples_config(None)
+        for project_id in (pid, empty_id):
+            html = pages(project_id)
+            self.assertNotIn('<dt>Samples</dt>', html['form'])
+            self.assertNotIn('Sample:</div>', html['details'])
+            self.assertNotIn('Samples</th>', html['list'])
+            self.assertNotIn('Apoferritin', html['list'])
+            self.assertNotIn('id="bk-project-samples"', html['booking'])
+        # The status badge has a color only for 'active' and the configured ones
+        self.assertNotIn('#fff4d6', pages(empty_id)['form'])
+
+        # With an empty 'samples': shown, gray pills and no warnings
+        self.set_samples_config({})
+        html = pages(pid)
+        self.assertRegex(html['form'], r'<dt>Samples</dt>\s*<dd>1</dd>')
+        self.assertRegex(html['details'], r'badge badge-secondary ml-1"[^>]*>In preparation<')
+        self.assertIn('Samples</th>', html['list'])
+        self.assertRegex(html['list'], r'badge badge-secondary mr-1[^>]*>Apoferritin<')
+        self.assertIn('id="bk-project-samples" data-required="0"', html['booking'])
+        html = pages(empty_id)
+        self.assertRegex(html['form'], r'<dt>Samples</dt>\s*<dd>0</dd>')
+        self.assertRegex(html['details'], r'class=""[^>]*>None<')
+        self.assertNotIn('text-danger font-weight-bold', html['details'])
+
+        # Required, with colors (and a color for a project status)
+        self.set_samples_config(self.ST_JUDE_SAMPLES,
+                                status_colors={'inactive': 'warning'})
+        html = pages(pid)
+        self.assertRegex(html['details'], r'badge badge-warning ml-1"[^>]*>In preparation<')
+        self.assertRegex(html['list'], r'badge badge-warning mr-1[^>]*>Apoferritin<')
+        self.assertIn('id="bk-project-samples" data-required="1"', html['booking'])
+        html = pages(empty_id)
+        self.assertRegex(html['form'], r'<dd><span class="text-danger font-weight-bold">None yet</span></dd>')
+        self.assertRegex(html['details'], r'class="text-danger font-weight-bold"[^>]*>None<')
+        self.assertIn('#fff4d6', html['form'])
+
+    def test_project_page_unknown_entry_type(self):
+        """ The project page shows the entries of a type that is not in
+        config:projects 'entries' (here the sample), with a generic label. """
+        form = self.app.dm.get_form_by(name='config:projects')
+        definition = dict(form.definition)
+        definition['entries'] = {k: v for k, v in definition['entries'].items()
+                                 if k != 'sample'}
+        resp = self.client_for(self.manager).post('/api/update_form', json={
+            'attrs': {'id': form.id, 'definition': definition}})
+        self.assertIn('form', as_json(resp))
+        html = self.content(self.manager, content_id='project_details',
+                            project_id=str(self.project_id))
+        self.assertRegex(html, r'<h3>Sample \(id=\d+\)')
+        self.assertNotIn('Something went wrong', html)
+
     def test_project_manager(self):
+        self.addCleanup(self.set_samples_config, None)
+        self.set_samples_config(self.ST_JUDE_SAMPLES)
         html = self.content(self.manager, content_id='project_form',
                             project_id=str(self.project_id))
         self.assertIn('pf-form', html)

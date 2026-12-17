@@ -67,7 +67,15 @@ def _get_library_row(name):
     except Exception as e:
         return {'label': name, 'value': '', 'status': 'error',
                 'details': f"Could not import: {e}"}
-    path = os.path.dirname(module.__file__)
+    # A namespace package (e.g. a folder with that name in the working
+    # directory, not the library) has no __file__
+    module_file = getattr(module, '__file__', None)
+    if not module_file:
+        paths = ', '.join(getattr(module, '__path__', None) or [])
+        return {'label': name, 'value': paths, 'status': 'error',
+                'details': 'Not the library: a folder with this name was '
+                           'imported (namespace package).'}
+    path = os.path.dirname(module_file)
     details = [f"Version: {getattr(module, '__version__', 'unknown')}"]
     if git_info := _get_git_info(path):
         details.append(f"Git: {git_info}")

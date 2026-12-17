@@ -704,12 +704,14 @@ class DataContent:
             projects[p.id] = p
 
         # Sample entries of the listed projects (one query for all of them),
-        # only if the 'sample' entry type is enabled in config:projects
-        show_samples = 'sample' in project_config.get('entries', {})
+        # only if config:projects has the 'samples' section (samples_config)
+        samples_config = self.samples_config()
+        show_samples = samples_config is not None
         if show_samples:
             for e in dm.get_entries(condition="type='sample'"):
                 if e.project_id in projects:
-                    projects[e.project_id].samples.append(self.sample_info(e))
+                    projects[e.project_id].samples.append(
+                        self.sample_info(e, samples_config))
             for p in projects.values():
                 p.samples.sort(key=lambda si: si['id'])
 
@@ -836,18 +838,44 @@ class DataContent:
                 'resource_days_tag': resource_days_tag,
                 'extra_columns': extra_columns,
                 'show_samples': show_samples,
+                'samples_required': self.samples_required(samples_config),
                 'stats': stats
                 }
 
+    def samples_config(self):
+        """ The 'samples' section of config:projects, or None. Without it,
+        the samples of a project (entries of type 'sample') are not shown
+        in the projects list, the project page and dialog and the booking
+        form. All its keys are optional:
+            "samples": {
+                "required": true,
+                "status_colors": {"Ready": "info", "Approved": "success"}
+            }
+        required: a project without samples is shown as a warning (the rule
+            itself, if any, is of the instance: core does not check it).
+        status_colors: color of the sample pill by the value of its
+            'status' field (Bootstrap badge colors), gray if not listed.
+        """
+        config = self.app.dm.get_config('projects').get('samples', None)
+        return config if isinstance(config, dict) else None
+
     @staticmethod
-    def sample_info(entry):
-        """ Name and status of a 'sample' entry, to display it as a pill. """
+    def samples_required(samples_config):
+        return bool((samples_config or {}).get('required', False))
+
+    @staticmethod
+    def sample_info(entry, samples_config=None):
+        """ Name and status of a 'sample' entry, to display it as a pill
+        (colored by its status, see samples_config). """
         data = (entry.extra or {}).get('data', {})
+        status = data.get('status', '')
+        colors = (samples_config or {}).get('status_colors', None) or {}
         return {
             'id': entry.id,
             'project_id': entry.project_id,
             'name': data.get('name') or entry.title or f'Sample {entry.id}',
-            'status': data.get('status', '')
+            'status': status,
+            'status_class': f"badge-{colors.get(status, 'secondary')}"
         }
 
     def get_session_data(self, session, **kwargs):

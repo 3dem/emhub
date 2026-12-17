@@ -428,7 +428,6 @@ class TestIssueReport(unittest.TestCase):
         """ update_issues of the release script: keeps the facility settings,
         creates the missing logbooks and adds Issue Report to their menus. """
         script = load_script()
-        script.LOGBOOK_RESOURCES = ['Talos', 'Vitrobot01']  # names of the test data
         # An old 'logbook_microscope' entry and its form, in the menu
         krios = self.logbooks[self.krios.id]
         dc = ApiClient(self.client_for(self.admin))
@@ -442,7 +441,9 @@ class TestIssueReport(unittest.TestCase):
             [script.OLD_LOGBOOK_TYPE, 'Logbook Microscope'], ['issue_report', 'Issue Report']]}}})
         dc = ApiClient(self.client_for(self.admin))
         forms = {f['name']: f for f in dc.request('get_forms').json()}
-        resources = {r['name'].strip(): r for r in dc.request('get_resources').json()}
+        resources = {r['id']: r for r in dc.request('get_resources').json()}
+        script.LOGBOOK_RESOURCES = [rid for rid, r in resources.items()
+                                    if r['name'] in ('Talos', 'Vitrobot01')]
 
         script.update_issues(dc, forms, resources, dry_run=True)
         self.assertFalse(self.logbook_of('Talos'))  # nothing changed
@@ -474,6 +475,54 @@ class TestIssueReport(unittest.TestCase):
         forms = {f['name']: f for f in dc.request('get_forms').json()}
         script.update_issues(dc, forms, resources, dry_run=False)
         self.assertEqual(len(self.logbook_of('Talos')), 1)
+
+    def test_release_news(self):
+        """ update_news of the release script: the active news become
+        inactive and the guidelines news is created (active, warning) once. """
+        script = load_script()
+        dc = ApiClient(self.client_for(self.admin))
+        project_id = min(p['id'] for p in dc.request('get_projects', {
+            'condition': 'status="special:news"'}).json())
+
+        def news(title, active):
+            return dc.request('create_entry', {'attrs': {
+                'type': 'news', 'project_id': project_id, 'title': title,
+                'description': '<p>Old</p>', 'date': '2026-11-02T14:00:00.000Z',
+                'extra': {'data': {'type': 'info', 'active': active}}}}).json()['entry']['id']
+
+        old_active, old_inactive = news('Old banner', True), news('Older', False)
+        resources = {r['id']: r for r in dc.request('get_resources').json()}
+        script.REQUEST_RESOURCES = {self.krios.id: {'days': 2}, self.arctica_id: {'days': 1}}
+
+        script.update_news(dc, resources, dry_run=True)
+        self.assertTrue(self.entry(old_active).extra['data']['active'])  # nothing changed
+
+        for _ in range(2):  # running it again changes nothing
+            script.update_news(dc, resources, dry_run=False)
+            entries = dc.request('get_entries', {'condition': "type='news'"}).json()
+            active = [e for e in entries if e['extra']['data'].get('active')]
+            self.assertEqual([e['title'] for e in active], [script.NEWS_TITLE])
+            self.assertFalse(self.entry(old_inactive).extra['data']['active'])
+            new = active[0]
+            self.assertEqual(new['project_id'], project_id)
+            self.assertEqual(new['extra']['data'], {'type': 'warning', 'active': True})
+            self.assertIn('Krios01 and Arctica01 can not be booked directly',
+                          new['description'])
+            self.assertIn('at least 48 hours', new['description'])
+
+        # A row per guideline linked to its guide, as the Documentation page
+        for url in ('pages/?page_id=booking_instruments#1-before-you-book-an-active-project',
+                    'pages/?page_id=booking_rules#projects-and-samples',
+                    'pages/?page_id=issue_reports#1-report-a-problem',
+                    'pages/?page_id=index'):
+            self.assertIn(f'href="{url}"', new['description'])
+
+        # The Dashboard shows only the guidelines banner (its HTML opens in
+        # a dialog, from the JSON of the news)
+        html = self.content(self.reporter, content_id='dashboard')
+        self.assertIn(script.NEWS_TITLE, html)
+        self.assertIn('Projects and samples', html)
+        self.assertNotIn('Old banner', html)
 
     def logbook_of(self, name):
         dc = ApiClient(self.client_for(self.manager))
