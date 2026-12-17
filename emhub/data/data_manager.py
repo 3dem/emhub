@@ -492,6 +492,11 @@ class DataManager(DbManager):
         return sorted(self.__registration_entries(project),
                       key=lambda e: e.date, reverse=True)
 
+    def count_pending_registrations(self):
+        """ Number of pending registration requests (managers only). """
+        return sum(e.extra.get('data', {}).get('status') == 'pending'
+                   for e in self.get_registration_requests())
+
     def __has_pending(self, project, lower):
         """ True if there is a pending request with this email (lower case). """
         return any(e.extra.get('data', {}).get('status') == 'pending'

@@ -157,6 +157,7 @@ def create_app(test_config=None):
         Every route rendering main.html needs these (main and pages).
         """
         dm = app.dm
+        view_registrations = app.user.is_manager and dm.registration_enabled()
         return {
             'view_usage_report': dm.check_user_access('usage_report'),
             'view_pucks': dm.check_user_access('pucks'),
@@ -164,9 +165,11 @@ def create_app(test_config=None):
             # Instrument Help, only when 'config:issues' exists
             'view_issue_report': (dm.check_user_access('issue_report') and
                                   dm.get_form_by(name='config:issues') is not None),
-            # Registration requests, only when 'config:registration' exists
-            'view_registration_requests': (app.user.is_manager and
-                                           dm.registration_enabled())
+            # Registration requests, only when 'config:registration' exists,
+            # with the number of pending ones next to the link
+            'view_registration_requests': view_registrations,
+            'registration_pending': (dm.count_pending_registrations()
+                                     if view_registrations else 0)
         }
 
     app.sidebar_access = sidebar_access

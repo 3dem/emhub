@@ -121,8 +121,11 @@
                             {% if view_registration_requests %}
                             <!-- Registration requests, see user_registration.html -->
                             <li class="nav-item">
+                                {# Pending requests: number next to the name, the icon in the
+                                   same color (the only hint when the sidebar is collapsed) #}
                                 <a class="nav-link" href="{{ url_for_content('registration_requests') }}">
-                                    <i class="fas fa-user-plus"></i>Registrations</a>
+                                    <i class="fas fa-user-plus{{ ' text-primary' if registration_pending }}"></i>Registrations
+                                    {% if registration_pending %}<span class="badge badge-pill badge-primary ml-2">{{ registration_pending }}</span>{% endif %}</a>
                             </li>
                             {% endif %}
 

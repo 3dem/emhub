@@ -235,6 +235,21 @@ class TestRegistrationData(unittest.TestCase):
         with self.assertRaisesRegex(Exception, 'already approved'):
             self.dm.get_registration_approval(entry.id)
 
+    def test_count_pending_requests(self):
+        """ Number next to 'Registrations' in the sidebar. """
+        first = self._request(email='first@example.org')
+        second = self._request(email='second@example.org')
+        self._login(self.manager)
+        self.assertEqual(self.dm.count_pending_registrations(), 2)
+        self.dm.deny_registration_request(id=first.id)
+        self.assertEqual(self.dm.count_pending_registrations(), 1)
+        self.dm.approve_registration_request(id=second.id,
+                                             user_id=self.user.id)
+        self.assertEqual(self.dm.count_pending_registrations(), 0)
+        self._login(self.user)
+        with self.assertRaisesRegex(Exception, "Only 'managers'"):
+            self.dm.count_pending_registrations()
+
     def test_manager_denies_request(self):
         entry = self._request()
         self._login(self.manager)
