@@ -20,7 +20,7 @@ import {
     Typography,
 } from "@mui/material";
 import {
-    ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, Maximize2, Minimize2, MoreHorizontal, Search, Table2,
+    ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, Maximize, Minimize, MoreHorizontal, Search, Table2,
 } from "lucide-react";
 import { ESCAPE_OWNER_ATTR, ViewerExpandedContext } from "./ViewerExpandedContext";
 import { useProjectRefresh } from "@/context/ProjectRefreshContext";
@@ -2941,14 +2941,15 @@ export default function TableViewerPane({
                         </Box>
                     ) : null}
                     {activePane?.kind === "action" ? (
-                        <Tooltip title={paneFull ? "Back to the table (Esc)" : "Full screen"}>
+                        <Tooltip title={paneFull ? "Back to the table (Esc)" : "Expand to the browser window"}>
                             <IconButton
                                 size="small"
-                                aria-label={paneFull ? "Exit full screen" : "Full screen"}
+                                aria-label={paneFull ? "Back to the table" : "Expand to the browser window"}
                                 onClick={() => setPaneFull((v) => !v)}
                                 sx={{ flexShrink: 0, color: "var(--emf-slate-600)" }}
                             >
-                                {paneFull ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                                {/* The icons of the same button of the volume viewer */}
+                                {paneFull ? <Minimize size={16} /> : <Maximize size={16} />}
                             </IconButton>
                         </Tooltip>
                     ) : null}
