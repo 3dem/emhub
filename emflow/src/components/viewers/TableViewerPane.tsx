@@ -685,7 +685,28 @@ export default function TableViewerPane({
     const [editWizard, setEditWizard] = useState<{
         action: TableViewerEditAction;
         wizard: WizardOpenResult;
+        // Those of the action, with the rows left checked (selectionParam)
+        params: Record<string, any>;
     } | null>(null);
+
+    // The params a wizard is opened with: those of the action and, with
+    // rows unchecked in the selection column, the ids of the others
+    // (wizard.selectionParam). null (and a message) with no row checked
+    const editWizardParams = (
+        spec: NonNullable<TableViewerEditAction["wizard"]>,
+    ): Record<string, any> | null => {
+        const params = { ...(spec.params ?? {}) } as Record<string, any>;
+        if (!spec.selectionParam || !selectionColumnId) return params;
+        const rows = selectAllTargets(selectionColumnId);
+        const checked = rows.filter((row) => getEditableBooleanValue(row, selectionColumnId));
+        if (rows.length > 0 && checked.length === 0) {
+            toast.error("Select at least one row.");
+            return null;
+        }
+        if (checked.length < rows.length)
+            params[spec.selectionParam] = checked.map((row) => String(row.id)).join(" ");
+        return params;
+    };
 
     // An action with a wizard: the wizard of the form of a new job is opened
     // with the params of the action; its OK runs the action with the params
@@ -697,14 +718,15 @@ export default function TableViewerPane({
             toast.error("The host has no wizards.");
             return;
         }
+        const params = editWizardParams(spec);
+        if (!params) return;
         setEditActionBusyId(action.id);
         try {
             const res = await svc.openWizard(
-                context.projectId, null, spec.jobType, spec.wizardId,
-                (spec.params ?? {}) as Record<string, any>,
+                context.projectId, null, spec.jobType, spec.wizardId, params,
             );
             if (res?.errors?.length) throw new Error(res.errors.join("\n"));
-            setEditWizard({ action, wizard: { ...res, id: res?.id ?? spec.wizardId } });
+            setEditWizard({ action, wizard: { ...res, id: res?.id ?? spec.wizardId }, params });
         } catch (error) {
             toast.error(error instanceof Error ? error.message : "The wizard could not be opened.");
         } finally {
@@ -717,21 +739,21 @@ export default function TableViewerPane({
             const spec = editWizard.action.wizard!;
             return svc.previewWizard!(
                 context.projectId, null, spec.jobType, spec.wizardId,
-                (spec.params ?? {}) as Record<string, any>, outputs);
+                editWizard.params, outputs);
         }
         : undefined;
 
     const applyEditWizard = async (outputs: Record<string, any>): Promise<string[] | void> => {
         const spec = editWizard?.action.wizard;
         if (!editWizard || !spec || !svc.applyWizard) return;
+        const params = editWizard.params;
         const res = await svc.applyWizard(
-            context.projectId, null, spec.jobType, spec.wizardId,
-            (spec.params ?? {}) as Record<string, any>, outputs);
+            context.projectId, null, spec.jobType, spec.wizardId, params, outputs);
         if (res?.errors?.length) return res.errors;
         (res?.warnings ?? []).forEach((w) => toast(w, { icon: "⚠️", duration: 8000 }));
         const action = editWizard.action;
         setEditWizard(null);
-        await handleEditAction(action, { ...(spec.params ?? {}), ...(res?.params ?? {}) });
+        await handleEditAction(action, { ...params, ...(res?.params ?? {}) });
     };
 
     const handleEditAction = async (
@@ -2201,25 +2223,41 @@ export default function TableViewerPane({
                         open={Boolean(editMenu)}
                         onClose={() => setEditMenu(null)}
                     >
-                        {(editMenu?.action.options ?? []).map((option) => (
-                            <MenuItem
-                                key={option.id}
-                                title={option.title}
-                                sx={{ fontSize: "0.76rem" }}
-                                onClick={() => {
-                                    const action = editMenu!.action;
-                                    setEditMenu(null);
-                                    void handleEditAction({
-                                        ...action,
-                                        id: option.id,
-                                        label: option.label,
-                                        options: undefined,
-                                    });
-                                }}
-                            >
-                                {option.label}
-                            </MenuItem>
-                        ))}
+                        {(editMenu?.action.options ?? []).map((option) => {
+                            // An option that needs changes (e.g. rows
+                            // unchecked) is greyed without them; its tooltip
+                            // is on the item around it (a disabled item has
+                            // no pointer events)
+                            const off = Boolean(option.disabled)
+                                || (Boolean(option.requiresChanges) && draftEditList.length === 0);
+                            return (
+                                <Box key={option.id} component="li" title={option.title}
+                                     sx={{ listStyle: "none" }}>
+                                    <MenuItem
+                                        component="div"
+                                        disabled={off}
+                                        sx={{ fontSize: "0.76rem" }}
+                                        onClick={() => {
+                                            const action: TableViewerEditAction = {
+                                                ...editMenu!.action,
+                                                id: option.id,
+                                                label: option.label,
+                                                title: option.title,
+                                                disabled: option.disabled,
+                                                requiresChanges: option.requiresChanges,
+                                                wizard: option.wizard,
+                                                options: undefined,
+                                            };
+                                            setEditMenu(null);
+                                            if (action.wizard) void openEditWizard(action);
+                                            else void handleEditAction(action);
+                                        }}
+                                    >
+                                        {option.label}
+                                    </MenuItem>
+                                </Box>
+                            );
+                        })}
                     </Menu>
 
                 </Box>
@@ -2253,7 +2291,11 @@ export default function TableViewerPane({
                         stickyHeader
                         size="small"
                         sx={{
-                            minWidth: 620,
+                            // The columns with a width keep it: the others
+                            // (they share what is left) are never squeezed
+                            // out by them, the table scrolls instead
+                            minWidth: Math.max(620, 34 + table.columns.reduce(
+                                (sum, c) => sum + (typeof c.width === "number" ? c.width : 64), 0)),
                             tableLayout: "fixed",
                         }}
                     >

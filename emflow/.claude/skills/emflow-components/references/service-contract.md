@@ -285,11 +285,26 @@ table: TableViewerData = {
   (`openWizard(projectId, null, jobType, wizardId, params)`, its `params` as
   the unsaved values of the form); OK (`applyWizard`) runs the action with
   `params`: the action's ones and, over them, those the wizard returned
-  (`{actionId, edits, params}`). EMhub: "Extract coordinates" of the
-  `Analyze Results` of a template matching job (`extract-coordinates`,
-  wizard `score_cutoff` of `emw-extract-coordinates`), sent to
-  `/api/create_extract_coordinates` `{root, entry_id, job, params}`, that
-  launches the job (`createExtractCoordinates` in `project_widget_svc.html`).
+  (`{actionId, edits, params}`). With `wizard.selectionParam` and rows
+  unchecked in the selection column (the first boolean edit column), that
+  param gets the ids of the rows left checked, with spaces between them:
+  the wizard is opened (and previewed, applied) with it and the action gets
+  it in `params`; nothing is opened with no row checked. An option of a
+  menu may have its own `requiresChanges` (greyed in the menu without
+  edits), `disabled`, `title` and `wizard`. EMhub: the TomoCoordinates
+  table of a template matching job has its own "Create subset"
+  (`create-subset-menu`, so the host does not add its button; see
+  `picking_scores.py` below) with the options `create-subset` (the host's
+  subset of the rows left checked, `requiresChanges`) and
+  `extract-coordinates` (wizard `score_cutoff` of `emw-extract-coordinates`,
+  `selectionParam: "tomo_names"`), sent to
+  `/api/create_extract_coordinates` `{root, entry_id, starPath, params}`
+  (`createExtractCoordinates` in `project_widget_svc.html`): it launches the
+  job or, with `tomo_names` (some tomograms unchecked), first an
+  `emw-subset-particles` job with those tomograms and then the extraction
+  with the coordinates of that subset, saved and scheduled to run when the
+  subset finishes (`subsetJobId` in the result: the host then clears the
+  edits).
 - Links between viewers (`links` of a table, `link` of an action:
   `{id, label, icon?, disabled?, link?: target}`, and the `links` of a
   volume pane): the linked table is shown in the place of the current

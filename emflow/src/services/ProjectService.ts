@@ -270,21 +270,42 @@ export type TableViewerEditAction = {
   /** Tooltip of the button. */
   title?: string;
   /** A button with a menu: each option is run as its own action (its id),
-   * e.g. "Apply masks" with keep in / keep outside. */
-  options?: { id: string; label: string; title?: string }[];
+   * e.g. "Apply masks" with keep in / keep outside, or "Create subset" with
+   * the rows left checked (`requiresChanges`) / with another cut-off (its
+   * own `wizard`). */
+  options?: TableViewerEditActionOption[];
   /** The action first opens a wizard of the form of a new job (openWizard
    * with these params, as the unsaved values of its form); with OK the
    * action is run with `params`: these ones and, over them, those the
-   * wizard returns (applyWizard). E.g. "Extract coordinates" of the results
-   * of a picking job: the host launches the job with them. */
-  wizard?: {
-    /** Job type of the form (protocolClassName of openWizard). */
-    jobType: string;
-    wizardId: string;
-    params?: Record<string, unknown>;
-    /** Text of the OK button of the wizard ("Launch job"). */
-    okLabel?: string;
-  };
+   * wizard returns (applyWizard). E.g. the coordinates of a picking job
+   * with another cut-off: the host launches the job with them. */
+  wizard?: TableViewerEditActionWizard;
+};
+
+export type TableViewerEditActionWizard = {
+  /** Job type of the form (protocolClassName of openWizard). */
+  jobType: string;
+  wizardId: string;
+  params?: Record<string, unknown>;
+  /** Text of the OK button of the wizard ("Launch job"). */
+  okLabel?: string;
+  /** With rows unchecked in the selection column of the table (its first
+   * boolean edit column, e.g. "Selected"): the param that gets the ids of
+   * the rows left checked, with spaces between them, for the wizard (it
+   * shows only those) and for the action (in its `params`). Not set with
+   * every row checked. */
+  selectionParam?: string;
+};
+
+/** An option of the menu of an edit action: run as an action of its own. */
+export type TableViewerEditActionOption = {
+  id: string;
+  label: string;
+  title?: string;
+  disabled?: boolean;
+  /** Only with cells changed (e.g. rows unchecked). */
+  requiresChanges?: boolean;
+  wizard?: TableViewerEditActionWizard;
 };
 
 export type TableViewerEdit = {
@@ -627,6 +648,12 @@ export type TableViewerImageSliderContent = {
    * buttons (after the dimensions, in a plain slider). Cut when it does not
    * fit, whole in its tooltip. */
   note?: string;
+  /** The slices (grey images, e.g. with one grey scale for the whole volume)
+   * are shown in colors: `colors` (CSS #rrggbb) from black to white. With
+   * `low` and `high` (the values of black and white) and `label`, the
+   * volume viewer shows the scale in the toolbar of its Slices (e.g. the
+   * scores of a score map). */
+  colorScale?: VolumeColorScale | null;
   /** Request of the value of a voxel, `{path, payload, label}` (the viewer
    * adds x, y, z; answers `{voxel: {value}}`): VolumeViewer shows the value
    * under its cross with the label (e.g. "Score"). */
@@ -648,12 +675,6 @@ export type TableViewerImageSliderContent = {
   /** Picking coordinates overlaid on the Z-axis slider. */
   coordinates?: {
     x: number[];
-  /** The slices (grey images, e.g. with one grey scale for the whole volume)
-   * are shown in colors: `colors` (CSS #rrggbb) from black to white. With
-   * `low` and `high` (the values of black and white) and `label`, the
-   * volume viewer shows the scale in the toolbar of its Slices (e.g. the
-   * scores of a score map). */
-  colorScale?: VolumeColorScale | null;
     y: number[];
     z: number[];
     /** [rot, tilt, psi] in degrees per particle (RELION convention). */
