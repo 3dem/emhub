@@ -1506,6 +1506,16 @@ export interface ProjectService<
   continueAll(projectId: Id, protocolId: Id): Promise<TProject>;
   resetFrom(projectId: Id, protocolId: Id): Promise<TProject>;
   stopProtocol(projectId: Id, ids: string[]): Promise<TProject>;
+  /** Set by hand the status recorded for a protocol ("Set status…" of its
+   *  menus, shown only with this method): "Running", "Succeeded", "Failed",
+   *  "Aborted" or "Saved". The job is not stopped. It rejects with the reason
+   *  when the status does not agree with the job process, unless force. */
+  setProtocolStatus?(
+    projectId: Id,
+    protocolId: Id,
+    status: string,
+    force?: boolean,
+  ): Promise<TProject>;
   /** Where a protocol runs (clicking its cluster job id or local pid) and its
    *  resource usage, see ClusterJobInspection */
   inspectClusterJob?(projectId: Id, protocolId: Id): Promise<ClusterJobInspection>;

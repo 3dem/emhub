@@ -33,6 +33,7 @@ REST API: jobs of a processing project (edit, labels, wizards, launch).
 import os
 
 import flask_login
+from flask import current_app as app
 
 from emhub.data.processing import resolve_project_root
 from emtools.utils import Path
@@ -405,6 +406,24 @@ def stop_jobs():
             pm.stopJob(run_id)
 
     return handle_workflow(_stop_jobs, edit=True)
+
+
+@api_bp.route('/set_job_status', methods=['POST'])
+@flask_login.login_required
+def set_job_status():
+    """ Set by hand the status recorded for a job, when it does not match
+    what happened (e.g. shown as running after its process died). The job
+    process is not stopped. With 'force' the status is set even if it does
+    not agree with the job process (alive or not). """
+    def _set_job_status(pp, pm, **attrs):
+        run_id = attrs.get('run_id')
+        status = attrs.get('status')
+        if not run_id or not status:
+            raise Exception('Missing run_id or status')
+        pm.setJobStatus(run_id, status, force=bool(attrs.get('force')),
+                        user=app.user.name)
+
+    return handle_workflow(_set_job_status, edit=True)
 
 
 @api_bp.route('/inspect_cluster_job', methods=['POST'])

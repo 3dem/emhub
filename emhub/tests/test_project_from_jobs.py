@@ -340,6 +340,47 @@ class TestProjectFromJobs(unittest.TestCase):
         self.assertNotIn('error', result, result)
         self.share('view-only')
 
+    def test_set_job_status(self):
+        """ The status recorded for a job is set by hand (set_job_status),
+        only by the users that can change the project. """
+        jobId = 'External/job003'
+
+        def status():
+            return self.protocols('user_id')[jobId]['status']
+
+        initial = status()
+        self.share('view-only')
+        result = self.wf('other_id', 'set_job_status', run_id=jobId, status='Failed')
+        self.assertIn('error', result)
+        self.assertEqual(status(), initial)
+
+        # Refused: the job has no process alive, unless forced
+        result = self.wf('user_id', 'set_job_status', run_id=jobId, status='Running')
+        self.assertIn('no process alive', result['error'])
+        result = self.wf('user_id', 'set_job_status', run_id=jobId, status='bad')
+        self.assertIn('Invalid job status', result['error'])
+        result = self.wf('user_id', 'set_job_status', status='Failed')
+        self.assertIn('Missing run_id or status', result['error'])
+        self.assertEqual(status(), initial)
+
+        try:
+            for new, force in [('Failed', False), ('Running', True)]:
+                result = self.wf('user_id', 'set_job_status', run_id=jobId,
+                                 status=new, force=force, widget=True)
+                self.assertNotIn('error', result, result)
+                self.assertEqual(result['workflow'][jobId]['status'], new.lower())
+                self.assertEqual(status(), new.lower())
+            with open(os.path.join(self.root, jobId, 'job.log')) as f:
+                log = f.read()
+            self.assertRegex(log, r'set by hand: \w+ -> Failed, by \S')
+            self.assertIn('Failed -> Running', log)
+            self.assertIn('(forced)', log)
+        finally:
+            result = self.wf('user_id', 'set_job_status', run_id=jobId,
+                             status='finished')
+            self.assertNotIn('error', result, result)
+        self.assertEqual(status(), initial)
+
 
 if __name__ == '__main__':
     unittest.main()
