@@ -189,10 +189,6 @@ def register_content(dc):
         return {'forms': dc.app.dm.get_forms()}
 
     @dc.content
-    def raw_invoice_periods_list(**kwargs):
-        return {'invoice_periods': dc.app.dm.get_invoice_periods()}
-
-    @dc.content
     def raw_transactions_list(**kwargs):
         return {'transactions': dc.app.dm.get_transactions()}
 
@@ -373,10 +369,6 @@ def register_content(dc):
         return workers()
 
     @dc.content
-    def task_history(**kwargs):
-        return {'task_events': dc.app.dm.get_task_history(kwargs['task_id'])}
-
-    @dc.content
     def session_log(**kwargs):
         session_id = int(kwargs['session_id'])
         log_id = f"log:session:{session_id}"
@@ -392,23 +384,6 @@ def register_content(dc):
             'log_events': dc.app.dm.get_log_events(log_id),
             'title': f'Log {log_id}'
         }
-
-    @dc.content
-    def raw_test_page(**kwargs):
-        return {}
-
-    @dc.content
-    def raw_projects_list(**kwargs):
-        if 'status' not in kwargs:
-            kwargs['status'] = None  # projects with any status
-        if 'stats' not in kwargs:
-            kwargs['stats'] = True
-        data = dc.get_user_projects(dc.app.user, **kwargs)
-        return data
-
-    @dc.content
-    def test_widget(**kwargs):
-        return {}
 
     def _get_project_widget_processing(**kwargs):
         """ Same as processing_content, but without its workflow list, not
@@ -503,31 +478,5 @@ def register_content(dc):
         # Links from the widget (e.g. the OTF dashboard) go to the session
         data['project_details']['session_id'] = session_id
         return data
-
-    @dc.content
-    def project_flowchart(**kwargs):
-        data = project_widget(**kwargs)
-        # Convert project_details into a flowchart workflow
-        workflow = []
-        for jobId, job in data['project_details']['protocols'].items():
-            workflow.append({
-                'id': jobId,
-                'label': job['label'],
-                'links': job['children'],
-                'status': job['status'],
-                'type': job.get('type', '')
-            })
-        data['workflow'] = workflow
-        return data
-
-    @dc.content
-    def project_widget_fake(**kwargs):
-        fake_id = kwargs['fake_id']
-        project_id = int(fake_id)
-        from emhub.data.fake_projects import load_json
-        project_json = load_json(project_id)
-        return {
-            'project_json': project_json
-        }
 
 

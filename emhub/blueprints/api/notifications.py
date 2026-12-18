@@ -18,8 +18,9 @@ import uuid
 import flask_login
 from flask import current_app as app
 
-from .api import api_bp, manager_required, _handle_item
-from ..notifications import CONFIG_NAME
+from emhub.notifications import CONFIG_NAME
+
+from .common import api_bp, manager_required, _handle_item
 
 
 def _message(msg, matched=True):

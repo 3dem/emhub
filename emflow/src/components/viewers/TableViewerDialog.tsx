@@ -76,6 +76,14 @@ export default function TableViewerDialog({
         (linked ? "" : title) ||
         table.title ||
         context.outputName;
+    // Header: the job id, the data type in the chip; a title that says
+    // something else (not the data type again) goes to the small line
+    const jobId = String(context.protocolId ?? "");
+    const showJobId = Boolean(jobId) && jobId !== "PROJECT";
+    const subtitle = [
+        protocolLabel && `Protocol: ${protocolLabel}`,
+        showJobId && resolvedTitle !== context.pointerClass ? resolvedTitle : "",
+    ].filter(Boolean).join(" · ");
 
     const handleClose = (
         _event: object,
@@ -173,7 +181,7 @@ export default function TableViewerDialog({
                                     "nowrap",
                             }}
                         >
-                            {resolvedTitle}
+                            {showJobId ? jobId : resolvedTitle}
                         </Typography>
 
                         {context.pointerClass ? (
@@ -201,7 +209,7 @@ export default function TableViewerDialog({
                         ) : null}
                     </Box>
 
-                    {protocolLabel ? (
+                    {subtitle ? (
                         <Typography
                             variant="caption"
                             sx={{
@@ -218,8 +226,7 @@ export default function TableViewerDialog({
                                     "nowrap",
                             }}
                         >
-                            Protocol:{" "}
-                            {protocolLabel}
+                            {subtitle}
                         </Typography>
                     ) : null}
                 </Box>

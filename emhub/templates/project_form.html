@@ -11,8 +11,11 @@
 {% set disabled = '' if can_edit else 'disabled' %}
 {% set status = project.status or '' %}
 {% set status_label = status.replace('special:', '').replace('_', ' ')|capitalize %}
-{% set status_style = {'active': 'background: #dff3e4; color: #1d6b34;',
-                       'in_preparation': 'background: #fff4d6; color: #7a5600;'}.get(status, 'background: #eceef4; color: #555872;') %}
+{# status_color: 'success' for active, others from config:projects 'status_colors' #}
+{% set status_style = {'success': 'background: #dff3e4; color: #1d6b34;',
+                       'warning': 'background: #fff4d6; color: #7a5600;',
+                       'info': 'background: #dbeefc; color: #175a8c;',
+                       'danger': 'background: #fde0e0; color: #8f1d1d;'}.get(status_color, 'background: #eceef4; color: #555872;') %}
 
 {% macro label(title, for_id='') -%}
     <label class="pf-label" {% if for_id %}for="{{ for_id }}"{% endif %}>{{ title }}{{ caller() if caller else '' }}</label>
@@ -139,7 +142,7 @@
                 <dl class="pf-facts">
                     {% if summary.samples is not none %}
                         <dt>Samples</dt>
-                        <dd>{% if summary.samples %}{{ summary.samples }}{% else %}<span class="text-danger font-weight-bold">None yet</span>{% endif %}</dd>
+                        <dd>{% if summary.samples or not summary.samples_required %}{{ summary.samples }}{% else %}<span class="text-danger font-weight-bold">None yet</span>{% endif %}</dd>
                     {% endif %}
                     <dt>Entries</dt><dd>{{ summary.entries }}</dd>
                     <dt>Bookings</dt><dd>{{ summary.bookings }}</dd>
@@ -149,7 +152,7 @@
                     {% endif %}
                 </dl>
                 {% else %}
-                    <p class="mb-0" style="font-size: 13px; color: #71748d">The project is created with this status. Add samples and other entries from the project page once it is created.</p>
+                    <p class="mb-0" style="font-size: 13px; color: #71748d">The project is created with this status. Add entries from the project page once it is created.</p>
                 {% endif %}
             </section>
         </div>

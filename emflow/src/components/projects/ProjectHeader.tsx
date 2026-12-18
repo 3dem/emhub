@@ -23,6 +23,7 @@ import {
   Workflow,
 } from "lucide-react";
 import type { ProtocolTag } from "@/components/tags/tagTypes";
+import { copyTextToClipboard } from "@/lib/utils";
 import styles from "./ProjectHeader.module.css";
 
 /** A button of the header. */
@@ -129,11 +130,17 @@ export default function ProjectHeader({ info, protocols, children, onRefresh, re
   const [copied, setCopied] = useState(false);
 
   const copyPath = () => {
-    if (!info.path || !navigator.clipboard) return;
-    void navigator.clipboard.writeText(info.path).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1200);
-    });
+    if (!info.path) return;
+    void copyTextToClipboard(info.path).then(
+      () => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1200);
+      },
+      // The browser did not allow the copy: show the path to copy it by hand
+      () => {
+        window.prompt("Could not copy the path. Copy it with Ctrl+C (Cmd+C):", info.path);
+      },
+    );
   };
 
   const stat = (n: number, label: string, cls?: string) => (

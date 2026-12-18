@@ -23,6 +23,8 @@ type VolumeViewerDialogProps = {
   decision: VolumeViewerDecision;
   onClose: () => void;
   protocolLabel?: string;
+  /** Job of the volume: the title of the dialog (the data type stays in the chip) */
+  jobId?: string;
   /** Shows the viewer of a link of the pane in the place of this dialog;
    * without it the links are not shown. */
   onDecision?: (decision: AnalyzeViewerResolveDecision) => void;
@@ -31,7 +33,7 @@ type VolumeViewerDialogProps = {
 /** The pane content of a response: {paneContent} or the pane itself. */
 const paneOf = (r: any) => (r && typeof r === "object" && "paneContent" in r ? r.paneContent : r);
 
-export default function VolumeViewerDialog({ decision, onClose, protocolLabel = "", onDecision }: VolumeViewerDialogProps) {
+export default function VolumeViewerDialog({ decision, onClose, protocolLabel = "", jobId = "", onDecision }: VolumeViewerDialogProps) {
   const svc = useProjectService();
   const source = decision.data ? null : decision.source ?? null;
   // Not cached: the pane is small and carries the version of the files
@@ -58,6 +60,15 @@ export default function VolumeViewerDialog({ decision, onClose, protocolLabel = 
       setLinkLoading(false);
     }
   };
+
+  // Header: the job id, the data type in the chip; a title that says
+  // something else (not the data type again) goes to the small line
+  const dataTitle = decision.title || pane?.title || "Volume";
+  const subtitle = [
+    protocolLabel && `Protocol: ${protocolLabel}`,
+    jobId && dataTitle !== decision.pointerClass ? dataTitle : "",
+    pane?.title && pane.title !== dataTitle ? pane.title : (jobId ? "" : pane?.title),
+  ].filter(Boolean).join(" · ");
 
   let body;
   if (pane) {
@@ -99,7 +110,7 @@ export default function VolumeViewerDialog({ decision, onClose, protocolLabel = 
           <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
             <Typography sx={{ color: "#fff", fontSize: "1.05rem", fontWeight: 700, overflow: "hidden",
                               textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {decision.title || pane?.title || "Volume"}
+              {jobId || dataTitle}
             </Typography>
             {decision.pointerClass ? (
               <Chip size="small" label={decision.pointerClass}
@@ -107,11 +118,11 @@ export default function VolumeViewerDialog({ decision, onClose, protocolLabel = 
                           border: "1px solid rgba(255,255,255,0.16)", fontSize: "0.66rem", fontWeight: 600 }} />
             ) : null}
           </Box>
-          {(pane?.title || protocolLabel) && (
+          {subtitle && (
             <Typography variant="caption"
                         sx={{ display: "block", mt: 0.35, color: "#cbd5e1", fontSize: "0.68rem", overflow: "hidden",
                               textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {[protocolLabel && `Protocol: ${protocolLabel}`, pane?.title].filter(Boolean).join(" · ")}
+              {subtitle}
             </Typography>
           )}
         </Box>

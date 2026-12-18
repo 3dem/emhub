@@ -22,9 +22,17 @@ Data updates for the release of Jan 27, 2027 (prepared in Dec 2026).
    intake and biosafety declaration). Its status goes In preparation ->
    Ready -> Approved. Once it is 'Ready', the entry is locked (see the
    'lock' option in the form config): only managers can modify or delete it.
-   'Approved' is set by managers when the review is done (see 9.). It creates (or updates) the form 'entry_form:sample'
+   'Approved' is set by managers when the review is done (see 9.); the
+   status is the facility decision. The form follows
+   CryoEM_ET_Sample_Intake_and_Biosafety_Declaration_Form_v2.docx, without
+   what EMhub already knows: the submitter is the logged user (and its PI,
+   lab, email and phone), and the manager who approves it and the dates
+   are recorded by the project workflow (submitted_by / approved_by). It creates (or updates) the form 'entry_form:sample'
    and registers the 'sample' entry type in 'config:projects'
-   (entries and entries_menu).
+   (entries and entries_menu). It also sets there 'samples' (the samples
+   of a project are shown, in red when it has none, with a color per
+   status) and 'status_colors' (project status 'in_preparation'): these
+   are St. Jude rules, EMhub does not show samples without 'samples'.
 
 2. Request-based instruments: users request these instruments from a project
    with a 'Request Microscope Access' entry. Only the resources listed in
@@ -49,9 +57,12 @@ Data updates for the release of Jan 27, 2027 (prepared in Dec 2026).
    (see 2.) and the staff create the booking. The permission keys of the
    tags no longer used by any resource are removed.
 
-5. News: the Dashboard banner asking to request Krios02 or Aquilos2
-   through Projects (news entry whose title starts with NEWS_TITLE_PREFIX)
-   now lists all the request-based instruments (REQUEST_RESOURCES).
+5. News: all the active news become inactive (e.g. the banner asking to
+   request Krios02 or Aquilos2 through Projects) and a new active 'warning'
+   news (NEWS_TITLE) shows the current guidelines as an HTML list (see
+   guidelines_html: samples and projects, request-based instruments,
+   cancellations, biosafety, instrument problems). Running it again
+   updates that news and keeps it active.
 
 6. Cancellation: bookings of the TEM and FIB-SEM instruments (TEM + FIBSEM
    of the dashboards) can only be cancelled by users up to
@@ -129,7 +140,7 @@ Data updates for the release of Jan 27, 2027 (prepared in Dec 2026).
    A user is only deleted when no reference is left (checked again on the
    server right before deleting). Running it again skips what was done.
 
-Every resource name and user id used here is checked on the server before
+Every resource id and user id used here is checked on the server before
 changing anything.
 
 The server is taken from the usual EMHUB_SERVER_URL / EMHUB_USER /
@@ -141,6 +152,7 @@ import os
 import re
 import json
 import argparse
+import datetime as dt
 
 from emtools.utils import Pretty, Color
 from emhub.client import open_client
@@ -156,6 +168,16 @@ ENTRY_CONFIG = {
     "imageClass": "img--picture"
 }
 MENU_ITEM = [ENTRY_TYPE, "Sample Description"]
+# config:projects 'samples': show the samples of the projects (Projects list,
+# project page and dialog, booking form). 'required': a project without
+# samples is shown as a warning. 'status_colors': color of the sample status
+SAMPLES_CONFIG = {
+    "required": True,
+    "status_colors": {"In preparation": "warning", "Ready": "info",
+                      "Approved": "success"}
+}
+# config:projects 'status_colors': badge of the project status in its dialog
+PROJECT_STATUS_COLORS = {"in_preparation": "warning"}
 
 # Definition of the entry form (sample intake and biosafety declaration)
 FORM_SAMPLE = """
@@ -171,6 +193,8 @@ FORM_SAMPLE = """
         {
             "label": "General",
             "params": [
+                {"id": "intro_note", "label": "", "type": "label", "layout": "full",
+                 "default": "Complete this form for every biological or clinical sample brought to the Cryo-EM and Tomography Center for use on any electron microscope including FIB instrument, cryogenic or room temperature, including sample preparation. Submit one form per sample type or project. Before you submit: complete all sections; the Clinical section is required for any human-derived or clinical material. BSL-2 and clinical samples: fixation/inactivation details and approval numbers must be provided before the sample is accepted. Samples requiring BSL-2 or higher, or involving select agents, cannot be brought to the facility without prior written approval from the Center and Biosafety/EHS."},
                 {"id": "name", "label": "Name"},
                 {"id": "status", "label": "Status", "default": "In preparation",
                  "enum": {"display": "radio", "choices": ["In preparation", "Ready", "Approved"]}},
@@ -262,7 +286,7 @@ FORM_SAMPLE = """
                 {"id": "biosafety_level", "label": "Biosafety level of the sample as handled in your lab", "layout": "wide",
                  "enum": {"display": "radio", "choices": [
                      "BSL-1", "BSL-2 (contact Center first)", "BSL-2 enhanced (contact Center first)",
-                     "BSL-3 or higher (currently cannot be supported)"]}},
+                     "BSL-3 or higher (contact Center first)"]}},
                 {
                     "id": "hazards", "label": "Does the sample contain or potentially contain any of the following?",
                     "type": "custom", "template": "param_checkboxes_columns.html",
@@ -332,44 +356,21 @@ FORM_SAMPLE = """
             "params": [
                 {"id": "ibc_approval", "label": "Covered by institutional biosafety (IBC) approval?",
                  "enum": {"display": "radio", "choices": ["Yes", "No", "Not required"]}},
+                {"id": "ibc_protocol", "label": "Approved IBC protocol number"},
                 {"id": "special_handling", "label": "Special handling, PPE, transport, storage, or decontamination?",
                  "enum": {"display": "radio", "choices": ["No", "Yes"]}},
                 {"id": "special_handling_description", "label": "If yes, describe requirements", "type": "text"},
                 {"id": "unused_sample", "label": "Unused sample after the session", "layout": "wide",
                  "enum": {"display": "radio", "choices": [
-                     "User retrieves", "Users should take any residual sample back", "Other"]}},
+                     "User retrieves", "Center discards as biohazardous waste", "Other"]}},
                 {"id": "unused_sample_other", "label": "If Other, please describe"}
             ]
         },
         {
-            "label": "Training",
+            "label": "Declaration",
             "params": [
-                {"id": "training_note", "label": "", "type": "label", "layout": "full",
-                 "default": "The primary researcher must complete the annual mandatory training below, and any other training recommended by EHS, before starting experiments at the Center. Training must be current. Center staff training is verified by the Center."},
-                {
-                    "id": "training_table", "label": "Required training", "type": "table", "min_rows": 4,
-                    "columns": [
-                        {"id": "training", "label": "Required training"},
-                        {"id": "provided_via", "label": "Provided via"},
-                        {"id": "current", "label": "Current", "type": "bool"},
-                        {"id": "completion_date", "label": "Completion date", "type": "date"}
-                    ],
-                    "default": [
-                        {"training": "Bloodborne Pathogens (annual)", "provided_via": "Workday"},
-                        {"training": "NAC PIM Awareness (annual)", "provided_via": "Workday"},
-                        {"training": "Biosafety Level 2 (BSL-2)", "provided_via": "Workday"},
-                        {"training": "Other EHS-recommended training (specify)", "provided_via": "EHS / Workday"}
-                    ]
-                },
-                {
-                    "id": "ppe", "label": "Personal protective equipment (PPE)",
-                    "type": "custom", "template": "param_checkboxes.html", "layout": "wide",
-                    "options": [
-                        {"id": "ppe_own", "label": "I will bring my own PPE (lab coat, gloves, eye protection, and any other PPE required for this sample)"}
-                    ]
-                },
                 {"id": "declaration_text", "label": "User Declaration", "type": "label", "layout": "full",
-                 "default": "I confirm that the information provided above is accurate and complete. I have disclosed all known and potential biological, chemical, and radiological hazards associated with this sample, and the work is covered by the appropriate institutional approvals (IBC, IRB, IACUC, and others where required). The sample is labeled appropriately and will be transported in appropriate containment. I understand that samples may not be accepted, or may be stopped, until biosafety requirements and handling procedures have been confirmed by the Cryo-EM and Tomography Center and, where required, Biosafety/EHS."},
+                 "default": "I confirm that the information provided above is accurate and complete. I have disclosed all known and potential biological, chemical, and radiological hazards associated with this sample, and the work is covered by the appropriate institutional approvals (IBC, IRB, IACUC, and others where required). The sample is labeled with a sample ID only, contains no patient identifiers, and will be transported in appropriate secondary containment. I understand that samples may not be accepted, or may be stopped, until biosafety requirements and handling procedures have been confirmed by the Cryo-EM and Tomography Center and, where required, Biosafety/EHS."},
                 {
                     "id": "declaration", "label": "Declaration",
                     "type": "custom", "template": "param_checkboxes.html", "layout": "wide",
@@ -384,18 +385,10 @@ FORM_SAMPLE = """
             "label": "Center Use",
             "params": [
                 {"id": "center_note", "label": "", "type": "label", "layout": "full",
-                 "default": "Facility records only. This form does not replace St. Jude institutional biosafety, IBC, IRB, EHS, or other required approvals."},
-                {"id": "received_by", "label": "Date received / received by"},
+                 "default": "Facility records only. This form does not replace St. Jude institutional biosafety, IBC, IRB, EHS, or other required approvals. The decision is the sample Status (General); the manager who approves it and the date are recorded automatically."},
                 {"id": "sample_id", "label": "Sample ID assigned"},
-                {"id": "decision", "label": "Decision", "layout": "wide",
-                 "enum": {"display": "radio", "choices": [
-                     "Approved", "Approved with restrictions", "Not approved", "Additional biosafety review required"]}},
                 {"id": "ehs_consulted", "label": "Biosafety / EHS consulted?",
                  "enum": {"display": "radio", "choices": ["Yes", "No", "Not required"]}},
-                {"id": "training_verified", "label": "Researcher training and PPE verified",
-                 "enum": {"display": "radio", "choices": ["Yes", "No", "Not applicable"]}},
-                {"id": "staff_training_current", "label": "Center staff training current (BBP, NAC PIM, BSL-2, EHS-recommended)",
-                 "enum": {"display": "radio", "choices": ["Yes", "No"]}},
                 {
                     "id": "approved_instruments", "label": "Approved instruments / workflows",
                     "type": "custom", "template": "param_checkboxes.html", "layout": "wide",
@@ -421,7 +414,6 @@ FORM_SAMPLE = """
                         {"id": "handling_other", "label": "Other"}
                     ]
                 },
-                {"id": "reviewed_by", "label": "Reviewed by / date"},
                 {"id": "center_comments", "label": "Comments / restrictions", "type": "text"}
             ]
         }
@@ -429,25 +421,43 @@ FORM_SAMPLE = """
 }
 """
 
+# ------------------------------- Resources -------------------------------
+# Resources are referenced by id (names change, e.g. 'CryoCapCell HPF' is
+# now 'CryoCapCell HPF / Leica GP2'). Ids on the production server:
+KRIOS01 = 1
+KRIOS02 = 2
+KRIOS03 = 20
+ARCTICA01 = 3
+TALOSL120C = 4
+AQUILOS2 = 17
+ARCTIS = 19
+HYDRA = 18
+VITROBOT01 = 5
+VITROBOT02 = 8
+CRYOCAPCELL_HPF = 16  # 'CryoCapCell HPF / Leica GP2' (was 'CryoCapCell HPF')
+LSM900 = 12           # 'LSM 900 Airyscan 2 ' (trailing space in the name)
+
+
 # ---------------------- Request-based instruments ------------------------
 ACCESS_FORM_NAME = 'entry_form:access_microscopes'
 
-# Resource name -> default days of a request
+# Resource id -> default days of a request. The form config is keyed by
+# resource name, read from the server (see update_request_resources)
 REQUEST_RESOURCES = {
-    'Krios02': {'days': 2},
-    'Krios03': {'days': 2},
-    'Aquilos2': {'days': 1},
-    'Arctis': {'days': 1},
-    'Hydra': {'days': 1},
+    KRIOS02: {'days': 2},
+    KRIOS03: {'days': 2},
+    AQUILOS2: {'days': 1},
+    ARCTIS: {'days': 1},
+    HYDRA: {'days': 1},
 }
 
 
 # ------------------------------ Dashboards -------------------------------
-TEM = ['Krios01', 'Krios02', 'Krios03', 'Arctica01', 'TalosL120C']
-FIBSEM = ['Aquilos2', 'Arctis', 'Hydra']
-# The LSM resource name has a trailing space on the server, names are
-# compared after stripping (see check_resources)
-ANCILLARY = ['Vitrobot01', 'Vitrobot02', 'CryoCapCell HPF', 'LSM 900 Airyscan 2 ']
+# Dashboard instruments are stored as resource ids (see
+# emhub.data.resource_dashboards)
+TEM = [KRIOS01, KRIOS02, KRIOS03, ARCTICA01, TALOSL120C]
+FIBSEM = [AQUILOS2, ARCTIS, HYDRA]
+ANCILLARY = [VITROBOT01, VITROBOT02, CRYOCAPCELL_HPF, LSM900]
 
 DASHBOARDS = [
     {'id': 'tem', 'name': 'TEM', 'roles': [],
@@ -460,11 +470,11 @@ DASHBOARDS = [
 
 
 # ---------------------------- FIB-SEM booking ----------------------------
-# Resource name -> new tags
+# Resource id -> new tags
 RESOURCE_TAGS = {
-    'Aquilos2': 'fibsem',
-    'Arctis': 'fibsem',
-    'Hydra': 'fibsem',
+    AQUILOS2: 'fibsem',
+    ARCTIS: 'fibsem',
+    HYDRA: 'fibsem',
 }
 # Permission key -> {tag: roles} set in 'config:permissions'
 PERMISSIONS = {
@@ -481,7 +491,98 @@ LATEST_CANCELLATION = 48
 CANCELLATION_RESOURCES = TEM + FIBSEM
 
 # --------------------------------- News ----------------------------------
-NEWS_TITLE_PREFIX = 'Please submit a booking request through Projects'
+NEWS_PROJECT_STATUS = 'special:news'
+NEWS_TITLE = 'Facility guidelines (from January 27, 2027)'
+NEWS_TYPE = 'warning'
+# Links to the Documentation pages (pages blueprint, St. Jude extras), relative
+# to the Dashboard so they work with any URL prefix of the server. Anchors are
+# the heading ids of the markdown 'toc' extension.
+def doc_url(page_id, anchor=''):
+    return f"pages/?page_id={page_id}" + (f"#{anchor}" if anchor else '')
+
+
+# Inline styles of the Documentation page cards (pages/index.html 'For Users'
+# and the lb-* styles): the news HTML is shown in dialogs without them
+_DOC_CARD = ("background: #fff; border: 1px solid #e4e6ef; border-radius: 10px; "
+             "overflow: hidden;")
+_DOC_HEAD = ("display: flex; align-items: center; gap: 10px; padding: 12px 18px; "
+             "border-bottom: 1px solid #e4e6ef;")
+_DOC_ROW = ("display: flex; align-items: center; gap: 14px; padding: 12px 18px; "
+            "border-top: 1px solid #f0f1f6; text-decoration: none;")
+_DOC_ICON = ("width: 36px; height: 36px; flex: 0 0 36px; border-radius: 8px; "
+             "background: #f0f1f6; color: #71748d; display: flex; "
+             "align-items: center; justify-content: center; font-size: 15px;")
+
+
+def _names(names):
+    names = list(names)
+    return names[0] if len(names) < 2 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _doc_row(icon, title, description, url, first=False):
+    style = _DOC_ROW + (' border-top: 0;' if first else '')
+    return (f'<a href="{url}" style="{style}">'
+            f'<span style="{_DOC_ICON}"><i class="{icon}"></i></span>'
+            '<span style="flex: 1; min-width: 0; display: flex; flex-direction: column;">'
+            f'<span style="font-weight: 600; font-size: 15px; color: #3d405c;">{title}</span>'
+            f'<span style="font-size: 13px; line-height: 18px; color: #71748d;">{description}</span>'
+            '</span>'
+            '<i class="fas fa-chevron-right" style="color: #c9ccd8; font-size: 12px;"></i>'
+            '</a>\n')
+
+
+def guidelines(resources):
+    """ (icon, title, description, url) of the guidelines news
+    ('resources' by id, for the names of the request-based instruments). """
+    requests = _names(resources[rid]['name'].strip() for rid in REQUEST_RESOURCES)
+    return [
+        ('fas fa-vial', 'Projects and samples',
+         "Microscope (TEM and FIB-SEM) bookings and sessions need an "
+         "<b>Active</b> project. Add a <b>Sample Description</b> to your "
+         "project and mark it <b>Ready</b>; the project becomes Active when "
+         "the facility approves the sample.",
+         doc_url('booking_instruments', '1-before-you-book-an-active-project')),
+        ('fas fa-history', 'Existing projects',
+         "Projects shown as <i>Active (legacy)</i> can still be used for now, "
+         "but the sample review will become mandatory: add a sample to them "
+         "and mark it Ready.",
+         doc_url('booking_rules', 'projects-and-samples')),
+        ('fas fa-calendar-alt', 'Request-based instruments',
+         f"{requests} can not be booked directly. Submit a <b>Request "
+         "Microscope Access</b> entry in your project; the requests are "
+         "reviewed and assigned weekly on Fridays.",
+         doc_url('booking_instruments', '4-request-access-to-krios02-krios03-or-a-fib-sem')),
+        ('fas fa-clipboard-check', 'Cancellations',
+         f"TEM and FIB-SEM bookings must be cancelled at least "
+         f"{LATEST_CANCELLATION} hours in advance. For late cancellations, "
+         "contact the CryoEM staff.",
+         doc_url('booking_rules')),
+        ('fas fa-shield-alt', 'Biosafety',  # no fa-biohazard in EMhub's Font Awesome
+         "Samples requiring BSL-2 or higher, or involving select agents, can "
+         "not be brought to the facility without prior written approval from "
+         "the Center and Biosafety/EHS.",
+         doc_url('booking_instruments', '1-before-you-book-an-active-project')),
+        ('fas fa-exclamation-triangle', 'Instrument problems',
+         "Use <b>Report an issue</b> in the Dashboard, a booking or a session.",
+         doc_url('issue_reports', '1-report-a-problem')),
+    ]
+
+
+def guidelines_html(resources):
+    """ HTML of the guidelines news, as the 'For Users' card of the
+    Documentation page: a row per guideline, linked to its guide. """
+    items = guidelines(resources)
+    rows = [_doc_row(*item, first=(i == 0)) for i, item in enumerate(items)]
+    rows.append(_doc_row('fas fa-book', 'All the guides',
+                         'Booking, sessions, issue reports and pucks storage '
+                         'in the Documentation.', doc_url('index')))
+    return (f'<div style="{_DOC_CARD}">\n'
+            f'<div style="{_DOC_HEAD}">'
+            '<i class="fas fa-user" style="color: #5969ff;"></i>'
+            '<h5 style="margin: 0; flex: 1; font-size: 16px; font-weight: 600; '
+            'color: #3d405c;">For Users</h5>'
+            f'<span style="color: #71748d; font-size: 80%;">{len(items)} guidelines</span>'
+            '</div>\n' + ''.join(rows) + '</div>')
 
 # ---------------------- Instrument Help (issue reports) ------------------
 ISSUES_CONFIG_NAME = 'config:issues'
@@ -667,21 +768,28 @@ def update_sample_form(dc, forms, dry_run):
         menu.insert(0, MENU_ITEM)
     else:
         menu[index] = MENU_ITEM  # Update the label if changed
+    config['samples'] = SAMPLES_CONFIG
+    config.setdefault('status_colors', {}).update(PROJECT_STATUS_COLORS)
     log(Color.bold("Updating 'config:projects'"))
     print(json.dumps({'entries.sample': ENTRY_CONFIG,
-                      'entries_menu': menu}, indent=4))
+                      'entries_menu': menu,
+                      'samples': config['samples'],
+                      'status_colors': config['status_colors']}, indent=4))
     if not dry_run:
         dc.request('update_form', jsonData={'attrs': form})
 
 
-def update_request_resources(dc, forms, dry_run):
+def update_request_resources(dc, forms, resources, dry_run):
     if not (form := forms.get(ACCESS_FORM_NAME)):
         raise Exception(f"Form '{ACCESS_FORM_NAME}' not found")
 
     config = form['definition'].setdefault('config', {})
     current = config.setdefault('request_resources', {})
     log(f"Current request_resources: {json.dumps(current)}")
-    current.update(REQUEST_RESOURCES)
+    # Keyed by the resource name (as stored, param_select_microscopes.html
+    # compares it with r['name'])
+    current.update({resources[rid]['name']: value
+                    for rid, value in REQUEST_RESOURCES.items()})
     log(Color.bold(f"Updating '{ACCESS_FORM_NAME}' (id={form['id']})"))
     print(json.dumps({'request_resources': current}, indent=4))
     if not dry_run:
@@ -701,8 +809,9 @@ def update_dashboards(dc, forms, dry_run):
 
 
 def update_fibsem_booking(dc, forms, resources, dry_run):
-    for name, tags in RESOURCE_TAGS.items():
-        r = resources[name]
+    for rid, tags in RESOURCE_TAGS.items():
+        r = resources[rid]
+        name = r['name']
         if r['tags'] == tags:
             log(f"Resource '{name}' already has tags '{tags}'")
             continue
@@ -729,28 +838,59 @@ def update_fibsem_booking(dc, forms, resources, dry_run):
         dc.request('update_form', jsonData={'attrs': form})
 
 
-def update_news(dc, dry_run):
-    names = list(REQUEST_RESOURCES)
-    title = (f"{NEWS_TITLE_PREFIX} for "
-             f"{', '.join(names[:-1])} or {names[-1]}")
-    entries = [e for e in dc.request('get_entries', jsonData={
-               'condition': "type='news'"}).json()
-               if e['title'].startswith(NEWS_TITLE_PREFIX)]
-    if not entries:
-        log(Color.warn(f"News '{NEWS_TITLE_PREFIX}...' not found, skipping"))
-    for e in entries:
-        log(Color.bold(f"Updating news (id={e['id']}): "
-                       f"'{e['title']}' -> '{title}'"))
+def update_news(dc, resources, dry_run):
+    """ Make the active news inactive and add (or update) the guidelines
+    news, active. """
+    projects = dc.request('get_projects', jsonData={
+        'condition': f'status="{NEWS_PROJECT_STATUS}"'}).json()
+    if not projects:
+        raise Exception(f"There is no News project (status '{NEWS_PROJECT_STATUS}')")
+    # The Dashboard shows the news of the first one (dm.get_project_by)
+    project_id = min(p['id'] for p in projects)
+    entries = dc.request('get_entries', jsonData={
+        'condition': "type='news'"}).json()
+
+    def _set(e, **attrs):
         if not dry_run:
+            # The extra dict (with data) is required by update_entry
             dc.request('update_entry', jsonData={
-                'attrs': {'id': e['id'], 'title': title,
-                          # Required by update_entry (unchanged)
-                          'extra': e['extra'], 'validate': False}})
+                'attrs': dict(id=e['id'], validate=False, **attrs)})
+
+    def _data(e, **values):
+        extra = dict(e.get('extra') or {})
+        extra['data'] = dict(extra.get('data') or {}, **values)
+        return extra
+
+    html = guidelines_html(resources)
+    guidelines = [e for e in entries if e['title'] == NEWS_TITLE
+                  and e['project_id'] == project_id]
+    for e in entries:
+        if e in guidelines or not (e.get('extra') or {}).get('data', {}).get('active'):
+            continue
+        log(Color.bold(f"News (id={e['id']}) '{e['title']}': active -> inactive"))
+        _set(e, extra=_data(e, active=False))
+
+    print(html)
+    if guidelines:
+        e = guidelines[0]
+        log(Color.bold(f"Updating news (id={e['id']}) '{NEWS_TITLE}' (active)"))
+        _set(e, description=html, extra=_data(e, type=NEWS_TYPE, active=True))
+    else:
+        log(Color.bold(f"Creating news '{NEWS_TITLE}' ({NEWS_TYPE}, active)"))
+        if not dry_run:
+            dc.request('create_entry', jsonData={'attrs': {
+                'type': 'news', 'project_id': project_id,
+                'title': NEWS_TITLE, 'description': html,
+                # UTC, as the News dialog sends it
+                'date': dt.datetime.now(dt.timezone.utc).strftime(
+                    '%Y-%m-%dT%H:%M:%S.000Z'),
+                'extra': {'data': {'type': NEWS_TYPE, 'active': True}}}})
 
 
 def update_cancellation(dc, resources, dry_run):
-    for name in CANCELLATION_RESOURCES:
-        r = resources[name]
+    for rid in CANCELLATION_RESOURCES:
+        r = resources[rid]
+        name = r['name']
         current = r.get('extra', {}).get('latest_cancellation')
         if current == LATEST_CANCELLATION:
             log(f"Resource '{name}' already has latest_cancellation "
@@ -843,8 +983,9 @@ def update_issues(dc, forms, resources, dry_run):
                 dc.request('update_project', jsonData={'attrs': {
                     'id': p['id'], 'extra': {'entries_menu': new_menu}}})
 
-    for name in LOGBOOK_RESOURCES:
-        r = resources[name.strip()]
+    for rid in LOGBOOK_RESOURCES:
+        r = resources[rid]
+        name = r['name'].strip()
         if r['id'] in logbooks:
             continue
         if r.get('status', 'active') != 'active':
@@ -1103,14 +1244,17 @@ def update_users(dc, forms, dry_run):
 
 def check_resources(dc):
     """ Check that all resources used in this script exist.
-    Return the resources by name (stripped). """
-    resources = {r['name'].strip(): r
+    Return the resources by id. """
+    resources = {r['id']: r
                  for r in dc.request('get_resources', jsonData={}).json()}
-    names = set(REQUEST_RESOURCES) | set(RESOURCE_TAGS)
+    ids = set(REQUEST_RESOURCES) | set(RESOURCE_TAGS) | set(LOGBOOK_RESOURCES)
     for d in DASHBOARDS:
-        names.update(d['instruments'], d['status'])
-    if missing := sorted(n for n in names if n.strip() not in resources):
-        raise Exception(f"Resources not found: {', '.join(missing)}")
+        ids.update(d['instruments'], d['status'])
+    if missing := sorted(i for i in ids if i not in resources):
+        raise Exception(f"Resource ids not found: "
+                        f"{', '.join(str(i) for i in missing)}")
+    log("Resources: " + ', '.join(f"{i}={resources[i]['name'].strip()!r}"
+                                  for i in sorted(ids)))
     return resources
 
 
@@ -1125,10 +1269,10 @@ def main():
         forms = {f['name']: f
                  for f in dc.request('get_forms', jsonData=None).json()}
         update_sample_form(dc, forms, args.dry_run)
-        update_request_resources(dc, forms, args.dry_run)
+        update_request_resources(dc, forms, resources, args.dry_run)
         update_dashboards(dc, forms, args.dry_run)
         update_fibsem_booking(dc, forms, resources, args.dry_run)
-        update_news(dc, args.dry_run)
+        update_news(dc, resources, args.dry_run)
         update_cancellation(dc, resources, args.dry_run)
         update_notifications(dc, forms, args.dry_run)  # before update_issues
         update_issues(dc, forms, resources, args.dry_run)

@@ -4,6 +4,7 @@ import {
   Button,
 } from "@mui/material";
 import { Copy } from "lucide-react";
+import { copyTextToClipboard } from "@/lib/utils";
 
 // jsonSyntaxColors
 const jsonPunctColor = "var(--json-punct-color, #000000)"; // braces, brackets, commas, colon
@@ -84,32 +85,6 @@ function makeSafeJsonReplacer() {
     }
     return value;
   };
-}
-
-function copyTextToClipboard(text: string) {
-  // copyTextToClipboard
-  if (navigator.clipboard?.writeText) {
-    return navigator.clipboard.writeText(text);
-  }
-
-  // fallbackCopy
-  return new Promise<void>((resolve, reject) => {
-    try {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.top = "-1000px";
-      ta.style.left = "-1000px";
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      const ok = document.execCommand("copy");
-      document.body.removeChild(ta);
-      ok ? resolve() : reject(new Error("Copy failed"));
-    } catch (e) {
-      reject(e);
-    }
-  });
 }
 
 type JsonRowProps = {

@@ -455,6 +455,12 @@ export default function ProtocolForm({
     title: null,
   });
 
+  // Current value of the path param being browsed: where the browser starts
+  const pathDialogParam = pathDialog.stateKey
+    ? (protocolDetails.params?.[pathDialog.stateKey] as any) : null;
+  const pathDialogValue = String(
+    pathDialogParam?.editableValue ?? pathDialogParam?.value ?? "").trim();
+
   const [groupHelpDialog, setGroupHelpDialog] = useState<{
     open: boolean;
     text: string;
@@ -2782,6 +2788,7 @@ export default function ProtocolForm({
           title={`Select file for: ${pathDialog.title ?? pathDialog.stateKey}`}
           projectId={projectId}
           protocolId={effectiveProtocolId}
+          startAt={pathDialogValue}
           resolveBrowserPaths={() => svc.resolveBrowserPaths(projectId, effectiveProtocolId)}
           listRemoteDirectory={(p) => svc.listRemoteDirectory(projectId, effectiveProtocolId, p)}
           previewRemoteEntry={(p) => svc.previewRemoteEntry(projectId, effectiveProtocolId, p)}

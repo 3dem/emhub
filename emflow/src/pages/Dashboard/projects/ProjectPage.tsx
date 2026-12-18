@@ -1061,6 +1061,12 @@ export type ProjectPageProps = {
   /** Called with the view the user selects (same values as view), e.g. for
    *  the host to remember it. */
   onViewChange?: (view: string) => void;
+  /** Asks to show a view once the page is mounted (the mount handle's
+   *  update({showView})): `view` as in the view prop and, for a host view,
+   *  the address to load in it when it is not the one of getHostViews (e.g.
+   *  the same view for another job).  A new object for each request.  It is
+   *  told to onViewChange as a view the user selects. */
+  showView?: { view: string; url?: string };
 };
 
 /** The views of the project page itself (the others are host views). */
@@ -1068,7 +1074,7 @@ const GRAPH_VIEWS = ["tree", "tree-lr", "grid", "table"] as const;
 type GraphView = (typeof GRAPH_VIEWS)[number];
 const isGraphView = (v: string): v is GraphView => (GRAPH_VIEWS as readonly string[]).includes(v);
 
-export default function ProjectPage({ projectName, header, view, onViewChange }: ProjectPageProps) {
+export default function ProjectPage({ projectName, header, view, onViewChange, showView }: ProjectPageProps) {
   // The view the user selected (or the host asked for), over the default of
   // the user settings whenever these are applied
   const chosenViewRef = useRef<string | undefined>(view || undefined);
@@ -1748,7 +1754,12 @@ export default function ProjectPage({ projectName, header, view, onViewChange }:
   // shown over the graph area (null: the graph or the table, viewMode)
   const [hostViews, setHostViews] = useState<HostView[]>([]);
   const [hostViewId, setHostViewId] = useState<string | null>(null);
-  const activeHostView = hostViews.find((v) => v.id === hostViewId) ?? null;
+  // Addresses asked for a host view (showView), over the one of getHostViews
+  const [hostViewUrls, setHostViewUrls] = useState<Record<string, string>>({});
+  const listedHostView = hostViews.find((v) => v.id === hostViewId) ?? null;
+  const activeHostView = listedHostView && hostViewUrls[listedHostView.id]
+    ? { ...listedHostView, url: hostViewUrls[listedHostView.id] }
+    : listedHostView;
   // A view of the page itself (no host view)
   function applyGraphView(v: GraphView) {
     if (v === "table" || v === "grid") {
@@ -1769,6 +1780,20 @@ export default function ProjectPage({ projectName, header, view, onViewChange }:
     }
     onViewChangeRef.current?.(v);
   }
+  // A view asked by the host after the mount (showView), e.g. from a viewer
+  // of an output: the Dashboard view of that job
+  useEffect(() => {
+    if (!showView?.view) return;
+    const { view: v, url } = showView;
+    if (!isGraphView(v))
+      setHostViewUrls((prev) => {
+        const next = { ...prev };
+        if (url) next[v] = url; else delete next[v];
+        return next;
+      });
+    chooseView(v);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showView]);
   // For the keyboard shortcuts of the graph, off while a host view is shown
   const hostViewShownRef = useRef(false);
   hostViewShownRef.current = activeHostView !== null;
@@ -5846,15 +5871,21 @@ export default function ProjectPage({ projectName, header, view, onViewChange }:
     const results: Array<{ item: SearchResult; score: number; numId: number }> = [];
 
     // Same matching in the tree and the table: the job id, the job type
-    // (protocol label) and the run name, if any
-    const pushIfMatch = (idRaw: any, typeRaw: any, runNameRaw: any, statusRaw?: any) => {
+    // (protocol label), the run name, if any, and the labels (tags) of the job
+    const pushIfMatch = (idRaw: any, typeRaw: any, runNameRaw: any, statusRaw?: any, tagsRaw?: any) => {
       const id = String(idRaw ?? "");
       if (!id || id === "PROJECT") return;
 
       const type = String(typeRaw ?? "").trim();
       const runName = String(runNameRaw ?? "").trim();
-      const label = [runName, type].filter(Boolean).join(" · ") || id;
       const status = statusRaw != null ? String(statusRaw) : undefined;
+
+      // Labels of the job whose title matches (shown in the result)
+      const tagHits = pickFirstNonEmptyTagIds(tagAssignments[id], tagsRaw)
+        .map((tagId) => String(tagById.get(tagId)?.title ?? "").trim())
+        .filter((title) => title.toLowerCase().includes(q));
+      const label = [runName, type, ...tagHits.map((t) => `label: ${t}`)]
+        .filter(Boolean).join(" · ") || id;
 
       const idL = id.toLowerCase();
       const names = [type, runName].filter(Boolean).map((x) => x.toLowerCase());
@@ -5865,14 +5896,15 @@ export default function ProjectPage({ projectName, header, view, onViewChange }:
       const idIncludes = idL.includes(q);
       const labelIncludes = names.some((x) => x.includes(q));
 
-      if (!(idIncludes || labelIncludes)) return;
+      if (!(idIncludes || labelIncludes || tagHits.length)) return;
 
       let score = 0;
       if (idExact) score = 100;
       else if (idStarts) score = 90;
       else if (labelStarts) score = 80;
       else if (idIncludes) score = 70;
-      else score = 60;
+      else if (labelIncludes) score = 60;
+      else score = 50;
 
       const numId = Number.parseInt(id, 10);
       results.push({
@@ -5884,12 +5916,12 @@ export default function ProjectPage({ projectName, header, view, onViewChange }:
 
     if (viewMode === "table") {
       for (const row of filteredTableData) {
-        pushIfMatch(row?.id, row?.label, row?.runName, row?.status);
+        pushIfMatch(row?.id, row?.label, row?.runName, row?.status, row?.tagIds ?? row?.tags);
       }
     } else {
       for (const n of nodes) {
         const d: any = (n as any).data ?? {};
-        pushIfMatch(n.id, d.label, d.runName, d.status);
+        pushIfMatch(n.id, d.label, d.runName, d.status, d.tagIds ?? d.tags);
       }
     }
 
@@ -5900,7 +5932,7 @@ export default function ProjectPage({ projectName, header, view, onViewChange }:
     });
 
     return results.slice(0, limit).map((x) => x.item);
-  }, [searchQuery, viewMode, filteredTableData, nodes]);
+  }, [searchQuery, viewMode, filteredTableData, nodes, tagAssignments, tagById]);
 
   const jumpToSearchResult = useCallback(
     async (res: SearchResult, opts?: { openForm?: boolean }) => {
@@ -8761,7 +8793,7 @@ export default function ProjectPage({ projectName, header, view, onViewChange }:
 
       <input
         type="text"
-        placeholder={header ? "Search job id or type" : "Search protocol..."}
+        placeholder={header ? "Search job id, type or label" : "Search protocol..."}
         value={searchQuery}
         onChange={(e) => handleSearchInputChange(e.target.value)}
         onKeyDown={handleSearchKeyDown}
@@ -9512,7 +9544,7 @@ export default function ProjectPage({ projectName, header, view, onViewChange }:
 
         </div>
 
-        {activeHostView ? <HostViewFrame key={activeHostView.id} view={activeHostView} /> : null}
+        {activeHostView ? <HostViewFrame key={`${activeHostView.id}:${activeHostView.url}`} view={activeHostView} /> : null}
         </div>
 
         {/* --- Dialogs --- */}
