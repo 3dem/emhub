@@ -575,6 +575,9 @@ class DataManager(DbManager):
             # 'label' params are only texts (e.g. section titles)
             if not pid or pid in self.REGISTRATION_KEYS or p.get('type') == 'label':
                 continue
+            # 'show_if': only shown and stored when that (earlier) field is set
+            if p.get('show_if') and not data.get(p['show_if']):
+                continue
             value = attrs.get(pid)
             if p.get('type') == 'bool':
                 value = bool(value)

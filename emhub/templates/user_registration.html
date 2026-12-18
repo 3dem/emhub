@@ -82,6 +82,7 @@ html:not(.emh-theme-dark) .ur-page .form-control::-webkit-input-placeholder { co
 
 <script>
     $('#registration-form .selectpicker').selectpicker();
+    formShowIf('registration-form');
 
     function registrationFailed(msg) {
         $('#registration-error').text(msg).show();

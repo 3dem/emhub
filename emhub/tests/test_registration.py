@@ -27,7 +27,8 @@ CONFIG = {
         {'id': 'institution', 'label': 'Institution', 'required': True},
         {'id': 'is_pi', 'label': 'I am a PI', 'type': 'bool'},
         {'id': 'pi', 'label': 'Your PI', 'required_unless': 'is_pi'},
-        {'id': 'reference', 'label': 'Invoice reference', 'required_if': 'is_pi'},
+        {'id': 'reference', 'label': 'Invoice reference', 'required_if': 'is_pi',
+         'show_if': 'is_pi'},
         {'id': 'university', 'label': 'University',
          'enum': {'display': 'combo', 'choices': [
              'KTH', {'value': 'SU', 'label': 'SU (Stockholms universitet)'}]}},
@@ -104,7 +105,7 @@ class TestRegistrationData(unittest.TestCase):
         self.assertEqual(self._data(entry.id), {
             'name': 'New Person', 'email': 'new.person@example.org',
             'institution': 'KTH', 'is_pi': False, 'pi': 'Some PI',
-            'reference': '', 'university': '', 'status': 'pending'})
+            'university': '', 'status': 'pending'})
         # A request never creates or activates an account
         self.assertEqual(len(self.dm.get_users()), n_users)
         self.assertIsNone(self.dm.get_user_by(email='new.person@example.org'))
@@ -175,6 +176,11 @@ class TestRegistrationData(unittest.TestCase):
         # A PI needs the reference, but not the PI field
         entry = self._request(is_pi=True, reference='ZZ123', pi='')
         self.assertEqual(self._data(entry.id)['reference'], 'ZZ123')
+
+    def test_show_if(self):
+        # A hidden field (not a PI) is not stored, even when it is sent
+        entry = self._request(reference='ZZ123')
+        self.assertNotIn('reference', self._data(entry.id))
 
     def test_request_values_are_cut(self):
         entry = self._request(name='x' * 5000)

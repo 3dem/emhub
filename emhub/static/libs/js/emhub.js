@@ -540,6 +540,29 @@ function getFormAsJson(formId, includeEmpty){
 } // function getFormAsJson
 
 
+/**
+ * Show the params of a form that have 'show_if' (data-show-if) only when
+ * the field they name is set, and update them when a value changes.
+ *
+ * @param formId Id of the form.
+ */
+function formShowIf(formId) {
+    var form = $('#' + formId);
+
+    function update() {
+        var values = getFormAsJson(formId, true);
+        form.find('[data-show-if]').each(function () {
+            var value = values[$(this).data('show-if')];
+            if (typeof value === 'string')
+                value = value.trim();
+            $(this).toggle(Array.isArray(value) ? value.length > 0 : Boolean(value));
+        });
+    }
+    form.on('change', ':input', update);
+    update();
+}
+
+
 function getFilesFromForm(formId) {
     var json = {};
 
