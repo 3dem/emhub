@@ -15,7 +15,7 @@
         .ra-form .dp-param .custom-control-inline { margin-right: 14px; font-size: 13px; }
         .ra-form .bootstrap-select { width: 100% !important; }
         .ra-form textarea { min-width: 0 !important; }
-        .ra-form .ra-section { border-bottom: 1px solid #e6e6f2; margin-bottom: 16px; padding-bottom: 14px; }
+        .ra-form .ra-section { margin-bottom: 18px; }
         /* The theme gives typed text and placeholders the same grey: darker text, lighter placeholders (light theme only) */
         html:not(.emh-theme-dark) .ra-form .form-control { color: #3d405c; }
         html:not(.emh-theme-dark) .ra-form .form-control::placeholder { color: #a5a8bd; }
@@ -41,7 +41,8 @@
         <div class="modal-body">
             <div class="dl-msg mb-3">Choose roles and PI, and correct the request data if needed. Approve creates the account; the user gets an email with a link to set a password.</div>
 
-            <div class="ra-section">
+            <div class="ra-section dl-panel dl-muted-bg">
+                <div class="dl-panel-title">New account</div>
                 <div class="mb-3">
                     <span class="dl-label">Roles</span>
                     {% for role in roles %}
