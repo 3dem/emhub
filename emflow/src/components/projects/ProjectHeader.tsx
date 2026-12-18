@@ -136,7 +136,10 @@ export default function ProjectHeader({ info, protocols, children, onRefresh, re
         setCopied(true);
         window.setTimeout(() => setCopied(false), 1200);
       },
-      () => undefined,
+      // The browser did not allow the copy: show the path to copy it by hand
+      () => {
+        window.prompt("Could not copy the path. Copy it with Ctrl+C (Cmd+C):", info.path);
+      },
     );
   };
 
