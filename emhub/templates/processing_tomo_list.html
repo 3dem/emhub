@@ -821,9 +821,11 @@
         $('.tp-copy').on('click', function(e) {
             e.preventDefault();
             var a = $(this);
-            navigator.clipboard.writeText(a.data('path')).then(function() {
+            copyTextToClipboard(a.attr('data-path')).then(function() {
                 a.html('<i class="fas fa-check"></i>');
                 setTimeout(() => a.html('<i class="far fa-copy"></i>'), 1200);
+            }, function() {
+                showError('Could not copy the path to the clipboard: ' + a.attr('data-path'));
             });
         });
         $('#tp-tag-name').on('keydown', function(e) { if (e.key === 'Enter') $('#tp-tag-save').click(); });

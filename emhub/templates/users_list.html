@@ -394,7 +394,9 @@
         });
         $('#user-extra-modal').on('shown.bs.modal', function () { if (extraEditor) extraEditor.resize(); });
         $('#user-extra-copy').on('click', function () {
-            if (extraEditor && navigator.clipboard) navigator.clipboard.writeText(extraEditor.getValue());
+            if (extraEditor) copyTextToClipboard(extraEditor.getValue()).catch(function () {
+                showError('Could not copy to the clipboard: select the text and copy it with Ctrl+C (Cmd+C).');
+            });
         });
 
         initUsersLabs();
