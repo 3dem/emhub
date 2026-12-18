@@ -69,12 +69,15 @@ type Values = { false_positives: number | null; min_score: number | null; max_pa
 type Fields = { false_positives: string; min_score: string; max_particles: string };
 
 const ROW_HEIGHT = "calc(100vh - 212px)";
-/** Particles, the first peaks below the cut-off and the others (not drawn). */
+/** Particles, the best peaks that do not pass the cut-off (not picked: what a
+ * lower cut-off would add first) and the others (not drawn). */
 const SETS: CoordinateSet[] = [
   { id: "particles", label: "Particles", color: "#4cd964" },
-  { id: "next", label: "Below cut-off", color: "#ffb340" },
+  { id: "next", label: "Next peaks", color: "#ffb340" },
   { id: "rest", label: "Other peaks", color: "#8e8e93", hidden: true },
 ];
+/** How many of the peaks under the cut-off are drawn, for these particles. */
+const nextCount = (particles: number) => Math.max(100, Math.round(particles / 2));
 const DEBOUNCE_MS = 350;
 const FP_HELP = "The wrong picks expected by chance in each tomogram: more gives more particles. Each tomogram "
   + "gets its own score cut-off, from the noise of its score map.";
@@ -241,10 +244,12 @@ export default function ExtractCoordinatesWizard({ inputs, data, onChange, previ
   const upToDate = countsKey === valuesKey;
   const tCount = t ? counts[t.name] : undefined;
   const nShown = peaks ? Math.min(peaks.x.length, tCount?.count ?? peaks.count) : 0;
+  const nNext = peaks ? Math.min(peaks.x.length, nShown + nextCount(nShown)) - nShown : 0;
   const coordinateSets = useMemo(() => {
     if (!peaks) return null;
-    // Some of the peaks below the cut-off, to see what a lower one would add
-    const next = nShown + Math.max(100, Math.round(nShown / 2));
+    // The best of the peaks that do not pass the cut-off, to see what a
+    // lower one would add
+    const next = nShown + nextCount(nShown);
     return { set: peaks.x.map((_v, i) => (i < nShown ? 0 : i < next ? 1 : 2)), sets: SETS };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [peaksKey, nShown]);
@@ -509,8 +514,8 @@ export default function ExtractCoordinatesWizard({ inputs, data, onChange, previ
             : tCount.below
               ? `The cut-off (${tCount.cutoff.toFixed(4)}) is below the lowest score read from the map `
                 + `(${tCount.floor.toFixed(4)}): at least ${fmt(tCount.count)} particles.`
-              : `Green: its ${fmt(tCount.count)} particles, above the cut-off. Orange: the first peaks `
-                + "below it, what a lower cut-off would add."}
+              : `Green: the ${fmt(tCount.count)} particles this cut-off picks. Orange: the ${fmt(nNext)} best peaks `
+                + "it leaves out (not picked), the first that a lower cut-off would add."}
         </Typography>
       </Box>
 
