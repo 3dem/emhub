@@ -500,10 +500,14 @@ def build_tomocoordinates_table(optimisation_set_path, root=None):
             # Subsets of the particles by the masks of their tomograms (the
             # host launches emw-subset-particles, see create_apply_mask)
             table['editActions'] = [dict(a) for a in APPLY_MASK_ACTIONS]
-        # The coordinates of a template matching job (or extracted again
-        # from its score maps): its Analyze Results from here
-        if link := picking_scores_link(root, optimisation_set_path):
-            table['links'] = [link]
+        # The coordinates of a template matching job (extracted again from
+        # its score maps, or a subset of them): the scores of the particles,
+        # their plot, and the extraction with another cut-off (imported
+        # here: picking_scores uses the viewers of this module)
+        from emhub.data.processing.picking_scores import (
+            picking_scores_of, extend_coordinates_table)
+        if ps := picking_scores_of(root, optimisation_set_path):
+            extend_coordinates_table(ps, table)
         return table
 
 
@@ -1528,11 +1532,11 @@ def build_volume_viewer_pane_content(
     coordinates=None,
     value_range=None,
     value_label=None,
+    value_colors=None,
     note=None,
 ):
     """ Pane content of a volume of the project for emflow's VolumeViewer.
 
-    value_colors=None,
     slices: X/Y/Z slice images (over the whole volume, X slices upright) for
         its Slices and 3D planes tabs. Without them, the viewer draws the
         slices from the density grid (fine for small maps, e.g. 3D classes).
@@ -1548,14 +1552,14 @@ def build_volume_viewer_pane_content(
         whose values are read, e.g. a score map.
     value_label: the viewer shows the value of the voxel under its cross,
         with this label (e.g. 'Score'; see volume_value_source).
-    note: a line about the volume, shown over the viewer.
-    """
-    vol_path = _resolve_data_path(root, vol_rel)
-    if not vol_path or not os.path.exists(vol_path):
     value_colors: CSS colors (#rrggbb) of the values of value_range, from
         the lowest to the highest, instead of black to white: the viewer
         colors the slices with them and shows the scale (the two values
         and the label) in its toolbar.
+    note: a line about the volume, shown over the viewer.
+    """
+    vol_path = _resolve_data_path(root, vol_rel)
+    if not vol_path or not os.path.exists(vol_path):
         raise Exception(f'Volume not found: {vol_rel}')
     if not slices and not density:
         raise Exception('A volume pane needs slices or its density')
@@ -1588,15 +1592,15 @@ def build_volume_viewer_pane_content(
         content['coordinates'] = coordinates
     if value_label:
         content['value'] = dict(volume_value_source(root, vol_rel), label=value_label)
-    if note:
-        content['note'] = note
-    return content
-
     if value_range and value_colors:
         low, high = (float(v) for v in value_range)
         content['colorScale'] = {'colors': list(value_colors), 'low': low, 'high': high}
         if value_label:
             content['colorScale']['label'] = value_label
+    if note:
+        content['note'] = note
+    return content
+
 
 def build_map_pane_content(root, vol_rel, title=None, viewer_config=None,
                            max_size=MAP_MAX_SIZE, iterations=False):
@@ -1850,36 +1854,6 @@ def analyze_results_link(root, file_path, row_id=None):
     return {'id': 'analyze-results', 'label': view.label, 'icon': 'plots',
             'title': 'The plots and results of the iterations of the job',
             'target': target}
-
-
-def picking_scores_link(root, file_path):
-    """ Link (TableViewerLink) from the coordinates of a template matching
-    job (emw-pytom, emw-pytme), or of an emw-extract-coordinates job, to
-    the Analyze Results of the job (its 'picking-scores' job view: the
-    scores, the score maps, the extraction with another cut-off); None
-    outside a project or for the coordinates of another job. file_path:
-    its optimisation_set.star, absolute or relative to root. """
-    # Imported here: the job views use the viewers of the blueprints
-    from emhub.data.processing.job_views import PickingScoresView, job_view_value
-    from emwrap.base.score_maps import PickingJob
-
-    if not root:
-        return None
-    root = os.path.abspath(root)
-    job_dir = os.path.dirname(os.path.join(root, file_path))
-    job_id = os.path.relpath(job_dir, root)
-    view = PickingScoresView()
-    try:
-        if (job_id.startswith('..') or not view.available(job_dir)
-                or PickingJob._jobType(job_dir) not in view.jobtypes):
-            return None
-    except Exception:
-        return None  # e.g. no job.star: not the output of a job
-    return {'id': 'analyze-results', 'label': view.label, 'icon': 'plots',
-            'title': 'The scores and score maps of the picking, and the '
-                     'extraction of the coordinates with another cut-off',
-            'target': {'pointerClass': 'JobView', 'label': view.label,
-                       'path': job_view_value(job_id, view.id)}}
 
 
 def build_volume_output_pane_content(root, rel_path, pointer_class='Volume'):

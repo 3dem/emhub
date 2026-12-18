@@ -36,7 +36,7 @@ import os
 import flask_login
 from flask import request
 
-from emhub.data.processing import project_file_path
+from emhub.data.processing import picking_scores, project_file_path
 from emhub.data.processing.job_views import (JOB_VIEW_CLASS,
                                              build_job_view_pane,
                                              build_job_view_table)
@@ -225,6 +225,19 @@ def resolve_table_view_pane():
             or os.path.basename(type_hint_path or '')
         )
 
+        # The coordinates of a template matching job (see picking_scores):
+        # the plot of the scores of a tomogram and, beside the tomogram, its
+        # score map (a cell the user opens)
+        picking = None
+        if type_key == 'tomocoordinates' and (
+                action_id == 'tomo-view' or action_id in picking_scores.PANE_ACTIONS):
+            picking = picking_scores.picking_scores_of(root, output_path)
+        if action_id in picking_scores.PANE_ACTIONS:
+            if picking is None:
+                raise Exception(f'Action {action_id!r} is not supported for {output_path}')
+            return picking_scores.build_picking_scores_pane(
+                root, picking, action_id, row_cells.get('tomoName') or row_label)
+
         # Icon actions of the 'TS / Tomogram' column: a grid with the tilt
         # series slices and plots; the tomogram slices as a volume
         if action_id in ('ts-view', 'tomo-view'):
@@ -236,11 +249,15 @@ def resolve_table_view_pane():
                 tomo_rel = resolve_row_tomogram_path(row_cells)
                 if not tomo_rel:
                     raise Exception('Missing tomogram path')
-                return build_tomogram_volume_slider_pane_content(
+                pane = build_tomogram_volume_slider_pane_content(
                     root, tomo_rel, title=f'Tomogram — {row_label}',
                     coordinates=_table_view_tomo_coordinates(
                         attrs, root, type_key, row_cells, row_label),
                     mask=row_tomo_mask(root, row_cells))
+                if picking is not None:
+                    pane = picking_scores.with_score_map(
+                        root, picking, row_cells.get('tomoName') or row_label, pane)
+                return pane
             return build_tilt_series_grid_pane_content(
                 root, row_cells, resolve_row_star_path(attrs, row_cells), row_label)
 
@@ -453,19 +470,22 @@ def create_remove_duplicates():
 @flask_login.login_required
 def create_extract_coordinates():
     """ Launch an emw-extract-coordinates job with the coordinates of a job
-    (a template matching job, emw-pytom or emw-pytme, or another extraction
-    of its score maps) and the values chosen in its wizard, if the current
-    user may change the project (see _check_can_edit_processing). attrs:
-    root, job (job id) and params (false_positives, min_score,
-    max_particles, particle_diameter, gpus: what the wizard returned). """
+    (a template matching job, emw-pytom or emw-pytme, another extraction of
+    its score maps or a subset of them) and the values chosen in its
+    wizard, if the current user may change the project (see
+    _check_can_edit_processing). attrs: root, starPath (the
+    optimisation_set.star of the coordinates) and params (false_positives,
+    min_score, max_particles, particle_diameter, gpus: what the wizard
+    returned; tomo_names: the tomograms it was opened for, when they are
+    not all: first their subset is created, then the extraction of it). """
     def _handle(**attrs):
-        from emhub.data.processing.picking_scores import create_extract_coordinates as _create
-
         root = _readable_root(attrs['root'])
         _check_can_edit_processing(root, attrs.get('entry_id'), attrs.get('session_id'))
-        if not os.path.isdir(project_file_path(root, attrs['job'])):
-            raise Exception(f"Job folder not found: {attrs['job']}")
-        return _create(root, attrs['job'], attrs.get('params') or {})
+        star_path = attrs.get('starPath') or attrs.get('outputPath') or ''
+        if not os.path.exists(project_file_path(root, star_path)):
+            raise Exception(f'Set not found: {star_path}')
+        return picking_scores.create_extract_coordinates(
+            root, star_path, attrs.get('params') or {})
 
     return _handle_item(_handle, 'subsetResult')
 

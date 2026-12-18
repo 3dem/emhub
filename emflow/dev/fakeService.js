@@ -506,7 +506,9 @@ const withFakeOutputPrefixes = (project) => {
 // outputs with pointerClass "Tomograms" (none in the fake project) or on any
 // output when the page url has ?tomoTable; ?tomoTable=coords gives a
 // TomoCoordinates table (Coordinates column, particles on the tomogram slices)
-// and ?tomoTable=scores the tomogram beside its score map (linked grid)
+// and ?tomoTable=scores the one of a template matching job: the scores of
+// the particles, the tomogram beside its score map (linked grid) and the
+// two ways of Create subset
 const isCoordsTable = () => new URLSearchParams(location.search).get("tomoTable") === "coords";
 const FAKE_NCOORDS = [12, 7, 0];
 // A 3D classes table of one Relion iteration (as EMhub's
@@ -545,53 +547,68 @@ function fakeClasses3DTable(it) {
   };
 }
 
-// kind: of the table a link leads to ("coords" | "scores", see
-// resolveViewerLink), by default the one of the page url. The coordinates
-// table and the Analyze Results of its picking job (scores) link to each
-// other: the rows unchecked in one stay unchecked in the other, the subset
-// is created from the coordinates table
+// The table of the page url: Tomograms, TomoCoordinates ("coords") or the
+// TomoCoordinates of a template matching job ("scores", as EMhub's
+// picking_scores.extend_coordinates_table): the STAR file is an icon, the
+// scores of the particles are columns, their plot is a third icon of the
+// View column and Create subset is a menu (the tomograms left checked, or
+// the cut-off wizard of emw-extract-coordinates for them)
 const tomoTableKind = () => new URLSearchParams(location.search).get("tomoTable");
+const FAKE_SCORES = [[0.62, 0.41, 0.35], [0.5, 0.44, 0.38], ["", "", ""]];
 const fakeTomogramsTable = (kind = tomoTableKind()) => ({
   title: kind === "coords" ? "Tomo coordinates (3 items)"
-    : kind === "scores" ? "Analyze Results (3 tomograms)" : "Tomograms (3 items)",
-  ...(kind === "coords" ? { links: [{ id: "analyze-results", label: "Analyze Results", icon: "plots",
-                                      title: "Fake: the Analyze Results of the picking job",
-                                      target: { tomoTable: "scores" } }] } : {}),
-  ...(kind === "scores" ? { links: [{ id: "coordinates-table", label: "Tomograms table", icon: "table",
-                                      title: "Fake: the coordinates table, to create a subset",
-                                      target: { tomoTable: "coords" } }] } : {}),
+    : kind === "scores" ? "Tomo coordinates (3 items) — 19 particles; PyTom; cut-off: 1 false positives"
+      : "Tomograms (3 items)",
   // "Selected" and "Create subset" as EMhub adds them (project_widget_svc.html)
   columns: [
     { id: "selected", label: "Selected", align: "center", width: 70 },
     { id: "tomoName", label: "Tomo name", sortable: true },
-    { id: "starFile", label: "Metadata", actions: [{ id: "metadata", label: "metadata" }] },
-    ...(kind === "coords" ? [{ id: "nCoords", label: "Coordinates", align: "right", sortable: true }] : []),
-    { id: "tsTomo", label: "TS / Tomogram", width: 110 },
+    kind === "scores" ? { id: "starFile", label: "Metadata", width: 80 }
+      : { id: "starFile", label: "Metadata", actions: [{ id: "metadata", label: "metadata" }] },
+    ...(kind ? [{ id: "nCoords", label: "Coordinates", align: "right", sortable: true,
+                  ...(kind === "scores" ? { width: 100 } : {}) }] : []),
+    ...(kind === "scores" ? [
+      { id: "maxScore", label: "Max score", align: "right", sortable: true, width: 88 },
+      { id: "medianScore", label: "Median score", align: "right", sortable: true, width: 104 },
+      { id: "minScore", label: "Min score", align: "right", sortable: true, width: 88 }] : []),
+    kind === "scores" ? { id: "tsTomo", label: "View", width: 108 }
+      : { id: "tsTomo", label: "TS / Tomogram", width: 110 },
   ],
   rows: ["TS_0001", "TS_0002", "TS_0003"].map((name, i) => ({
     id: name,
-    cells: { selected: true, tomoName: name, starFile: `${name}.star`, nCoords: FAKE_NCOORDS[i] },
+    cells: { selected: true, tomoName: name, starFile: kind === "scores" ? "" : `${name}.star`,
+             nCoords: FAKE_NCOORDS[i],
+             maxScore: FAKE_SCORES[i][0], medianScore: FAKE_SCORES[i][1], minScore: FAKE_SCORES[i][2] },
     data: { tomoName: name },
     cellContexts: {
       selected: { edit: { type: "boolean", field: "selected" } },
+      ...(kind === "scores"
+        ? { starFile: { actions: [{ id: "metadata", label: "Metadata (STAR file)", icon: "metadata" }] } } : {}),
       tsTomo: {
         actions: [
           { id: "ts-view", label: "Tilt series", icon: "tilt-series" },
           // TS_0003 has no tomogram yet
           ...(i < 2 ? [{ id: "tomo-view", label: "Tomogram", icon: "tomogram" }] : []),
+          // ... nor particles
+          ...(kind === "scores" && i < 2 ? [{ id: "scores-plot", label: "Scores", icon: "scores" }] : []),
         ],
       },
     },
   })),
-  editActions: [
-    // An action with a wizard (as "Extract coordinates" of the results of
-    // a picking job): the wizard of a new job, then the action with its values
-    { id: "extract-coordinates", label: "Extract coordinates",
-      title: "Fake: the cut-off wizard of emw-extract-coordinates, then the job",
-      wizard: { jobType: "emw-extract-coordinates", wizardId: "score_cutoff",
-                params: { input_coordinates: "PyTom/job022/optimisation_set.star", false_positives: "1" } } },
-    // (not from the Analyze Results: from the coordinates table it links to)
-    ...(kind === "scores" ? [] : [{ id: "create-subset", label: "Create subset", requiresChanges: true }])],
+  editActions: kind === "scores" ? [
+    // A menu: an option that needs rows unchecked and one with a wizard,
+    // opened for the rows left checked (selectionParam)
+    { id: "create-subset-menu", label: "Create subset",
+      title: "Fake: a new set from the tomograms left checked",
+      options: [
+        { id: "create-subset", label: "Particles of the selected tomograms", requiresChanges: true,
+          title: "Fake: the subset of the tomograms left checked. Uncheck some first." },
+        { id: "extract-coordinates", label: "Another score cut-off…",
+          title: "Fake: the cut-off wizard of emw-extract-coordinates, then the job",
+          wizard: { jobType: "emw-extract-coordinates", wizardId: "score_cutoff", selectionParam: "tomo_names",
+                    params: { input_coordinates: "PyTom/job022/optimisation_set.star", false_positives: "1" } } },
+      ] },
+  ] : [{ id: "create-subset", label: "Create subset", requiresChanges: true }],
   // &initialAction[=<row>:<action>] opens that action with the table
   // (default TS_0001:ts-view, an action of the TS / Tomogram column)
   ...fakeInitialAction(),
@@ -608,9 +625,11 @@ const FAKE_SETS_PATH = "/fake/coordinates_compare_sets";
 const FAKE_VALUE_PATH = "/fake/volume_value";
 // The pane of a fake score map (the optional cell of ?tomoTable=scores)
 const FAKE_SCORE_MAP_PATH = "/fake/score_map_pane";
-// A fake volume of the linked grid of ?tomoTable=scores (the tomogram, its score map)
-const fakeLinkedVolume = (what, name) => {
-  const axis = (count, label, w, h) => ({ sliderPrefix: `${label}: `, slices: fakeSlices(count, `${what} ${label}`, w, h) });
+// A fake volume of the linked grid of ?tomoTable=scores (the tomogram, its
+// score map: grey slices from black, left, to white, right)
+const fakeLinkedVolume = (what, name, ramp = false) => {
+  const axis = (count, label, w, h) => ({ sliderPrefix: `${label}: `,
+    slices: ramp ? fakeRampSlices(count, w, h) : fakeSlices(count, `${what} ${label}`, w, h) });
   return { kind: "imageSlider", title: `${what} — ${name}`, layout: "volume",
            dimensions: [256, 180, 64], initialSlice: 32, voxelSize: 13.48,
            axes: { x: axis(256, "X", 180, 64), y: axis(180, "Y", 256, 64), z: axis(64, "Z", 256, 180) } };
@@ -749,12 +768,13 @@ export async function fakeDataRequest(path, payload, init) {
   }
   if (path === FAKE_SCORE_MAP_PATH) {
     // As EMhub's score map of a picking job: only its slices, the select
-    // tool always on, a note about its grey scale and the score under the cross
+    // tool always on, its grey scale shown in colors and the score under the cross
     await new Promise((resolve) => setTimeout(resolve, 600));
     return { paneContent: {
-      ...fakeLinkedVolume("Score map", payload.name),
+      ...fakeLinkedVolume("Score map", payload.name, true),
       value: { path: FAKE_VALUE_PATH, payload: {}, label: "Score" },
-      note: "Score: black ≤ 0.25, white ≥ 0.55",
+      colorScale: { colors: ["#00006b", "#0000ff", "#00ffff", "#ffff00", "#ff0000"],
+                    low: 0.25, high: 0.55, label: "Score" },
       viewerConfig: { tabs: { view3d: false, volume3d: false },
                       tools: { select: "always", ruler: false, particles: false, invert: false, denoise: false, help: false } },
     } };
@@ -796,6 +816,29 @@ const fakeSlices = (count, label, width = 256, height = 256) => {
     ctx.fillStyle = "#fff";
     ctx.font = "20px sans-serif";
     ctx.fillText(`${label} ${i + 1}`, 20, 40);
+    slices[String(i)] = canvas.toDataURL("image/png").split(",")[1];
+  }
+  return slices;
+};
+
+// Grey slices from black (left) to white (right), with a brighter spot that
+// moves with the slice: what a color scale is tried on
+const fakeRampSlices = (count, width = 256, height = 256) => {
+  const slices = {};
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  const ramp = ctx.createLinearGradient(0, 0, width, 0);
+  ramp.addColorStop(0, "#000");
+  ramp.addColorStop(1, "#fff");
+  for (let i = 0; i < count; i++) {
+    ctx.fillStyle = ramp;
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = "#fff";
+    ctx.beginPath();
+    ctx.arc(width * 0.25, height * (0.2 + 0.6 * i / Math.max(1, count - 1)), 6, 0, 2 * Math.PI);
+    ctx.fill();
     slices[String(i)] = canvas.toDataURL("image/png").split(",")[1];
   }
   return slices;
@@ -1290,9 +1333,6 @@ export function createFakeService() {
     resolveViewerLink: async (context, target) => {
       log("resolveViewerLink", target);
       await new Promise((resolve) => setTimeout(resolve, 300));
-      if (target.tomoTable)
-        return { handled: true, viewer: "table", context: { ...context, outputName: `Linked ${target.tomoTable}` },
-                 table: { ...fakeTomogramsTable(target.tomoTable), initialAction: undefined } };
       return { handled: true, viewer: "table", context: { ...context, outputName: `Linked classes ${target.it}` },
                table: fakeClasses3DTable(target.it) };
     },
@@ -1339,6 +1379,8 @@ export function createFakeService() {
         return { kind: "imageSlider", layout: "volume", title: `Class ${request.rowData?.classId}`,
                  dimensions: [k, k, k], voxelSize: FAKE_MAP_ANGPIX, density: fakeMap(k) };
       }
+      if (request.actionId === "scores-plot")
+        return fakePlot(`Scores — ${name}`, "Score", (a) => 0.5 - a / 400);
       if (request.actionId === "ts-view") {
         // Other grid layouts with ?gridLayout=cols|rows|span-top|span-bottom|span-left|span-right
         const layout = new URLSearchParams(location.search).get("gridLayout") ?? "2x2";
@@ -1373,11 +1415,11 @@ export function createFakeService() {
         }
         if (new URLSearchParams(location.search).get("tomoTable") === "scores") {
           // ?tomoTable=scores: a tomogram and the score map of its picking in
-          // a linked grid (as EMhub's PickingScoresView): the position chosen
-          // in one is shown in the other
+          // a linked grid (as EMhub's picking_scores.with_score_map): the
+          // position chosen in one is shown in the other
           // The score map is an optional cell, loaded when the user opens
           // it (FAKE_SCORE_MAP_PATH, below)
-          return { kind: "grid", title: `Picking scores — ${name}`, layout: "cols", linked: true,
+          return { kind: "grid", title: `Tomogram — ${name}`, layout: "cols", linked: true,
                    cells: { left: { ...fakeLinkedVolume("Tomogram", name), title: "Tomogram" } },
                    optional: { right: { label: "Open score map", title: "Score map",
                                         source: { path: FAKE_SCORE_MAP_PATH, payload: { name } } } } };

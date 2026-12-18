@@ -16,7 +16,7 @@ with `?tomoTable` in the url to get a fake Tomograms table viewer with the
 Selected column, Create subset and the TS / Tomogram icon column; its tilt-series icon opens a fake `2x2`
 grid, with `&gridLayout=<layout>` for the other layouts; `?tomoTable=coords`
 gives a TomoCoordinates table whose tomogram icon shows particles on the
-slices; `?tomoTable=scores` shows the tomogram in a `linked` `cols` grid with a fake score map as an `optional` cell ("Open score map": loaded then, at the place of the tomogram; a position or zoom chosen in one is shown in the other); the `coords` and `scores` tables link to each other (toolbar "Analyze Results" / "Tomograms table", `resolveViewerLink` with `target.tomoTable`), to try the checkbox edits carried over a link (Create subset only in the coordinates one); the Tomograms table has the edit action "Extract coordinates" with a `wizard`; `?classesTable` a fake 3D classes table with its iterations in the Iteration select (`loadTableViewerVariant`), a fake `Analyze Results` link in its toolbar (`resolveViewerLink`: the classes of the next iteration), the Selected column, Create subset and the gallery (`table.gallery`); `?compareTable` (`=self` for duplicates) a fake Coordinates Distances job view (Distance select, tomogram panes with particle sets recomputed at another distance by `fakeDataRequest`, the dev page's DataLoader transport); `?outputPrefix` gives the outputs a label prefix, `Out01`... for
+slices; `?tomoTable=scores` gives the TomoCoordinates table of a template matching job: the Metadata column as an icon, the score columns, the View column with three icons (tilt series, tomogram, Scores: a fake plot), the tomogram in a `linked` `cols` grid with a fake score map as an `optional` cell ("Open score map": loaded then, at the place of the tomogram; a position or zoom chosen in one is shown in the other; grey ramps shown with a `colorScale`), and Create subset as a menu: "Particles of the selected tomograms" (`requiresChanges`: greyed until a row is unchecked) and "Another score cut-off…" (a `wizard` with `selectionParam: "tomo_names"`: the fake result shows the params it got); `?classesTable` a fake 3D classes table with its iterations in the Iteration select (`loadTableViewerVariant`), a fake `Analyze Results` link in its toolbar (`resolveViewerLink`: the classes of the next iteration), the Selected column, Create subset and the gallery (`table.gallery`); `?compareTable` (`=self` for duplicates) a fake Coordinates Distances job view (Distance select, tomogram panes with particle sets recomputed at another distance by `fakeDataRequest`, the dev page's DataLoader transport); `?outputPrefix` gives the outputs a label prefix, `Out01`... for
 all but the first output of each protocol). Actions take 0.7 s there, to show the pane's loading state. Update
 it when the contract changes.
 
@@ -204,43 +204,6 @@ a job view value may end with `:<option>`, `loadTableViewerVariant` of a
 each in the group of the set it decides (`recompute.inputs[].set`; the edge
 one is a `margin`, drawn over the tomogram; `/api/fetch_coordinates_compare_sets`
 `{root, job, tomoName, distance, edge}` answering `{coordinates: {set, sets}}`).
-`PickingScoresView` (`picking-scores`, label `Analyze Results`, of `emw-pytom`,
-`emw-pytme` and `emw-extract-coordinates`, also while they run;
-`emhub/data/processing/picking_scores.py`): a row per tomogram (particles,
-highest / median / lowest score, whether its score map is there) with two
-icon actions: `tomo-view` (default) a linked `cols` grid with the tomogram
-(its mask and particles) alone and, as an `optional` cell ("Open score
-map", when the tomogram has one), the score map of the matching (the
-correlation of the template; the `scores.mrc` of PyTom or, for pyTME, an MRC
-copy of the scores of its pickle written the first time under
-`.emhub/score_maps`, the last 4 kept), built only when it is opened: its
-`source` is `job_views.job_view_pane_source` (`/api/resolve_table_view_pane`
-with the view value and the action `score-map`, which is no action of the
-table); and `scores-plot` the scores of its particles from the highest, with
-the cut-off of the job in that tomogram as a line at its score (the
-cut-off of the job is the one of its params or, when its particles go under
-it, the one they show, emwrap's `score_maps.used_cutoff`: the table title
-and the plot then say "about 10 false positives", and the wizard of its
-`extract-coordinates` action starts there, e.g. a cut-off set by the
-launcher of the program; a tomogram whose particles still go under it
-shows the score of its lowest one, "Cut-off used: about ...") and as many
-peaks again
-under the particles (the peaks are found for the plot when they were not
-yet, and kept; `hovertemplate`s, so the hover is not cut). The score map is
-a plain view beside the tomogram: only its Slices, no particles, the select
-tool always on without its button, only the Display button
-(`viewerConfig.tools`: `select: "always"`, `ruler`, `particles`, `invert`,
-`denoise`, `help` false), so its sections are at the same place and size as
-those of the tomogram. It has one grey scale (`value_range`: from the
-median of the map to its highest particle), a short `note` with that scale
-(in its toolbar) and the score under the cross (`value`, label `Score`). The score maps of an
-`emw-extract-coordinates` job are those of the picking job its coordinates
-come from. Its edit action `extract-coordinates` has the `wizard` of
-`emw-extract-coordinates` (`score_cutoff`, with the job's coordinates and
-cut-off as params): the host sends its values (`false_positives`,
-`min_score`, `max_particles`, `particle_diameter`, `gpus`) to
-`/api/create_extract_coordinates`, that launches the job in the queue of
-the picking job (`gpus` 1 for PyTom).
 The job registers no output node: this view is its only output. It returns `viewer: "volume"` for `Volume` and `VolumeMask` outputs
 (`.mrc`) with `source` = `/api/get_volume_viewer` `{root, path,
 pointerClass}` (`build_volume_output_pane_content`, `MAP_VIEWER_CONFIG` as
@@ -350,18 +313,6 @@ table: TableViewerData = {
     classification) has the link `Analyze Results`
     (`api_viewers.analyze_results_link`, shared with the Classes3D table),
     at the row of the iteration of the map (`relion_iterations.map_optimiser`).
-  - The TomoCoordinates table of a template matching job (`emw-pytom`,
-    `emw-pytme`) or of an `emw-extract-coordinates` job has the link
-    `Analyze Results` to its `PickingScoresView`
-    (`api_viewers.picking_scores_link`, by the job type of the folder of
-    the `optimisation_set.star`), and that view the link `Tomograms table`
-    back to it (target `TomoCoordinates`, the `optimisation_set.star` of
-    the job). The view has the same `include` column ("Selected", boolean
-    edits, the tomogram names as row ids) as the host adds to the
-    TomoCoordinates table, so the tomograms unchecked while looking at
-    their results are unchecked in the coordinates table, where `Create
-    subset` is (the view itself has no subset action; its `Extract
-    coordinates` ignores the edits).
 - `selectAll` (boolean edit of an All row, e.g. the first row of the
   Classes3D table in EMhub's Selected column): its checkbox is checked
   when every other row with that edit (not disabled) is, and clicking it
@@ -581,7 +532,8 @@ EMhub's adapter (`adaptTableViewData` in `project_widget_svc.html`):
 - copies `row.cells` to `row.data` (sent back to `resolve_table_view_pane`
   as `row.cells`);
 - renames the server's `metadata` action to `star-metadata` and maps it back
-  (from when emflow reserved `metadata`; no longer needed, but harmless);
+  (from when emflow reserved `metadata`; no longer needed, but harmless),
+  also in the actions of the cells (`cellContexts`);
 - for `TiltSeries`, `TiltSeriesAligned`, `Tomograms` and `TomoCoordinates`
   the server sends the columns Tomo name, Metadata, (TomoCoordinates only:
   **Coordinates**, `nCoords`) and **TS / Tomogram** (`tsTomo`); Tomo name
@@ -593,6 +545,50 @@ EMhub's adapter (`adaptTableViewData` in `project_widget_svc.html`):
   slices, with the row's particle `coordinates` for TomoCoordinates). The
   plots are in the grid, so these rows have no row actions (spec
   `hide_row_actions` in `api_viewers.py`);
+- the TomoCoordinates table of a template matching job (`emw-pytom`,
+  `emw-pytme`), of an `emw-extract-coordinates` job or of a subset of them
+  (`emw-subset-particles`; `picking_scores.picking_scores_of`, by the jobs
+  the coordinates come from, emwrap's `PickingJob.jobChain`) has more
+  (`emhub/data/processing/picking_scores.py`, `extend_coordinates_table`;
+  these jobs have no Analyze Results view): the columns **Max score**,
+  **Median score** and **Min score** of the particles of each tomogram
+  after Coordinates; the Metadata column is an icon (`metadata`, a
+  per-row action of the cell, whose value is empty: the name of the STAR
+  file gives its room to the scores); the icons column is **View**, with a
+  third icon `scores-plot` (`scores`) for the tomograms with particles; the
+  columns but Tomo name have a width (the table scrolls sideways before
+  the name is squeezed out); the title has the number of particles, the
+  program and the cut-off. `tomo-view` is a linked `cols` grid with the
+  tomogram pane (its mask and particles, as in any coordinates table)
+  alone and, as an `optional` cell ("Open score map", when the tomogram
+  has one), the score map of the matching (the correlation of the
+  template; the `scores.mrc` of PyTom or, for pyTME, an MRC copy of the
+  scores of its pickle written the first time under `.emhub/score_maps`,
+  the last 4 kept), built only when it is opened: its `source` is
+  `picking_scores.score_map_source` (`/api/resolve_table_view_pane` with
+  the set and the action `score-map`, which is no action of the table).
+  `scores-plot`: the scores of its particles from the highest, with the
+  cut-off of the job in that tomogram as a line at its score (the cut-off
+  of the job is the one of its params or, when its particles go under it,
+  the one they show, emwrap's `score_maps.used_cutoff`: the table title
+  and the plot then say "about 10 false positives", and the wizard starts
+  there, e.g. a cut-off set by the launcher of the program; a tomogram
+  whose particles still go under it shows the score of its lowest one,
+  "Cut-off used: about ...") and as many peaks again under the particles
+  (not for a subset that left particles of the tomogram out; the peaks are
+  found for the plot when they were not yet, and kept; `hovertemplate`s,
+  so the hover is not cut). The score map is a plain view beside the
+  tomogram: only its Slices, no particles, the select tool always on
+  without its button, only the Display button (`viewerConfig.tools`:
+  `select: "always"`, `ruler`, `particles`, `invert`, `denoise`, `help`
+  false), so its sections are at the same place and size as those of the
+  tomogram. It has one scale for all its slices (`value_range`: from the
+  median of the map to its highest particle) shown in colors
+  (`colorScale`, `SCORE_MAP_COLORS`: dark blue, blue, cyan, yellow, red;
+  its legend in the toolbar) and the score under the cross (`value`, label
+  `Score`). The score maps, the cut-off and the kept params of a subset or
+  of an `emw-extract-coordinates` job are those of the jobs its
+  coordinates come from. Create subset there: see `editActions` above;
 - for tilt-series / tomogram / TomoCoordinates / TomoParticles tables adds a
   **Selected** boolean column (id `include`, merged into the row's
   `cellContexts`) and a **Create subset** edit action, executed with
