@@ -19,7 +19,10 @@ import {
     Tooltip,
     Typography,
 } from "@mui/material";
-import { ChevronDown, ChevronRight, LayoutGrid, MoreHorizontal, Search, Table2 } from "lucide-react";
+import {
+    ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, Maximize2, Minimize2, MoreHorizontal, Search, Table2,
+} from "lucide-react";
+import { ESCAPE_OWNER_ATTR, ViewerExpandedContext } from "./ViewerExpandedContext";
 import { useProjectRefresh } from "@/context/ProjectRefreshContext";
 import { TableValuesContext } from "./TableValuesContext";
 import {
@@ -604,6 +607,46 @@ export default function TableViewerPane({
         // handleAction only depends on the context and the service
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [table]);
+
+    // The viewer over the whole browser window (all its cells, e.g. a
+    // tomogram and its score map side by side), with the previous and the
+    // next row from there
+    const [paneFull, setPaneFull] = useState(false);
+    useEffect(() => {
+        if (!paneFull) return undefined;
+        // Captured: Esc leaves the full screen and does not reach a dialog
+        // around it; an expanded viewer or an open panel inside takes it first
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== "Escape" || document.querySelector(`[${ESCAPE_OWNER_ATTR}]`)) return;
+            e.stopPropagation();
+            e.preventDefault();
+            setPaneFull(false);
+        };
+        document.addEventListener("keydown", onKey, true);
+        return () => document.removeEventListener("keydown", onKey, true);
+    }, [paneFull]);
+    // The rows before and after the one of the viewer, as the table shows
+    // them (search, sort), that have its action
+    const paneSteps = (() => {
+        if (!activePane?.row) return null;
+        const { action, columnId, row } = activePane;
+        const index = filteredRows.findIndex((r) => r.id === row.id);
+        if (index < 0) return null;
+        const find = (step: 1 | -1) => {
+            for (let j = index + step; j >= 0 && j < filteredRows.length; j += step) {
+                const found = findInitialAction(table, {
+                    rowId: filteredRows[j].id, actionId: action.id, columnId });
+                if (found) return found;
+            }
+            return null;
+        };
+        return { index, total: filteredRows.length, previous: find(-1), next: find(1) };
+    })();
+    const stepPane = (found: NonNullable<ReturnType<typeof findInitialAction>> | null) => {
+        if (!found) return;
+        setSelectedRowId(found.row.id);
+        void handleAction(found.action, found.row, found.columnId, found.cellContext);
+    };
 
     const handleEditAction = async (
         action: TableViewerEditAction,
@@ -1664,6 +1707,7 @@ export default function TableViewerPane({
 
     return (
         <TableValuesContext.Provider value={variants?.template ? applyPaneValues : null}>
+        <ViewerExpandedContext.Provider value={paneFull}>
         <Box
             sx={{
                 display: "grid",
@@ -2714,6 +2758,11 @@ export default function TableViewerPane({
                     display: "flex",
                     flexDirection: "column",
                     backgroundColor: "var(--emf-slate-50)",
+                    // Full screen: over the whole browser window (as an
+                    // expanded VolumeViewer, just under it)
+                    ...(paneFull
+                        ? { position: "fixed", inset: 0, zIndex: 2999 }
+                        : {}),
                 }}
             >
                 <Box
@@ -2733,6 +2782,11 @@ export default function TableViewerPane({
                 >
                     <Typography
                         sx={{
+                            flex: 1,
+                            minWidth: 0,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
                             fontSize: "0.78rem",
                             fontWeight: 700,
                             color: "var(--emf-slate-700)",
@@ -2742,6 +2796,60 @@ export default function TableViewerPane({
                             ? activePane.content.title ?? activePane.action.label
                             : "Viewer"}
                     </Typography>
+                    {/* The previous / next row in the same viewer, and the
+                        viewer over the whole window */}
+                    {activePane?.kind === "action" && paneSteps && (paneSteps.previous || paneSteps.next) ? (
+                        <Box sx={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
+                            <Tooltip title={paneSteps.previous ? `Previous: ${String(paneSteps.previous.row.id)}` : ""}>
+                                <span>
+                                    <IconButton
+                                        size="small"
+                                        aria-label="Previous row"
+                                        disabled={!paneSteps.previous || paneLoading}
+                                        onClick={() => stepPane(paneSteps.previous)}
+                                        sx={{ color: "var(--emf-slate-600)" }}
+                                    >
+                                        <ChevronLeft size={18} />
+                                    </IconButton>
+                                </span>
+                            </Tooltip>
+                            <Typography
+                                sx={{
+                                    fontSize: "0.72rem",
+                                    color: "var(--emf-slate-500)",
+                                    fontVariantNumeric: "tabular-nums",
+                                    whiteSpace: "nowrap",
+                                }}
+                            >
+                                {paneSteps.index + 1} / {paneSteps.total}
+                            </Typography>
+                            <Tooltip title={paneSteps.next ? `Next: ${String(paneSteps.next.row.id)}` : ""}>
+                                <span>
+                                    <IconButton
+                                        size="small"
+                                        aria-label="Next row"
+                                        disabled={!paneSteps.next || paneLoading}
+                                        onClick={() => stepPane(paneSteps.next)}
+                                        sx={{ color: "var(--emf-slate-600)" }}
+                                    >
+                                        <ChevronRight size={18} />
+                                    </IconButton>
+                                </span>
+                            </Tooltip>
+                        </Box>
+                    ) : null}
+                    {activePane?.kind === "action" ? (
+                        <Tooltip title={paneFull ? "Back to the table (Esc)" : "Full screen"}>
+                            <IconButton
+                                size="small"
+                                aria-label={paneFull ? "Exit full screen" : "Full screen"}
+                                onClick={() => setPaneFull((v) => !v)}
+                                sx={{ flexShrink: 0, color: "var(--emf-slate-600)" }}
+                            >
+                                {paneFull ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                            </IconButton>
+                        </Tooltip>
+                    ) : null}
 
                 </Box>
 
@@ -2936,6 +3044,7 @@ export default function TableViewerPane({
                 onCommand={handleSelectionCommand}
             />
         </Box >
+        </ViewerExpandedContext.Provider>
         </TableValuesContext.Provider>
     );
 }

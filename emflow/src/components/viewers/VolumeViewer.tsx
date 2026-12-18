@@ -82,6 +82,7 @@ import {
 } from "lucide-react";
 import styles from "./VolumeViewer.module.css";
 import { useDataLoader, useLoad } from "@/data/DataLoaderContext";
+import { ESCAPE_OWNER_ATTR, ViewerExpandedContext } from "./ViewerExpandedContext";
 import VolumeSlices, {
   type HistoryEntry,
   type Mode,
@@ -763,6 +764,9 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       props.initialTab && tabsCfg[props.initialTab] ? props.initialTab : shownTabs[0] ?? "slices");
     // Expanded over the whole browser window (not the Fullscreen API)
     const [full, setFull] = useState(false);
+    // Its container is (e.g. the pane of a table in full screen): the
+    // viewer takes all the room it is given there, with no size cap
+    const roomy = useContext(ViewerExpandedContext);
     const [built3d, setBuilt3d] = useState(tab === "view3d");
     const [builtIso, setBuiltIso] = useState(tab === "volume3d");
     // Timing of the density (debug line)
@@ -1489,7 +1493,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     // Screen px per voxel of the sections
     const scale = useMemo(() => {
       const availW = Math.max(60, box.width - 40);
-      const cap = full ? Infinity : viewSize / Math.max(X, Y);
+      const cap = full || roomy ? Infinity : viewSize / Math.max(X, Y);
       // The Y and Z sections, or the Z section under the smallest zoom view
       // when the Y section (as high as the volume is thick) is lower than it.
       // In a very short container the sections keep a usable size (the
@@ -1502,7 +1506,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       return Math.max(0.05, Math.min(cap, byHeight, byWidth));
       // avail reads box and extra
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [box, full, viewSize, X, Y, Z, extra.slices, zoomNeed, zoomCorner]);
+    }, [box, full, roomy, viewSize, X, Y, Z, extra.slices, zoomNeed, zoomCorner]);
     // 3D planes: the scene and its controls beside it. As expanded, the
     // scene takes all the room (no height cap, up to 1.4 times as wide as
     // high), as the Slices do
@@ -2115,7 +2119,10 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     const tabs = shownTabs.map((t) => [t, TAB_LABELS[t]] as const);
 
     return (
-      <div ref={rootRef} className={rootClass} style={fillHeight && !full ? { height: "100%" } : undefined}>
+      <div ref={rootRef} className={rootClass} style={fillHeight && !full ? { height: "100%" } : undefined}
+           // Esc is for this viewer first (see the effect above): a container in full screen waits
+           {...(full || panelOpen || maskOpen || resOpen || overlaysOpen || displayOpen || helpOpen
+             ? { [ESCAPE_OWNER_ATTR]: "" } : {})}>
         {info && <p className={styles.info}>{info}</p>}
         <div className={styles.head}>
           {tabs.length > 1 ? (
