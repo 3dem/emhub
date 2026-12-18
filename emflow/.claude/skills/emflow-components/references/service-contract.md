@@ -367,7 +367,11 @@ table: TableViewerData = {
   denoise, voxels), `slab` (slices averaged around `index`, 1: none; an even
   slab has one more slice below, cut at the box), `levels` (interpolated between those of the two slice
   images around `index`: every slice can be asked, not only those with an
-  image) and `thumbBinning`; answers `{crop: {image
+  image), `thumbBinning` and, from the payload of the pane's `crop` request,
+  `fixedLevels` (a volume with one grey scale for all its slices,
+  `value_range`: the crop maps those levels to black and white as they are,
+  not scaled by the spread of its values, so a zoomed region looks as the
+  slice around it); answers `{crop: {image
   (base64 PNG), x0, y0, w, h (voxels covered), binning (block means to the
   output size), sigma, slab (slices averaged), timing}}` or `{crop: {skipped}}` when the window would
   be too slow to read: an X window needs whole file rows; over 64 MB of them
@@ -379,6 +383,16 @@ table: TableViewerData = {
   keeps no copy of the volume: the file cache is shared by its processes
   and taken back by the system when needed. Only a larger volume is
   skipped).
+  A volume whose values are read (e.g. a score map) is sent with one grey
+  scale for all its slices (`build_volume_viewer_pane_content(...,
+  value_range=[low, high])`: every slice has those `levels`), a `note`
+  (a short text about the volume, on one line of the Slices toolbar after
+  its buttons, cut when it does not fit and whole in its tooltip, so the
+  viewer is as high as one without it beside it) and a `value` request
+  `{path, payload, label}` (EMhub: `/api/fetch_volume_value` with `{root,
+  path}`; the viewer adds `x, y, z` and shows `<label> <value>` in its
+  readout, after the position: the value of the voxel under its cross;
+  answers `{voxel: {value}}`, null outside the volume).
   The crop keeps the thumbnail's contrast (its levels, scaled by the ratio
   of the spread of the crop to the window binned as the thumbnail). Z
   sections are kept in server memory (≤ 512 MB) after the first crop; the
@@ -430,7 +444,15 @@ table: TableViewerData = {
   A plotly figure with its own `layout.title` keeps it, its margins and font
   in grid cells. Plot titles may be strings or `{text}`.
 - `grid` (`table-viewer-grid.tsx`) shows up to 4 panes in a 2 x 2 grid:
-  `{kind: "grid", title?, layout, cells: {slot: paneContent}}`. The layout
+  `{kind: "grid", title?, layout, cells: {slot: paneContent}, linked?, optional?}`
+  (`linked`: the volume viewers of the cells show the same place, position
+  and zoom, for volumes on the same grid, e.g. a tomogram and its score map;
+  `optional: {slot: {label, title?, source: {path, payload}}}`: cells shown
+  only when the user opens them with the button `label` in the header of
+  the first cell, their content loaded then from `source`, which answers a
+  pane content or `{paneContent}`; they have a close button, stay open for
+  the next rows, and until then the grid has the other cells only, in
+  `cols` and `rows`). The layout
   names the slots: `2x2` (topLeft, topRight, bottomLeft, bottomRight),
   `cols` (left, right), `rows` (top, bottom), `span-top` (top over both
   columns, bottomLeft, bottomRight), `span-bottom` (topLeft, topRight,

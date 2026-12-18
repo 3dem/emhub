@@ -267,6 +267,8 @@ export default function TableViewerPane({
     // Kept across rows, so the same grid pane stays expanded
     const [gridExpandedSlot, setGridExpandedSlot] =
         useState<TableViewerGridSlot | null>(null);
+    // ... and the optional cells opened (e.g. the score map of a tomogram)
+    const [gridOpenSlots, setGridOpenSlots] = useState<TableViewerGridSlot[]>([]);
     // The viewer being resolved; only the last request updates the pane
     const [paneLoading, setPaneLoading] = useState(false);
     const paneRequestRef = useRef(0);
@@ -2759,6 +2761,8 @@ export default function TableViewerPane({
                                 content={activePane.content}
                                 expandedSlot={gridExpandedSlot}
                                 onExpandedSlotChange={setGridExpandedSlot}
+                                openSlots={gridOpenSlots}
+                                onOpenSlotsChange={setGridOpenSlots}
                             />
                         ) : isGenericTableViewerContent(activePane.content) ? (
                             <TableViewerContent

@@ -89,6 +89,7 @@ import VolumeSlices, {
   type SliceDrawing,
   type SliceMask,
   type VolumeSlicesHandle,
+  type ZoomWindow,
 } from "./volume/VolumeSlices";
 import { VolumeScene3D, type ParticleDraw, type SceneState } from "./volume/VolumeScene3D";
 import ParticlesPanel, { type ParticleOptions } from "./volume/ParticlesPanel";
@@ -279,7 +280,9 @@ export type VolumeViewerConfig = {
    * denoise, volume, box and background are options of the Display (eye)
    * panel of each tab: the eye is hidden when a tab has none of them. */
   tools?: {
-    select?: boolean;
+    /** "always": the select tool is always the active one and has no button
+     * (a viewer with no other tool, e.g. one that follows another). */
+    select?: boolean | "always";
     ruler?: boolean;
     zoom?: boolean;
     pan?: boolean;
@@ -298,8 +301,14 @@ export type VolumeViewerConfig = {
     /** Show / hide the box outline and the background color (3D tabs). */
     box?: boolean;
     background?: boolean;
+    /** The help button of the Slices (true). */
+    help?: boolean;
   };
   initialTool?: Mode;
+  /** A short note in the toolbar of the Slices, after its buttons (e.g. the
+   * grey scale of a score map): on one line, cut when it does not fit,
+   * whole in its tooltip. */
+  note?: string;
   defaults?: VolumeViewerDefaults;
   /** Slices: show the slice of the position, not the nearest slice image
    * (false; needs the crops: the slices without an image are read by the
@@ -361,6 +370,9 @@ export type VolumeViewerProps = VolumeViewerConfig & {
   height?: "fill" | "window";
   /** Called when the user changes the position (click, slider, particle). */
   onSelect?: (p: Vec3) => void;
+  /** Slices: called with the window of the Z section (voxels) when the user
+   * zooms or moves the view (with linkedZoom). */
+  onZoomWindow?: (win: ZoomWindow) => void;
   /** Called with the mask options when they change (and once at first). */
   onMaskChange?: (mask: VolumeMaskState) => void;
   /** Contours and lamella borders drawn in the Slices tab (see
@@ -403,6 +415,9 @@ export type VolumeViewerHandle = {
   getPosition: () => Vec3;
   setPosition: (p: Partial<Vec3>) => void;
   setTool: (tool: Mode) => void;
+  /** Slices: show this window of the Z section (voxels), e.g. the one of
+   * another viewer of the same grid (see onZoomWindow). */
+  setZoomWindow: (win: ZoomWindow) => void;
 };
 
 const MODES: Exclude<Mode, null>[] = ["select", "ruler", "pan", "contour", "border", "move", "pick"];
@@ -656,8 +671,9 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       volume3d: Boolean(volume.density) && props.tabs?.volume3d !== false,
     };
     const toolsCfg = {
-      select: true, ruler: true, pan: true, particles: "auto" as boolean | "auto",
+      select: true as boolean | "always", ruler: true, pan: true, particles: "auto" as boolean | "auto",
       volume: true, invert: true, lines: true, crosshair: true, denoise: true, box: true, background: true,
+      help: true,
       slab: Boolean(props.everySlice), contrast: true,
       ...props.tools,
       // Only for a host that keeps the drawing
@@ -682,6 +698,8 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     const particles = hasParticles ? P : null;
     const hasTemplate = Boolean(hasParticles && P?.template?.faces?.length && vs?.x);
     const allowed = MODES.filter((t) => toolsCfg[t]);
+    // Select is the tool, with no button to leave it
+    const selectAlways = toolsCfg.select === "always";
 
     /* ---------- state ---------- */
     const [pos, setPosState] = useState<Vec3>(() => ({
@@ -1010,15 +1028,16 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       setPos({ x: clampVox(dim, "x", P.x[i]), y: clampVox(dim, "y", P.y[i]), z: clampVox(dim, "z", P.z[i]) }, true);
     }, [P, dim, setPos]);
     const setTool = useCallback((t: Mode) => {
-      setMode((m) => (t && allowed.includes(t) && t !== m ? t : null));
+      setMode((m) => (t && allowed.includes(t) && t !== m ? t : selectAlways ? "select" : null));
       // allowed only changes with the config
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [allowed.join()]);
+    }, [allowed.join(), selectAlways]);
 
     useImperativeHandle(ref, () => ({
       getPosition: () => ({ ...posRef.current }),
       setPosition: (p) => setPos(p, false),
       setTool,
+      setZoomWindow: (win) => slicesRef.current?.setZoomWindow(win),
     }), [setPos, setTool]);
 
     // Iterations of the map (a Relion class at every iteration of its job):
@@ -1226,6 +1245,23 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         return loader.image(c.image).then((image) => ({ image, x0: c.x0, y0: c.y0, w: c.w, h: c.h, binning: c.binning || 1 }));
       });
     }, [cropSrc, loader, volume.levels, keys]);
+    // The value of the voxel under the cross (when the host sends its
+    // request: e.g. the score, in a score map), once the position settles
+    const valueSrc = volume.value ?? null;
+    const [voxel, setVoxel] = useState<{ key: string; value: number | null } | null>(null);
+    const voxelKey = `${pos.x},${pos.y},${pos.z}`;
+    useEffect(() => {
+      if (!valueSrc) return undefined;
+      let alive = true;
+      const [x, y, z] = voxelKey.split(",").map(Number);
+      const t = window.setTimeout(() => {
+        loader.load<any>(valueSrc.path, { ...valueSrc.payload, x, y, z })
+          .then((res) => (res?.voxel ?? res)?.value)
+          .catch(() => null)
+          .then((v) => { if (alive) setVoxel({ key: voxelKey, value: typeof v === "number" ? v : null }); });
+      }, ZOOM_SETTLE_MS);
+      return () => { alive = false; window.clearTimeout(t); };
+    }, [valueSrc, loader, voxelKey]);
     // Denoise: Gaussian low-pass of the sections (Slices and 3D planes)
     const [filterOn, setFilterOn] = useState(Boolean(defaults.denoise?.on));
     const [filterSigma, setFilterSigma] = useState(defaults.denoise?.sigma || FILTER_SIGMA);
@@ -1645,6 +1681,9 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     // The shown mask's name (e.g. the mask file), after the position
     const maskNote = maskCfg?.label && maskOpts.show
       ? <> &nbsp;·&nbsp; <b>Mask</b> {maskCfg.label}</> : null;
+    // The value under the cross (e.g. the score of a score map), after the position
+    const valueNote = valueSrc && voxel && voxel.key === voxelKey && voxel.value != null
+      ? <> &nbsp;·&nbsp; <b>{valueSrc.label || "Value"}</b> {Number(voxel.value.toPrecision(4))}</> : null;
     // The mask drawing tools: what is drawn, and the hints (smaller, on one line)
     const hint = (text: string) => <span className={styles.outHint}>{text}</span>;
     if (mode === "contour" && props.onDrawing) {
@@ -1665,9 +1704,9 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       readout = meas.length ? <><b>Length</b> {meas[meas.length - 1]}</> : "Ruler: click two points to measure";
     } else if (sel >= 0 && P) {
       const setLabel = sets ? sets.sets[sets.set[sel]]?.label : null;
-      readout = <><b>Particle {sel + 1}/{nPart}</b> ({P.x[sel]}, {P.y[sel]}, {P.z[sel]}){setLabel ? <> · {setLabel}</> : null}</>;
+      readout = <><b>Particle {sel + 1}/{nPart}</b> ({P.x[sel]}, {P.y[sel]}, {P.z[sel]}){setLabel ? <> · {setLabel}</> : null}{valueNote}</>;
     } else if (mode === "select") {
-      readout = <><b>X</b> {pos.x} <b>Y</b> {pos.y} <b>Z</b> {pos.z} &nbsp;·&nbsp; {scaleText(vs)}{maskNote}</>;
+      readout = <><b>X</b> {pos.x} <b>Y</b> {pos.y} <b>Z</b> {pos.z} &nbsp;·&nbsp; {scaleText(vs)}{valueNote}{maskNote}</>;
     } else {
       readout = <>{scaleText(vs)}{maskNote}</>;
     }
@@ -1844,7 +1883,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       </span>
     );
     const modeButton = (t: Exclude<Mode, null>, title: string, icon: ReactNode) =>
-      toolsCfg[t] && <ToolButton title={title} active={mode === t} onClick={() => setTool(t)}>{icon}</ToolButton>;
+      toolsCfg[t] && !(t === "select" && selectAlways) && <ToolButton title={title} active={mode === t} onClick={() => setTool(t)}>{icon}</ToolButton>;
 
     // The Move tool of the 3D planes is no tool on the sections
     const sliceMode: Mode = mode === "pan" ? null : mode;
@@ -1936,7 +1975,8 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
             <Undo2 size={16} />
           </ToolButton>
         )}
-        {sliceHelp}
+        {toolsCfg.help && sliceHelp}
+        {props.note ? <span className={styles.toolbarNote} title={props.note}>{props.note}</span> : null}
       </div>
     );
     const view3dToolbar = (
@@ -2087,7 +2127,13 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
                 </button>
               ))}
             </div>
-          ) : <div style={{ flex: 1 }} />}
+          ) : (
+            // One tab: no tabs, in the room they take (viewers side by side
+            // are as high with them as without)
+            <div className={styles.tabs} style={{ visibility: "hidden" }} aria-hidden>
+              <button type="button" tabIndex={-1} disabled>&nbsp;</button>
+            </div>
+          )}
           <button type="button" className={styles.fullBtn}
                   title={full ? "Back to the page (Esc)" : "Expand to the browser window"}
                   onClick={toggleFull}>
@@ -2148,6 +2194,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
               everySlice={Boolean(props.everySlice)}
               slab={hasSlab ? slab : 1}
               linkedZoom={props.linkedZoom ?? true}
+              onZoomWindow={props.onZoomWindow}
               wheelZoom={props.wheelZoom ?? true}
               contrast={toolsCfg.contrast ? contrast : 1}
               brightness={toolsCfg.contrast ? brightness : 1}

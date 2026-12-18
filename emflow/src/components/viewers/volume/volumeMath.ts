@@ -163,6 +163,10 @@ export type VolumeData = {
   /** Request of the full-resolution crops of the sections (VolumeCrop); the
    * viewer adds a CropRequest to its payload. */
   crop?: DensitySource | null;
+  /** Request of the value of a voxel (the viewer adds x, y, z; answers
+   * `{value}` or `{voxel: {value}}`): the readout shows the value under the
+   * cross with this `label` (e.g. "Score", in a score map). */
+  value?: (DensitySource & { label?: string }) | null;
   /** Request of the iterations of the map (a Relion class at every iteration
    * of its job; answers `{iterations: MapIterations | null}`), to play the
    * 3D volume through them. */
@@ -344,6 +348,7 @@ export function volumeDataFromPane(input: any): VolumeData | null {
     density,
     levels: Object.keys(levels).length ? levels : null,
     crop: axes && pane.crop && pane.crop.path ? pane.crop : null,
+    value: pane.value && pane.value.path ? pane.value : null,
     iterations: pane.iterations && pane.iterations.path ? pane.iterations : null,
   };
 }

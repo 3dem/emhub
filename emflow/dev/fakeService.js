@@ -396,6 +396,7 @@ const withFakeOutputPrefixes = (project) => {
 // outputs with pointerClass "Tomograms" (none in the fake project) or on any
 // output when the page url has ?tomoTable; ?tomoTable=coords gives a
 // TomoCoordinates table (Coordinates column, particles on the tomogram slices)
+// and ?tomoTable=scores the tomogram beside its score map (linked grid)
 const isCoordsTable = () => new URLSearchParams(location.search).get("tomoTable") === "coords";
 const FAKE_NCOORDS = [12, 7, 0];
 // A 3D classes table of one Relion iteration (as EMhub's
@@ -472,6 +473,17 @@ const fakeTomogramsTable = () => ({
 // by the fake DataLoader transport (fakeDataRequest, FAKE_SETS_PATH).
 const compareMode = () => new URLSearchParams(location.search).get("compareTable");
 const FAKE_SETS_PATH = "/fake/coordinates_compare_sets";
+// The value of a voxel of a volume (the score under the cross of a fake score map)
+const FAKE_VALUE_PATH = "/fake/volume_value";
+// The pane of a fake score map (the optional cell of ?tomoTable=scores)
+const FAKE_SCORE_MAP_PATH = "/fake/score_map_pane";
+// A fake volume of the linked grid of ?tomoTable=scores (the tomogram, its score map)
+const fakeLinkedVolume = (what, name) => {
+  const axis = (count, label, w, h) => ({ sliderPrefix: `${label}: `, slices: fakeSlices(count, `${what} ${label}`, w, h) });
+  return { kind: "imageSlider", title: `${what} — ${name}`, layout: "volume",
+           dimensions: [256, 180, 64], initialSlice: 32, voxelSize: 13.48,
+           axes: { x: axis(256, "X", 180, 64), y: axis(180, "Y", 256, 64), z: axis(64, "Z", 256, 180) } };
+};
 const FAKE_COMPARE_ANGPIX = 13.48;
 const FAKE_EDGE_SET = { id: "edge", label: "Near edge", color: "#ff3b30" };
 const FAKE_COMPARE_SELF = [
@@ -603,6 +615,23 @@ export async function fakeDataRequest(path, payload, init) {
   if (path === FAKE_TOMO_PANE_PATH) {
     await new Promise((resolve) => setTimeout(resolve, 300));
     return { paneContent: fakeDrawPane(payload.name, payload.mask) };
+  }
+  if (path === FAKE_SCORE_MAP_PATH) {
+    // As EMhub's score map of a picking job: only its slices, the select
+    // tool always on, a note about its grey scale and the score under the cross
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return { paneContent: {
+      ...fakeLinkedVolume("Score map", payload.name),
+      value: { path: FAKE_VALUE_PATH, payload: {}, label: "Score" },
+      note: "Score: black ≤ 0.25, white ≥ 0.55",
+      viewerConfig: { tabs: { view3d: false, volume3d: false },
+                      tools: { select: "always", ruler: false, particles: false, invert: false, denoise: false, help: false } },
+    } };
+  }
+  if (path === FAKE_VALUE_PATH) {
+    // A fake score of the voxel (as EMhub's fetch_volume_value)
+    const { x, y, z } = payload;
+    return { voxel: { value: Number((0.25 + 0.3 * Math.abs(Math.sin(x / 17) * Math.cos(y / 23) * Math.cos(z / 9))).toFixed(4)) } };
   }
   if (path === FAKE_SETS_PATH) {
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -1204,6 +1233,17 @@ export function createFakeService() {
       if (request.actionId === "tomo-view") {
         if (compareMode() !== null) {
           return fakeComparePane(name, request.rowData?.distance ?? 30, request.rowData?.edgeDistance);
+        }
+        if (new URLSearchParams(location.search).get("tomoTable") === "scores") {
+          // ?tomoTable=scores: a tomogram and the score map of its picking in
+          // a linked grid (as EMhub's PickingScoresView): the position chosen
+          // in one is shown in the other
+          // The score map is an optional cell, loaded when the user opens
+          // it (FAKE_SCORE_MAP_PATH, below)
+          return { kind: "grid", title: `Picking scores — ${name}`, layout: "cols", linked: true,
+                   cells: { left: { ...fakeLinkedVolume("Tomogram", name), title: "Tomogram" } },
+                   optional: { right: { label: "Open score map", title: "Score map",
+                                        source: { path: FAKE_SCORE_MAP_PATH, payload: { name } } } } };
         }
         if (isCoordsTable()) {
           // X/Y/Z volume slices with the particles of this tomogram

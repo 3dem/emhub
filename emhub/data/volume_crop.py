@@ -247,6 +247,19 @@ def _z_section(path, index):
     return a, time.time() - t0
 
 
+def volume_value(path, x, y, z):
+    """ The value of the voxel (x, y, z) of the volume, None outside of it
+    (its Z section is kept in memory: the next values of that section are
+    read at once). """
+    zdim, ydim, xdim = _shape(path)
+    x, y, z = (int(round(float(v))) for v in (x, y, z))
+    if not (0 <= x < xdim and 0 <= y < ydim and 0 <= z < zdim):
+        return None
+    section, _ = _z_section(path, z)
+    value = float(section[y, x])
+    return value if math.isfinite(value) else None
+
+
 def _drop_idle_volume(start=False):
     """ Let go the map of the volume when it was not used for _VOLUME_IDLE
     seconds, else look again later. start: begin to watch it (once: a
@@ -398,14 +411,17 @@ def _read(path, axis, index, h0, h1, v0, v1, slab=1):
 
 
 def volume_crop(path, axis, index, x0, y0, w, h, max_w, max_h,
-                levels=None, sigma=0, thumb_binning=1, slab=1):
+                levels=None, sigma=0, thumb_binning=1, slab=1, fixed_levels=False):
     """ PNG (base64) of the window (x0, y0, w, h) of section `index` of `axis`
     (section voxels: horizontal, vertical; see the module doc), at most
     max_w x max_h pixels. levels: [low, high] mapped to 0 and 255 (the
     thumbnail's, see slice_levels), else the 1-99 percentiles of the window.
     sigma: Gaussian low-pass in voxels (0: none). thumb_binning: voxels per
     pixel of the thumbnail the levels come from. slab: slices averaged around
-    the section (1: none; see slab_range). """
+    the section (1: none; see slab_range). fixed_levels: the levels are
+    values of the volume shown the same everywhere (one grey scale for all
+    its slices, e.g. a score map): they are used as they are, not scaled by
+    the spread of the crop. """
     import PIL.Image
 
     t0 = time.time()
@@ -447,7 +463,9 @@ def volume_crop(path, axis, index, x0, y0, w, h, max_w, max_h,
     tb = max(1, int(round(float(thumb_binning or 1))))
     ref = _block_mean(raw, tb) if tb > 1 and min(raw.shape) >= 2 * tb else raw
     r = float(a.std()) / max(float(ref.std()), 1e-12)
-    if np.isfinite(r) and r > 0:
+    if fixed_levels and levels:
+        pass  # The grey scale of the volume: the same in every crop
+    elif np.isfinite(r) and r > 0:
         mid = 0.5 * (lo + hi)
         lo, hi = mid - (mid - lo) * r, mid + (hi - mid) * r
     u8 = np.clip((a - lo) * (255.0 / max(hi - lo, 1e-12)), 0, 255).astype(np.uint8)

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, FormControlLabel, Slider, Switch, Typography } from "@mui/material";
 import VolumeViewer from "./VolumeViewer";
+import { useLinkedPosition } from "./PositionLink";
 import type {
   TableViewerImageSliderAxis,
   TableViewerImageSliderContent,
@@ -377,6 +378,8 @@ export default function ImageSlider({
     return [];
   }, [content.axes, content.slices, content.sliderPrefix]);
 
+  // In a linked grid, the volume viewer shares its position with the others
+  const linked = useLinkedPosition();
   const useVolumeLayout =
     content.layout === "volume" ||
     (axisEntries.length >= 3 &&
@@ -388,6 +391,8 @@ export default function ImageSlider({
   // A small cell: the viewer takes it (see content.compact)
   const compact = Boolean(content.compact);
   const hasParticles = (content.coordinates?.x.length ?? 0) > 0;
+  // The note of a plain slider goes after the dimensions
+  const lineNote = (!useVolumeLayout && content.note) || undefined;
   const [showParticles, setShowParticles] = useState(true);
 
   useEffect(() => {
@@ -428,9 +433,17 @@ export default function ImageSlider({
             flexShrink: 0,
           }}
         >
-          <Typography variant="caption" color="text.secondary">
+          {/* The note (what the volume is and how it is shown, e.g. a
+              score map) takes no line of its own, so the viewer is as high
+              as one without it beside it: in the toolbar of the volume
+              viewer, or on this line (cut when it does not fit, whole in
+              its tooltip) */}
+          <Typography variant="caption" color="text.secondary"
+                      noWrap={Boolean(lineNote)} title={lineNote}
+                      sx={lineNote ? { flex: "1 1 0", minWidth: 0 } : undefined}>
             Volume dimensions (X × Y × Z): {content.dimensions.join(" × ")}
             {hasParticles ? ` · ${content.coordinates!.x.length} particles` : ""}
+            {lineNote ? ` · ${lineNote}` : ""}
           </Typography>
           {hasParticles && !useVolumeLayout ? (
             <FormControlLabel
@@ -479,7 +492,9 @@ export default function ImageSlider({
           }}
         >
           {/* Linked X/Y/Z sections and 3D view, fitted to the pane */}
-          <VolumeViewer data={content as any} height="fill" {...content.viewerConfig} />
+          <VolumeViewer ref={linked.ref} onSelect={linked.onSelect} onZoomWindow={linked.onZoomWindow}
+                        data={content as any} height="fill" note={content.note}
+                        {...content.viewerConfig} />
         </Box>
       ) : (
         axisEntries.map(([axis, axisContent]) => (

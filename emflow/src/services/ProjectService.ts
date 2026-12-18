@@ -552,6 +552,26 @@ export type TableViewerGridContent = {
   layout: TableViewerGridLayout;
   /** Cell title defaults to the content title. */
   cells: Partial<Record<TableViewerGridSlot, TableViewerPaneContent>>;
+  /** The volume viewers of the cells show the same place (volumes on the
+   * same grid, e.g. a tomogram and the score map of its picking): the
+   * position chosen in one, and the zoom and place of its slices, are set
+   * in the others. */
+  linked?: boolean;
+  /** Cells shown only when the user asks for them: a button with `label`
+   * (e.g. "Open score map") in the header of the first cell opens the
+   * cell, whose content is loaded then from `source` (a request that
+   * answers a pane content, or `{paneContent}`); the cell has a button to
+   * close it. Until then the grid has the other cells only (layouts "cols"
+   * and "rows"; in the others its place stays empty). A cell stays open
+   * for the next rows of the table. */
+  optional?: Partial<Record<TableViewerGridSlot, TableViewerGridOptionalCell>>;
+};
+
+export type TableViewerGridOptionalCell = {
+  label: string;
+  /** Title of the cell (the one of its content by default). */
+  title?: string;
+  source: { path: string; payload?: unknown };
 };
 
 export type TableViewerImageSliderAxis = {
@@ -577,6 +597,15 @@ export type TableViewerImageSliderContent = {
   dimensions?: [number, number, number];
   /** Å per voxel of a volume ([x, y, z] or a single number); needed for correct measurements. */
   voxelSize?: number | number[] | null;
+  /** A short note about the volume (e.g. the grey scale of a score map), on
+   * one line: in the toolbar of the Slices of the volume viewer, after its
+   * buttons (after the dimensions, in a plain slider). Cut when it does not
+   * fit, whole in its tooltip. */
+  note?: string;
+  /** Request of the value of a voxel, `{path, payload, label}` (the viewer
+   * adds x, y, z; answers `{voxel: {value}}`): VolumeViewer shows the value
+   * under its cross with the label (e.g. "Score"). */
+  value?: { path: string; payload?: Record<string, unknown>; label?: string } | null;
   /** VolumeViewer config (tabs, initialTab, tools, initialTool, defaults,
    * viewSize), see VolumeViewerConfig in components/viewers/VolumeViewer.tsx. */
   viewerConfig?: Record<string, unknown>;

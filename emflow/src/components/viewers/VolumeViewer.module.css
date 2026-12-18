@@ -105,6 +105,18 @@
   color: #fff;
 }
 
+/* A note after the buttons: on the line of the toolbar */
+.toolbarNote {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: 6px;
+  font-size: 0.78rem;
+  color: var(--vv-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .sep {
   width: 1px;
   height: 20px;

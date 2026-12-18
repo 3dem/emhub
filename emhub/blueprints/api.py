@@ -1712,8 +1712,9 @@ def fetch_volume_crop():
     Slices tab of emflow's VolumeViewer (see emhub.data.volume_crop).
     attrs: root, path, axis, index, x0, y0, w, h (section voxels), maxW,
     maxH (pixels) and, optional, levels ([low, high]), sigma (voxels),
-    thumbBinning (voxels per pixel of the slice image of the levels) and
-    slab (slices averaged around the section). """
+    thumbBinning (voxels per pixel of the slice image of the levels), slab
+    (slices averaged around the section) and fixedLevels (the levels are
+    the grey scale of the whole volume: used as they are). """
     def _handle(**attrs):
         from emhub.data.volume_crop import CropTooLarge, volume_crop
 
@@ -1728,12 +1729,32 @@ def fetch_volume_crop():
                 attrs.get('maxW') or 1024, attrs.get('maxH') or 1024,
                 levels=attrs.get('levels'), sigma=attrs.get('sigma') or 0,
                 thumb_binning=attrs.get('thumbBinning') or 1,
-                slab=attrs.get('slab') or 1)
+                slab=attrs.get('slab') or 1,
+                fixed_levels=bool(attrs.get('fixedLevels')))
         except CropTooLarge as e:
             # Not an error: the viewer keeps the slice image
             return {'skipped': str(e)}
 
     return _handle_item(_handle, 'crop')
+
+
+@api_bp.route('/fetch_volume_value', methods=['POST'])
+@flask_login.login_required
+def fetch_volume_value():
+    """ The value of a voxel of a volume of a project, for emflow's
+    VolumeViewer (the value under its cross, e.g. the score of a score map;
+    see emhub.data.volume_crop.volume_value). attrs: root, path, x, y, z
+    (voxels). """
+    def _handle(**attrs):
+        from emhub.data.volume_crop import volume_value
+
+        root = _readable_root(attrs['root'])
+        path = project_file_path(root, attrs['path'])
+        if not os.path.exists(path):
+            raise Exception(f"Volume not found: {attrs['path']}")
+        return {'value': volume_value(path, attrs['x'], attrs['y'], attrs['z'])}
+
+    return _handle_item(_handle, 'voxel')
 
 
 @api_bp.route('/fetch_map_iterations', methods=['POST'])
