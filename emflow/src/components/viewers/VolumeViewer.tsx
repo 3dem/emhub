@@ -57,6 +57,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -306,10 +307,14 @@ export type VolumeViewerConfig = {
     help?: boolean;
   };
   initialTool?: Mode;
-  /** A short note in the toolbar of the Slices, after its buttons (e.g. the
-   * grey scale of a score map): on one line, cut when it does not fit,
-   * whole in its tooltip. */
+  /** A short note in the toolbar of the Slices, after its buttons: on one
+   * line, cut when it does not fit, whole in its tooltip. */
   note?: string;
+  /** The section images (grey) in colors: `colors` (#rrggbb) from black to
+   * white, e.g. a score map whose slices have one grey scale. With `low`
+   * and `high` (the values of black and white) the scale is shown in the
+   * toolbar of the Slices, after its buttons, with its `label`. */
+  colorScale?: { colors: string[]; low?: number; high?: number; label?: string } | null;
   defaults?: VolumeViewerDefaults;
   /** Slices: show the slice of the position, not the nearest slice image
    * (false; needs the crops: the slices without an image are read by the
@@ -446,6 +451,23 @@ const VOL_OPACITY = 0.52;
 const VOL_SHARE = 0.2;
 /** Distance (voxels) of the volume drawn near the planes. */
 const VOL_TOLERANCE = 20;
+/** The tables of an SVG feComponentTransfer that turns a grey image into
+ * these colors (#rrggbb, from black to white, at even steps; the values
+ * between them are interpolated). null with fewer than 2 valid colors. */
+function colorTables(colors: string[] | undefined): { r: string; g: string; b: string } | null {
+  const rgb = (colors ?? []).map((c) => /^#([0-9a-f]{6})$/i.exec(c.trim())?.[1]);
+  if (rgb.length < 2 || rgb.some((c) => !c)) return null;
+  const channel = (i: number) =>
+    rgb.map((c) => (parseInt(c!.slice(2 * i, 2 * i + 2), 16) / 255).toFixed(4)).join(" ");
+  return { r: channel(0), g: channel(1), b: channel(2) };
+}
+
+/** A value of a color scale: as short as it reads (0.22, 12, 1.5e-4). */
+function scaleValue(v: number): string {
+  const a = Math.abs(v);
+  return a !== 0 && (a < 0.01 || a >= 10000) ? v.toExponential(1) : String(Number(v.toFixed(2)));
+}
+
 /** Default sigma (voxels) of the low-pass filter of the sections. */
 const FILTER_SIGMA = 1.5;
 const MASK_COLOR = "#5fd38d";
@@ -762,6 +784,10 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     const shownTabs = (["slices", "view3d", "volume3d"] as VolumeViewerTab[]).filter((t) => tabsCfg[t]);
     const [tab, setTab] = useState<VolumeViewerTab>(() =>
       props.initialTab && tabsCfg[props.initialTab] ? props.initialTab : shownTabs[0] ?? "slices");
+    // The section images in colors (colorScale): an SVG filter of this viewer
+    const colorScale = props.colorScale ?? null;
+    const colorTable = useMemo(() => colorTables(colorScale?.colors), [colorScale?.colors]);
+    const colorFilterId = `vv-colors-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
     // Expanded over the whole browser window (not the Fullscreen API)
     const [full, setFull] = useState(false);
     // Its container is (e.g. the pane of a table in full screen): the
@@ -1980,6 +2006,19 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
           </ToolButton>
         )}
         {toolsCfg.help && sliceHelp}
+        {colorTable && colorScale ? (
+          <span className={styles.colorScale}
+                title={`${colorScale.label ?? "Values"}: the colors of the slices`
+                  + (colorScale.low !== undefined && colorScale.high !== undefined
+                    ? `, from ${scaleValue(colorScale.low)} (and under) to ${scaleValue(colorScale.high)} (and over)`
+                    : "")}>
+            {colorScale.label ? <span>{colorScale.label}</span> : null}
+            {colorScale.low !== undefined ? <span>{scaleValue(colorScale.low)}</span> : null}
+            <span className={styles.colorBar}
+                  style={{ backgroundImage: `linear-gradient(to right, ${colorScale.colors.join(", ")})` }} />
+            {colorScale.high !== undefined ? <span>{scaleValue(colorScale.high)}</span> : null}
+          </span>
+        ) : null}
         {props.note ? <span className={styles.toolbarNote} title={props.note}>{props.note}</span> : null}
       </div>
     );
@@ -2113,6 +2152,8 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       toolsCfg.contrast && contrast !== 1 ? `contrast(${contrast})` : "",
       toolsCfg.contrast && brightness !== 1 ? `brightness(${brightness})` : "",
       inverted ? "invert(1)" : "",
+      // The colors last: of the grey values as they are shown
+      colorTable ? `url(#${colorFilterId})` : "",
     ].filter(Boolean).join(" ");
     const rootClass = full ? `${styles.root} ${styles.full}` : styles.root;
     const TAB_LABELS: Record<VolumeViewerTab, string> = { slices: "Slices", view3d: "3D planes", volume3d: "3D volume" };
@@ -2123,6 +2164,18 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
            // Esc is for this viewer first (see the effect above): a container in full screen waits
            {...(full || panelOpen || maskOpen || resOpen || overlaysOpen || displayOpen || helpOpen
              ? { [ESCAPE_OWNER_ATTR]: "" } : {})}>
+        {colorTable && (
+          // The colors of the section images (the last step of their CSS filter)
+          <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden>
+            <filter id={colorFilterId} colorInterpolationFilters="sRGB">
+              <feComponentTransfer>
+                <feFuncR type="table" tableValues={colorTable.r} />
+                <feFuncG type="table" tableValues={colorTable.g} />
+                <feFuncB type="table" tableValues={colorTable.b} />
+              </feComponentTransfer>
+            </filter>
+          </svg>
+        )}
         {info && <p className={styles.info}>{info}</p>}
         <div className={styles.head}>
           {tabs.length > 1 ? (
@@ -2185,6 +2238,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
               setColors={colorSets}
               setShown={shownSets}
               inverted={inverted}
+              colorFilter={colorTable ? `url(#${colorFilterId})` : undefined}
               rulers={rulers}
               mask={sliceMask}
               margin={boxMargin}

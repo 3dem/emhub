@@ -494,6 +494,7 @@ export default function ImageSlider({
           {/* Linked X/Y/Z sections and 3D view, fitted to the pane */}
           <VolumeViewer ref={linked.ref} onSelect={linked.onSelect} onZoomWindow={linked.onZoomWindow}
                         data={content as any} height="fill" note={content.note}
+                        colorScale={content.colorScale}
                         {...content.viewerConfig} />
         </Box>
       ) : (

@@ -117,6 +117,30 @@
   text-overflow: ellipsis;
 }
 
+/* The color scale of the slices: label, lowest value, colors, highest */
+.colorScale {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: 6px;
+  font-size: 0.78rem;
+  color: var(--vv-muted);
+  white-space: nowrap;
+}
+
+.colorBar {
+  flex: 0 1 auto;
+  width: 96px;
+  min-width: 32px;
+  height: 10px;
+  /* An outline that takes no room: under a border the gradient would repeat
+     and show its last colour before the first one. */
+  background-repeat: no-repeat;
+  box-shadow: 0 0 0 1px var(--vv-border);
+  border-radius: 2px;
+}
+
 .sep {
   width: 1px;
   height: 20px;

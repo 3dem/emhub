@@ -1532,6 +1532,7 @@ def build_volume_viewer_pane_content(
 ):
     """ Pane content of a volume of the project for emflow's VolumeViewer.
 
+    value_colors=None,
     slices: X/Y/Z slice images (over the whole volume, X slices upright) for
         its Slices and 3D planes tabs. Without them, the viewer draws the
         slices from the density grid (fine for small maps, e.g. 3D classes).
@@ -1551,6 +1552,10 @@ def build_volume_viewer_pane_content(
     """
     vol_path = _resolve_data_path(root, vol_rel)
     if not vol_path or not os.path.exists(vol_path):
+    value_colors: CSS colors (#rrggbb) of the values of value_range, from
+        the lowest to the highest, instead of black to white: the viewer
+        colors the slices with them and shows the scale (the two values
+        and the label) in its toolbar.
         raise Exception(f'Volume not found: {vol_rel}')
     if not slices and not density:
         raise Exception('A volume pane needs slices or its density')
@@ -1587,6 +1592,11 @@ def build_volume_viewer_pane_content(
         content['note'] = note
     return content
 
+    if value_range and value_colors:
+        low, high = (float(v) for v in value_range)
+        content['colorScale'] = {'colors': list(value_colors), 'low': low, 'high': high}
+        if value_label:
+            content['colorScale']['label'] = value_label
 
 def build_map_pane_content(root, vol_rel, title=None, viewer_config=None,
                            max_size=MAP_MAX_SIZE, iterations=False):

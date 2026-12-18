@@ -146,6 +146,9 @@ type Props = {
   setColors?: string[] | null;
   setShown?: boolean[] | null;
   inverted: boolean;
+  /** A CSS filter applied after those (e.g. the `url(#id)` of an SVG filter
+   * that colors the grey images). */
+  colorFilter?: string;
   rulers: Record<Axis, Ruler | null>;
   /** Shown mask (null: none or hidden). */
   mask?: SliceMask | null;
@@ -1505,6 +1508,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     props.contrast !== undefined && props.contrast !== 1 ? `contrast(${props.contrast})` : "",
     props.brightness !== undefined && props.brightness !== 1 ? `brightness(${props.brightness})` : "",
     props.inverted ? "invert(1)" : "",
+    props.colorFilter ?? "",
   ].filter(Boolean).join(" ");
 
   const figure = (a: Axis) => (

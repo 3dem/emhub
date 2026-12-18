@@ -252,6 +252,15 @@ export type TableViewerAction = {
   link?: TableViewerLinkTarget;
 };
 
+/** Colors of the values of a volume shown as grey slices (see
+ * TableViewerImageSliderContent.colorScale). */
+export type VolumeColorScale = {
+  colors: string[];
+  low?: number;
+  high?: number;
+  label?: string;
+};
+
 export type TableViewerEditAction = {
   id: string;
   label: string;
@@ -613,7 +622,7 @@ export type TableViewerImageSliderContent = {
   dimensions?: [number, number, number];
   /** Å per voxel of a volume ([x, y, z] or a single number); needed for correct measurements. */
   voxelSize?: number | number[] | null;
-  /** A short note about the volume (e.g. the grey scale of a score map), on
+  /** A short note about the volume, on
    * one line: in the toolbar of the Slices of the volume viewer, after its
    * buttons (after the dimensions, in a plain slider). Cut when it does not
    * fit, whole in its tooltip. */
@@ -639,6 +648,12 @@ export type TableViewerImageSliderContent = {
   /** Picking coordinates overlaid on the Z-axis slider. */
   coordinates?: {
     x: number[];
+  /** The slices (grey images, e.g. with one grey scale for the whole volume)
+   * are shown in colors: `colors` (CSS #rrggbb) from black to white. With
+   * `low` and `high` (the values of black and white) and `label`, the
+   * volume viewer shows the scale in the toolbar of its Slices (e.g. the
+   * scores of a score map). */
+  colorScale?: VolumeColorScale | null;
     y: number[];
     z: number[];
     /** [rot, tilt, psi] in degrees per particle (RELION convention). */
