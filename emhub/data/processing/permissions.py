@@ -46,6 +46,36 @@ def share_perms(user, data):
     return perms
 
 
+def share_users(dm, exclude=None):
+    """ The users a project can be shared with, for the pickers: the active
+    ones with an email (but exclude, e.g. the logged user), each with only
+    id, name, email and lab (the name of its PI, the user itself for a PI),
+    sorted by name.
+
+    Sharing matches the emails ignoring the case (share_perms), so accounts
+    whose emails differ only in the case are one user to share with: only
+    one of them is listed, the one with the lower-case email if any, else
+    the oldest (lowest id). """
+    byEmail = {}
+    skip = (getattr(exclude, 'email', None) or '').strip().lower()
+    for u in dm.get_users():
+        if u.status != 'active' or not u.email or u == exclude:
+            continue
+        key = u.email.strip().lower()
+        if key == skip:
+            continue
+        other = byEmail.get(key)
+        if other is None or ((u.email != key, u.id) < (other.email != key, other.id)):
+            byEmail[key] = u
+    users = []
+    for u in byEmail.values():
+        pi = u.get_pi()
+        users.append({'id': u.id, 'name': u.name or '', 'email': u.email,
+                      'lab': (pi.name or '') if pi is not None else ''})
+    users.sort(key=lambda u: (u['name'] or u['email']).lower())
+    return users
+
+
 def entry_shared_editor(user, entry):
     """ True if the entry is shared with the user as 'editor' in its
     share_table ('view-only' sharing only allows to see it). """

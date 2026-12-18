@@ -565,9 +565,6 @@ def register_content(dc):
                         'path': data['processing_path'],
                         'tags': tags,
                         'info': info,
-                        # Who can modify the entry can change its sharing
-                        'can_share': bool(tp.project is not None and
-                                          dc.app.user.can_edit_project(tp.project)),
                     },
                 }
                 data.update(dc.get_data('project_widget', entry_id=tsId, **kwargs))

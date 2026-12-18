@@ -1,20 +1,22 @@
-// Users a project is shared with: a searchable picker of the existing users
-// (name, email and lab; several can be picked without closing the list) and
-// the users picked so far, each with its permission (view-only / editor) and
-// a remove button. Used by CreateTomoProjectDialog ("chips") and
-// ShareProjectDialog ("list"). Without `users` support (no listUsers in the
-// host) the email is typed instead.
+// Users a project is shared with: a searchable list of the existing users
+// (name, email and lab) where the ones it is shared with are ticked (click
+// to add or remove, the list stays open to pick several), and a pill per
+// user with its permission: new users are added as view-only and a click on
+// the pill's permission switches view-only / editor; the pill's x removes
+// the user. Used by CreateTomoProjectDialog (new project and edit).
+// Without `users` support (no listUsers in the host) the email is typed
+// instead.
 import { useMemo, useState } from "react";
 import {
   Autocomplete,
   Box,
   IconButton,
-  MenuItem,
   TextField,
   Tooltip,
   Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
+import CheckIcon from "@mui/icons-material/Check";
 import CloseIcon from "@mui/icons-material/Close";
 
 export type SharePerms = "view-only" | "editor";
@@ -24,101 +26,95 @@ export type TomoShareRow = { user_email: string; user_perms: SharePerms };
 /** A user to share with; lab is the name of its PI. */
 export type ShareUser = { id?: string | number; name: string; email: string; lab?: string };
 
-/** A row of a stored share table, with the user it refers to (if any). */
-export type ShareRowInfo = TomoShareRow & {
-  name?: string;
-  lab?: string;
-  /** "unknown": no user has that email. */
-  user_status?: "active" | "inactive" | "unknown";
-};
-
 export type ShareUsersFieldProps = {
-  rows: ShareRowInfo[];
-  onChange: (rows: ShareRowInfo[]) => void;
+  rows: TomoShareRow[];
+  onChange: (rows: TomoShareRow[]) => void;
   /** Users to pick from: null while loading, undefined to type the email. */
   users?: ShareUser[] | null;
-  /** "chips" (default): the picked users in a wrapping line; "list": a row each. */
-  variant?: "chips" | "list";
   disabled?: boolean;
   autoFocus?: boolean;
 };
 
 const lower = (s: string) => s.trim().toLowerCase();
 
-const PERMS: SharePerms[] = ["view-only", "editor"];
+/** Permission of the users just added: changed from their pill. */
+const NEW_PERMS: SharePerms = "view-only";
 
-function PermsSelect({ value, onChange, label, disabled, width = 130 }: {
-  value: SharePerms; onChange: (v: SharePerms) => void; label: string; disabled?: boolean; width?: number;
-}) {
-  return (
-    <TextField select size="small" value={value} disabled={disabled} sx={{ width, flexShrink: 0 }}
-               inputProps={{ "aria-label": label }}
-               onChange={(e) => onChange(e.target.value as SharePerms)}>
-      {PERMS.map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>)}
-    </TextField>
-  );
-}
+const SHARE_PERMS: SharePerms[] = ["view-only", "editor"];
 
 export default function ShareUsersField({
-  rows, onChange, users, variant = "chips", disabled, autoFocus,
+  rows, onChange, users: allUsers, disabled, autoFocus,
 }: ShareUsersFieldProps) {
   const [text, setText] = useState("");
-  const [perms, setPerms] = useState<SharePerms>("view-only");
-  const search = users !== undefined;
+  const search = allUsers !== undefined;
+  // One user per email (ignoring the case, as the sharing does): two
+  // accounts with the same email would be ticked and removed together
+  const users = useMemo(() => {
+    if (!allUsers) return allUsers;
+    const seen = new Set<string>();
+    return allUsers.filter((u) => {
+      const key = lower(u.email);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [allUsers]);
 
   const userByEmail = useMemo(
     () => new Map((users ?? []).map((u) => [lower(u.email), u])), [users]);
-  const options = useMemo(() => {
-    const taken = new Set(rows.map((r) => lower(r.user_email)));
-    return (users ?? []).filter((u) => !taken.has(lower(u.email)));
+  // The ticked users: the ones of the rows (a row can also be an email
+  // that is not of a listed user, kept as it is)
+  const picked = useMemo(() => {
+    const emails = new Set(rows.map((r) => lower(r.user_email)));
+    return (users ?? []).filter((u) => emails.has(lower(u.email)));
   }, [users, rows]);
 
-  const add = (emails: string[]) => {
-    const added = emails.map((e) => e.trim()).filter(Boolean);
-    if (!added.length) return;
-    const keys = new Set(added.map(lower));
+  const setPicked = (next: ShareUser[]) => {
+    const emails = new Set(next.map((u) => lower(u.email)));
+    const current = new Set(rows.map((r) => lower(r.user_email)));
     onChange([
-      ...rows.filter((r) => !keys.has(lower(r.user_email))),
-      ...added.map((email) => {
-        const u = userByEmail.get(lower(email));
-        return { user_email: email, user_perms: perms,
-                 ...(u ? { name: u.name, lab: u.lab, user_status: "active" as const } : {}) };
-      }),
+      // Unticked users leave; rows that are not of a listed user stay
+      ...rows.filter((r) => emails.has(lower(r.user_email)) || !userByEmail.has(lower(r.user_email))),
+      ...next.filter((u) => !current.has(lower(u.email)))
+        .map((u) => ({ user_email: u.email, user_perms: NEW_PERMS })),
     ]);
+  };
+  const addTyped = () => {
+    const email = text.trim();
+    if (!email) return;
+    if (!rows.some((r) => lower(r.user_email) === lower(email)))
+      onChange([...rows, { user_email: email, user_perms: NEW_PERMS }]);
     setText("");
   };
-  const setRowPerms = (email: string, p: SharePerms) =>
-    onChange(rows.map((r) => (r.user_email === email ? { ...r, user_perms: p } : r)));
+  const togglePerms = (email: string) =>
+    onChange(rows.map((r) => (r.user_email === email
+      ? { ...r, user_perms: r.user_perms === "editor" ? "view-only" : "editor" } : r)));
   const remove = (email: string) => onChange(rows.filter((r) => r.user_email !== email));
 
-  const rowName = (r: ShareRowInfo) => r.name || userByEmail.get(lower(r.user_email))?.name || r.user_email;
-  const rowLab = (r: ShareRowInfo) => r.lab ?? userByEmail.get(lower(r.user_email))?.lab ?? "";
-  // Only once the users are known: a row without a user is not one of them
-  const rowNote = (r: ShareRowInfo) => {
-    if (r.user_status === "inactive") return "inactive user";
-    if (r.user_status === "unknown") return "not an EMhub user";
-    return "";
-  };
+  const rowName = (r: TomoShareRow) => userByEmail.get(lower(r.user_email))?.name || r.user_email;
+  const rowLab = (r: TomoShareRow) => userByEmail.get(lower(r.user_email))?.lab ?? "";
 
   return (
     <Box>
       <Box sx={{ display: "flex", gap: 1 }}>
         {search ? (
-          <Autocomplete<ShareUser, true>
+          <Autocomplete<ShareUser, true, true>
             multiple
             size="small"
             fullWidth
             disabled={disabled}
             disableCloseOnSelect
-            options={options}
-            value={[]}
+            disableClearable
+            options={users ?? []}
+            value={picked}
             renderTags={() => null}
             inputValue={text}
-            onInputChange={(_e, v, reason) => { if (reason !== "reset") setText(v); }}
-            onChange={(_e, picked) => add(picked.map((u) => u.email))}
+            // The text stays after a pick, to pick several of one search
+            onInputChange={(_e, v, reason) => { if (reason === "input" || reason === "clear") setText(v); }}
+            onChange={(_e, next) => setPicked(next)}
             loading={users === null}
             getOptionLabel={(u) => (u.name ? `${u.name} <${u.email}>` : u.email)}
-            isOptionEqualToValue={(a, b) => a.email === b.email}
+            isOptionEqualToValue={(a, b) => lower(a.email) === lower(b.email)}
             filterOptions={(opts, { inputValue }) => {
               const q = lower(inputValue);
               const hits = q
@@ -128,12 +124,14 @@ export default function ShareUsersField({
               return hits.slice(0, 50);
             }}
             noOptionsText={text.trim() ? "No user matches" : "No users"}
-            renderOption={(props, u) => {
+            renderOption={(props, u, { selected }) => {
               const { key, ...rest } = props as typeof props & { key: string };
               const detail = [u.name ? u.email : "", u.lab && u.lab !== u.name ? `${u.lab} lab` : ""]
                 .filter(Boolean).join(" · ");
               return (
                 <li key={key} {...rest}>
+                  <CheckIcon sx={{ fontSize: 16, mr: 1, flexShrink: 0, color: "primary.main",
+                                   visibility: selected ? "visible" : "hidden" }} />
                   <Box sx={{ minWidth: 0 }}>
                     <Typography sx={{ fontSize: 13 }} noWrap>{u.name || u.email}</Typography>
                     {detail ? (
@@ -145,34 +143,34 @@ export default function ShareUsersField({
             }}
             renderInput={(params) => (
               <TextField {...params} autoFocus={autoFocus} placeholder="Search users by name, email or lab"
+                         // Backspace in the empty box would remove the last user
+                         onKeyDown={(e) => {
+                           if (e.key === "Backspace" && !text)
+                             (e as typeof e & { defaultMuiPrevented?: boolean }).defaultMuiPrevented = true;
+                         }}
                          inputProps={{ ...params.inputProps, "aria-label": "Search users" }} />
             )}
           />
         ) : (
-          <TextField size="small" fullWidth value={text} placeholder="name@stjude.org" disabled={disabled}
-                     autoFocus={autoFocus}
-                     onChange={(e) => setText(e.target.value)}
-                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add([text]); } }}
-                     inputProps={{ "aria-label": "User email" }} />
-        )}
-        <Tooltip title="Permission of the users added next" placement="top">
-          <span>
-            <PermsSelect value={perms} onChange={setPerms} label="Permission" disabled={disabled} />
-          </span>
-        </Tooltip>
-        {search ? null : (
-          <IconButton onClick={() => add([text])} aria-label="Add user" disabled={disabled || !text.trim()}>
-            <AddIcon fontSize="small" />
-          </IconButton>
+          <>
+            <TextField size="small" fullWidth value={text} placeholder="name@stjude.org" disabled={disabled}
+                       autoFocus={autoFocus}
+                       onChange={(e) => setText(e.target.value)}
+                       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTyped(); } }}
+                       inputProps={{ "aria-label": "User email" }} />
+            <IconButton onClick={addTyped} aria-label="Add user" disabled={disabled || !text.trim()}>
+              <AddIcon fontSize="small" />
+            </IconButton>
+          </>
         )}
       </Box>
 
-      {rows.length > 0 && variant === "chips" ? (
+      {rows.length > 0 ? (
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mt: 0.75 }}>
           {rows.map((r) => (
-            <Box key={r.user_email} sx={{ display: "inline-flex", alignItems: "center", gap: 0.5,
-                                           fontSize: 12, px: 1, py: 0.25, borderRadius: 1,
-                                           bgcolor: "action.hover" }}>
+            <Box key={r.user_email} data-share-row={r.user_email}
+                 sx={{ display: "inline-flex", alignItems: "center", gap: 0.5,
+                       fontSize: 12, px: 1, py: 0.25, borderRadius: 1, bgcolor: "action.hover" }}>
               <Tooltip title={[r.user_email, rowLab(r) ? `${rowLab(r)} lab` : ""].filter(Boolean).join(" · ")}>
                 <span>{rowName(r)}</span>
               </Tooltip>
@@ -180,57 +178,34 @@ export default function ShareUsersField({
               <Box component="span"
                    role="button"
                    tabIndex={0}
+                   aria-label={`Permission of ${r.user_email}: ${r.user_perms}`}
                    title="Click to switch view-only / editor"
-                   sx={{ cursor: "pointer", textDecoration: "underline dotted" }}
-                   onClick={() => setRowPerms(r.user_email, r.user_perms === "editor" ? "view-only" : "editor")}>
-                {r.user_perms}
+                   // Both labels share one cell: the width is the same for
+                   // the two permissions, so a switch does not move the pills
+                   sx={{ cursor: "pointer", display: "inline-grid", textAlign: "center",
+                         verticalAlign: "bottom" }}
+                   onClick={() => { if (!disabled) togglePerms(r.user_email); }}
+                   onKeyDown={(e) => {
+                     if (!disabled && (e.key === "Enter" || e.key === " ")) {
+                       e.preventDefault();
+                       togglePerms(r.user_email);
+                     }
+                   }}>
+                {SHARE_PERMS.map((p) => (
+                  <Box key={p} component="span" aria-hidden={p !== r.user_perms}
+                       sx={{ gridArea: "1 / 1", textDecoration: "underline dotted",
+                             fontWeight: p === "editor" ? 600 : 400,
+                             visibility: p === r.user_perms ? "visible" : "hidden" }}>
+                    {p}
+                  </Box>
+                ))}
               </Box>
-              <IconButton size="small" sx={{ p: 0.25 }} aria-label={`Remove ${r.user_email}`}
+              <IconButton size="small" sx={{ p: 0.25 }} aria-label={`Remove ${r.user_email}`} disabled={disabled}
                           onClick={() => remove(r.user_email)}>
                 <CloseIcon sx={{ fontSize: 14 }} />
               </IconButton>
             </Box>
           ))}
-        </Box>
-      ) : null}
-
-      {variant === "list" ? (
-        <Box sx={{ mt: 1.25, maxHeight: 280, overflowY: "auto" }}>
-          {rows.length === 0 ? (
-            <Typography sx={{ fontSize: 13, color: "text.secondary", py: 1 }}>
-              Not shared with anyone yet.
-            </Typography>
-          ) : rows.map((r) => {
-            const name = rowName(r);
-            const detail = [name !== r.user_email ? r.user_email : "",
-                            rowLab(r) && rowLab(r) !== name ? `${rowLab(r)} lab` : "",
-                            rowNote(r)].filter(Boolean).join(" · ");
-            return (
-              <Box key={r.user_email} data-share-row={r.user_email}
-                   sx={{ display: "flex", alignItems: "center", gap: 1, py: 0.5,
-                         borderBottom: "1px solid", borderColor: "divider" }}>
-                <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Typography sx={{ fontSize: 13 }} noWrap>{name}</Typography>
-                  {detail ? (
-                    <Typography sx={{ fontSize: 11, color: rowNote(r) ? "warning.main" : "text.secondary" }} noWrap>
-                      {detail}
-                    </Typography>
-                  ) : null}
-                </Box>
-                <PermsSelect value={r.user_perms} disabled={disabled} width={120}
-                             label={`Permission of ${r.user_email}`}
-                             onChange={(p) => setRowPerms(r.user_email, p)} />
-                <Tooltip title="Stop sharing with this user">
-                  <span>
-                    <IconButton size="small" disabled={disabled} aria-label={`Remove ${r.user_email}`}
-                                onClick={() => remove(r.user_email)}>
-                      <CloseIcon sx={{ fontSize: 16 }} />
-                    </IconButton>
-                  </span>
-                </Tooltip>
-              </Box>
-            );
-          })}
         </Box>
       ) : null}
     </Box>
