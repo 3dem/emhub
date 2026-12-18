@@ -64,7 +64,7 @@
                             <td style="white-space: nowrap">{{ gb.get('storage_date') or '' }}</td>
                             <td class="pk-muted">{% for pi, level in labs %}{{ pi.name }}{{ ', ' if not loop.last }}{% endfor %}</td>
                             <td>{{ gb.get('buffer') or '' }} {{ gb.get('vitrification') or '' }}
-                                {% for k in ['grid1_comments', 'grid2_comments', 'grid3_comments', 'grid4_comments'] %}{{ gb.get(k) or '' }} {% endfor %}</td>
+                                {% for k in range(1, 13) %}{{ gb.get('grid%d_comments' % k) or '' }} {% endfor %}</td>
                         </tr>
                     {% endfor %}
                 {% endfor %}

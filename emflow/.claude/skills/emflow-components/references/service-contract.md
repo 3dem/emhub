@@ -71,7 +71,7 @@ When adding a method: declare it in `ProjectService.ts`, add a default in
 ## Workflow categories (EMhub)
 
 `fetchWorkflows` / `loadWorkflow` / `saveWorkflow` work on three folders
-(`emhub/data/workflow_store.py`, `_workflows_dir` in `blueprints/api.py`):
+(`emhub/data/workflow_store.py`, `_workflows_dir` in `blueprints/api/workflows.py`):
 
 | Category | Folder | Writable |
 | --- | --- | --- |

@@ -90,12 +90,6 @@ def register_content(dc):
         return tdata
 
     @dc.content
-    def sessions_overview(**kwargs):
-        sessions = dc.app.dm.get_sessions(condition=dc._get_display_condition(),
-                                          orderBy='resource_id')
-        return {'sessions': sessions}
-
-    @dc.content
     def session_default(**kwargs):
         session = dc.app.dm.get_session_by(id=kwargs['session_id'])
         dc.app.dm.check_session_access(session)
@@ -443,14 +437,6 @@ def register_content(dc):
                         if k in ('session_id', 'entry_id', 'path')}
         data.update(processing_path=pp.path, selected=bool(job_ids),
                     project_args=project_args)
-        return data
-
-    @dc.content
-    def session_flowchart(**kwargs):
-        session = dc.app.dm.get_session_by(id=kwargs['session_id'])
-        dc.app.dm.check_session_access(session)
-        data = processing_content(**kwargs)
-        data['session'] = session
         return data
 
     def get_processing_run_func(funcName, kwargs):
