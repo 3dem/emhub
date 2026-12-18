@@ -72,11 +72,11 @@
                         <span class="rg-tag rg-{{ r.status }}">{{ r.status }}</span>
                         {% if r.status != 'pending' %}
                             <div class="lb-muted" style="font-size: 11.5px">
-                                {{ r.decided_by.name if r.decided_by else '' }}, {{ r.decided_date.strftime('%Y-%m-%d') }}
+                                {{ 'by ' ~ r.decided_by.name if r.decided_by else '' }} on {{ r.decided_date.strftime('%Y-%m-%d') }}
                             </div>
                         {% endif %}
                         {% if r.user %}
-                            <div style="font-size: 12px"><a href="javascript:showUser({{ r.user.id }})">{{ r.user.username }}</a></div>
+                            <div style="font-size: 12px"><span class="lb-muted">Account:</span> <a href="javascript:showUser({{ r.user.id }})">{{ r.user.username }}</a></div>
                         {% endif %}
                     </td>
                     <td class="text-nowrap text-right">
