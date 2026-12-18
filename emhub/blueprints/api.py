@@ -1656,6 +1656,27 @@ def create_remove_duplicates():
     return _handle_item(_handle, 'subsetResult')
 
 
+@api_bp.route('/create_extract_coordinates', methods=['POST'])
+@flask_login.login_required
+def create_extract_coordinates():
+    """ Launch an emw-extract-coordinates job with the coordinates of a job
+    (a template matching job, emw-pytom or emw-pytme, or another extraction
+    of its score maps) and the values chosen in its wizard, if the current
+    user may change the project (see _check_can_edit_processing). attrs:
+    root, job (job id) and params (false_positives, min_score,
+    max_particles, particle_diameter, gpus: what the wizard returned). """
+    def _handle(**attrs):
+        from emhub.data.processing.picking_scores import create_extract_coordinates as _create
+
+        root = _readable_root(attrs['root'])
+        _check_can_edit_processing(root, attrs.get('entry_id'), attrs.get('session_id'))
+        if not os.path.isdir(project_file_path(root, attrs['job'])):
+            raise Exception(f"Job folder not found: {attrs['job']}")
+        return _create(root, attrs['job'], attrs.get('params') or {})
+
+    return _handle_item(_handle, 'subsetResult')
+
+
 @api_bp.route('/create_apply_mask', methods=['POST'])
 @flask_login.login_required
 def create_apply_mask():

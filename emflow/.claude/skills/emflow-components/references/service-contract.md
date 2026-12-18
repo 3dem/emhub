@@ -202,6 +202,43 @@ a job view value may end with `:<option>`, `loadTableViewerVariant` of a
 each in the group of the set it decides (`recompute.inputs[].set`; the edge
 one is a `margin`, drawn over the tomogram; `/api/fetch_coordinates_compare_sets`
 `{root, job, tomoName, distance, edge}` answering `{coordinates: {set, sets}}`).
+`PickingScoresView` (`picking-scores`, label `Analyze Results`, of `emw-pytom`,
+`emw-pytme` and `emw-extract-coordinates`, also while they run;
+`emhub/data/processing/picking_scores.py`): a row per tomogram (particles,
+highest / median / lowest score, whether its score map is there) with two
+icon actions: `tomo-view` (default) a linked `cols` grid with the tomogram
+(its mask and particles) alone and, as an `optional` cell ("Open score
+map", when the tomogram has one), the score map of the matching (the
+correlation of the template; the `scores.mrc` of PyTom or, for pyTME, an MRC
+copy of the scores of its pickle written the first time under
+`.emhub/score_maps`, the last 4 kept), built only when it is opened: its
+`source` is `job_views.job_view_pane_source` (`/api/resolve_table_view_pane`
+with the view value and the action `score-map`, which is no action of the
+table); and `scores-plot` the scores of its particles from the highest, with
+the cut-off of the job in that tomogram as a line at its score (the
+cut-off of the job is the one of its params or, when its particles go under
+it, the one they show, emwrap's `score_maps.used_cutoff`: the table title
+and the plot then say "about 10 false positives", and the wizard of its
+`extract-coordinates` action starts there, e.g. a cut-off set by the
+launcher of the program; a tomogram whose particles still go under it
+shows the score of its lowest one, "Cut-off used: about ...") and as many
+peaks again
+under the particles (the peaks are found for the plot when they were not
+yet, and kept; `hovertemplate`s, so the hover is not cut). The score map is
+a plain view beside the tomogram: only its Slices, no particles, the select
+tool always on without its button, only the Display button
+(`viewerConfig.tools`: `select: "always"`, `ruler`, `particles`, `invert`,
+`denoise`, `help` false), so its sections are at the same place and size as
+those of the tomogram. It has one grey scale (`value_range`: from the
+median of the map to its highest particle), a short `note` with that scale
+(in its toolbar) and the score under the cross (`value`, label `Score`). The score maps of an
+`emw-extract-coordinates` job are those of the picking job its coordinates
+come from. Its edit action `extract-coordinates` has the `wizard` of
+`emw-extract-coordinates` (`score_cutoff`, with the job's coordinates and
+cut-off as params): the host sends its values (`false_positives`,
+`min_score`, `max_particles`, `particle_diameter`, `gpus`) to
+`/api/create_extract_coordinates`, that launches the job in the queue of
+the picking job (`gpus` 1 for PyTom).
 The job registers no output node: this view is its only output. It returns `viewer: "volume"` for `Volume` and `VolumeMask` outputs
 (`.mrc`) with `source` = `/api/get_volume_viewer` `{root, path,
 pointerClass}` (`build_volume_output_pane_content`, `MAP_VIEWER_CONFIG` as
@@ -291,6 +328,18 @@ table: TableViewerData = {
     classification) has the link `Analyze Results`
     (`api_viewers.analyze_results_link`, shared with the Classes3D table),
     at the row of the iteration of the map (`relion_iterations.map_optimiser`).
+  - The TomoCoordinates table of a template matching job (`emw-pytom`,
+    `emw-pytme`) or of an `emw-extract-coordinates` job has the link
+    `Analyze Results` to its `PickingScoresView`
+    (`api_viewers.picking_scores_link`, by the job type of the folder of
+    the `optimisation_set.star`), and that view the link `Tomograms table`
+    back to it (target `TomoCoordinates`, the `optimisation_set.star` of
+    the job). The view has the same `include` column ("Selected", boolean
+    edits, the tomogram names as row ids) as the host adds to the
+    TomoCoordinates table, so the tomograms unchecked while looking at
+    their results are unchecked in the coordinates table, where `Create
+    subset` is (the view itself has no subset action; its `Extract
+    coordinates` ignores the edits).
 - `selectAll` (boolean edit of an All row, e.g. the first row of the
   Classes3D table in EMhub's Selected column): its checkbox is checked
   when every other row with that edit (not disabled) is, and clicking it

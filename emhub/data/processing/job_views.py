@@ -31,6 +31,8 @@ from .align_volumes import (ALIGNMENT_STAR, load_align_volumes,
                             build_align_volumes_table, build_align_volumes_pane)
 from .maskseg import (has_maskseg_training, load_maskseg, build_maskseg_table,
                       build_maskseg_pane)
+from .picking_scores import (has_picking_scores, load_picking_scores,
+                             build_picking_scores_table, build_picking_scores_pane)
 
 
 JOB_VIEW_CLASS = 'JobView'
@@ -100,6 +102,22 @@ def build_job_view_pane(root, value, action_id, row_cells):
     job_id, view = parse_job_view_value(value)
     return view.pane(resolve_project_root(root), _job_dir(root, job_id),
                      action_id, row_cells or {})
+
+
+def job_view_pane_source(root, job_id, view_id, action_id, row_cells):
+    """ Request of a pane of a job view (build_job_view_pane, through
+    api.resolve_table_view_pane), that emflow loads when it shows it: e.g.
+    an optional cell of a grid (TableViewerGridContent.optional), built only
+    when the user opens it. """
+    try:
+        import flask
+        url = flask.url_for('api.resolve_table_view_pane')
+    except Exception:  # outside a request
+        url = '/api/resolve_table_view_pane'
+    return {'path': url,
+            'payload': {'root': root, 'pointerClass': JOB_VIEW_CLASS,
+                        'outputPath': job_view_value(job_id, view_id),
+                        'actionId': action_id, 'row': {'cells': dict(row_cells)}}}
 
 
 class JobView:
@@ -484,6 +502,37 @@ class MaskSegView(JobView):
         return build_maskseg_pane(load_maskseg(job_dir), action_id, row_cells)
 
 
+class PickingScoresView(JobView):
+    """ Results of a template matching job (emw-pytom, emw-pytme) or of the
+    coordinates extracted again from its score maps (emw-extract-coordinates):
+    a row per tomogram with its particles and their scores, the tomogram
+    with its particles (its score map, the correlation of the matching,
+    opens beside it on demand and follows it), and the scores as a plot
+    with the cut-off. Its 'Extract coordinates' action opens the wizard of
+    emw-extract-coordinates (the particles each cut-off gives) and launches
+    that job; 'Tomograms table' goes to its coordinates table, with the
+    tomograms unchecked here (see picking_scores). Also while the job
+    runs, with the tomograms picked so far. """
+    id = 'picking-scores'
+    label = 'Analyze Results'
+    jobtypes = ('emw-pytom', 'emw-pytme', 'emw-extract-coordinates')
+    statuses = ('Succeeded', 'Running', 'Failed', 'Aborted')
+
+    def available(self, job_dir):
+        return has_picking_scores(job_dir)
+
+    def table(self, root, job_dir):
+        return build_picking_scores_table(load_picking_scores(root, job_dir), self.label)
+
+    def pane(self, root, job_dir, action_id, row_cells):
+        ps = load_picking_scores(root, job_dir)
+
+        def _source(action, cells):
+            return job_view_pane_source(root, ps.job_id, self.id, action, cells)
+
+        return build_picking_scores_pane(root, ps, action_id, row_cells, pane_source=_source)
+
+
 register_job_view(CtfPlotsView())
 register_job_view(MotionPlotsView())
 register_job_view(RelionIterationsView())
@@ -491,3 +540,4 @@ register_job_view(WarpTsAlignProgressView())
 register_job_view(CoordinatesCompareView())
 register_job_view(AlignVolumesView())
 register_job_view(MaskSegView())
+register_job_view(PickingScoresView())

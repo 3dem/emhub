@@ -500,6 +500,10 @@ def build_tomocoordinates_table(optimisation_set_path, root=None):
             # Subsets of the particles by the masks of their tomograms (the
             # host launches emw-subset-particles, see create_apply_mask)
             table['editActions'] = [dict(a) for a in APPLY_MASK_ACTIONS]
+        # The coordinates of a template matching job (or extracted again
+        # from its score maps): its Analyze Results from here
+        if link := picking_scores_link(root, optimisation_set_path):
+            table['links'] = [link]
         return table
 
 
@@ -1836,6 +1840,36 @@ def analyze_results_link(root, file_path, row_id=None):
     return {'id': 'analyze-results', 'label': view.label, 'icon': 'plots',
             'title': 'The plots and results of the iterations of the job',
             'target': target}
+
+
+def picking_scores_link(root, file_path):
+    """ Link (TableViewerLink) from the coordinates of a template matching
+    job (emw-pytom, emw-pytme), or of an emw-extract-coordinates job, to
+    the Analyze Results of the job (its 'picking-scores' job view: the
+    scores, the score maps, the extraction with another cut-off); None
+    outside a project or for the coordinates of another job. file_path:
+    its optimisation_set.star, absolute or relative to root. """
+    # Imported here: the job views use the viewers of the blueprints
+    from emhub.data.processing.job_views import PickingScoresView, job_view_value
+    from emwrap.base.score_maps import PickingJob
+
+    if not root:
+        return None
+    root = os.path.abspath(root)
+    job_dir = os.path.dirname(os.path.join(root, file_path))
+    job_id = os.path.relpath(job_dir, root)
+    view = PickingScoresView()
+    try:
+        if (job_id.startswith('..') or not view.available(job_dir)
+                or PickingJob._jobType(job_dir) not in view.jobtypes):
+            return None
+    except Exception:
+        return None  # e.g. no job.star: not the output of a job
+    return {'id': 'analyze-results', 'label': view.label, 'icon': 'plots',
+            'title': 'The scores and score maps of the picking, and the '
+                     'extraction of the coordinates with another cut-off',
+            'target': {'pointerClass': 'JobView', 'label': view.label,
+                       'path': job_view_value(job_id, view.id)}}
 
 
 def build_volume_output_pane_content(root, rel_path, pointer_class='Volume'):

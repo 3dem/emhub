@@ -352,6 +352,11 @@ var TABLE_MERGE_SETS_ACTION = 'merge-sets';
 // outside of them
 var TABLE_APPLY_MASK_ACTION = 'apply-mask';
 var TABLE_APPLY_MASK_INVERT_ACTION = 'apply-mask-invert';
+// Edit action of the 'Analyze Results' job view of the template matching jobs
+// (job_views.PickingScoresView): emflow opens the wizard of
+// emw-extract-coordinates (the action's `wizard`) and sends its values
+// (request.params), an emw-extract-coordinates job is launched with them
+var TABLE_EXTRACT_COORDINATES_ACTION = 'extract-coordinates';
 
 // emflow handles the 'metadata' action id itself (Scipion metadata viewer),
 // the server one (STAR file metadata) is renamed for the viewer
@@ -507,6 +512,30 @@ async function createApplyMask(context, request) {
   );
   if (!subsetResult)
     return { success: false, message: 'Could not apply the masks.' };
+  if (subsetResult.success)
+    cache.invalidate();
+  return { ...subsetResult, refreshProject: Boolean(subsetResult.success) };
+}
+
+// Launch an emw-extract-coordinates job with the coordinates of the job of an
+// 'Analyze Results' table of a template matching job (outputPath
+// '<job>#picking-scores') and the values of its wizard (request.params)
+async function createExtractCoordinates(context, request) {
+  var subsetResult = null;
+  await handleRequestData(
+    Api.urls.create_extract_coordinates,
+    {
+      root: project_details.path,
+      entry_id: project_details.id,   // whose project the user must be able to edit
+      job: (context.outputPath || '').split('#')[0],
+      params: request.params || {},
+    },
+    function (data) {
+      subsetResult = data.subsetResult;
+    },
+  );
+  if (!subsetResult)
+    return { success: false, message: 'Could not launch the extraction.' };
   if (subsetResult.success)
     cache.invalidate();
   return { ...subsetResult, refreshProject: Boolean(subsetResult.success) };
@@ -1283,6 +1312,8 @@ var svc = {
     if (request.actionId === TABLE_APPLY_MASK_ACTION
         || request.actionId === TABLE_APPLY_MASK_INVERT_ACTION)
       return await createApplyMask(context, request);
+    if (request.actionId === TABLE_EXTRACT_COORDINATES_ACTION)
+      return await createExtractCoordinates(context, request);
     if (request.actionId !== TABLE_SUBSET_ACTION)
       return { success: false, message: 'Unknown action: ' + request.actionId };
 
