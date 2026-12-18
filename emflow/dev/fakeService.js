@@ -545,14 +545,27 @@ function fakeClasses3DTable(it) {
   };
 }
 
-const fakeTomogramsTable = () => ({
-  title: isCoordsTable() ? "Tomo coordinates (3 items)" : "Tomograms (3 items)",
+// kind: of the table a link leads to ("coords" | "scores", see
+// resolveViewerLink), by default the one of the page url. The coordinates
+// table and the Analyze Results of its picking job (scores) link to each
+// other: the rows unchecked in one stay unchecked in the other, the subset
+// is created from the coordinates table
+const tomoTableKind = () => new URLSearchParams(location.search).get("tomoTable");
+const fakeTomogramsTable = (kind = tomoTableKind()) => ({
+  title: kind === "coords" ? "Tomo coordinates (3 items)"
+    : kind === "scores" ? "Analyze Results (3 tomograms)" : "Tomograms (3 items)",
+  ...(kind === "coords" ? { links: [{ id: "analyze-results", label: "Analyze Results", icon: "plots",
+                                      title: "Fake: the Analyze Results of the picking job",
+                                      target: { tomoTable: "scores" } }] } : {}),
+  ...(kind === "scores" ? { links: [{ id: "coordinates-table", label: "Tomograms table", icon: "table",
+                                      title: "Fake: the coordinates table, to create a subset",
+                                      target: { tomoTable: "coords" } }] } : {}),
   // "Selected" and "Create subset" as EMhub adds them (project_widget_svc.html)
   columns: [
     { id: "selected", label: "Selected", align: "center", width: 70 },
     { id: "tomoName", label: "Tomo name", sortable: true },
     { id: "starFile", label: "Metadata", actions: [{ id: "metadata", label: "metadata" }] },
-    ...(isCoordsTable() ? [{ id: "nCoords", label: "Coordinates", align: "right", sortable: true }] : []),
+    ...(kind === "coords" ? [{ id: "nCoords", label: "Coordinates", align: "right", sortable: true }] : []),
     { id: "tsTomo", label: "TS / Tomogram", width: 110 },
   ],
   rows: ["TS_0001", "TS_0002", "TS_0003"].map((name, i) => ({
@@ -570,7 +583,15 @@ const fakeTomogramsTable = () => ({
       },
     },
   })),
-  editActions: [{ id: "create-subset", label: "Create subset", requiresChanges: true }],
+  editActions: [
+    // An action with a wizard (as "Extract coordinates" of the results of
+    // a picking job): the wizard of a new job, then the action with its values
+    { id: "extract-coordinates", label: "Extract coordinates",
+      title: "Fake: the cut-off wizard of emw-extract-coordinates, then the job",
+      wizard: { jobType: "emw-extract-coordinates", wizardId: "score_cutoff",
+                params: { input_coordinates: "PyTom/job022/optimisation_set.star", false_positives: "1" } } },
+    // (not from the Analyze Results: from the coordinates table it links to)
+    ...(kind === "scores" ? [] : [{ id: "create-subset", label: "Create subset", requiresChanges: true }])],
   // &initialAction[=<row>:<action>] opens that action with the table
   // (default TS_0001:ts-view, an action of the TS / Tomogram column)
   ...fakeInitialAction(),
@@ -1269,6 +1290,9 @@ export function createFakeService() {
     resolveViewerLink: async (context, target) => {
       log("resolveViewerLink", target);
       await new Promise((resolve) => setTimeout(resolve, 300));
+      if (target.tomoTable)
+        return { handled: true, viewer: "table", context: { ...context, outputName: `Linked ${target.tomoTable}` },
+                 table: { ...fakeTomogramsTable(target.tomoTable), initialAction: undefined } };
       return { handled: true, viewer: "table", context: { ...context, outputName: `Linked classes ${target.it}` },
                table: fakeClasses3DTable(target.it) };
     },

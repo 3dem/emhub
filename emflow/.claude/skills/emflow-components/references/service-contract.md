@@ -16,7 +16,7 @@ with `?tomoTable` in the url to get a fake Tomograms table viewer with the
 Selected column, Create subset and the TS / Tomogram icon column; its tilt-series icon opens a fake `2x2`
 grid, with `&gridLayout=<layout>` for the other layouts; `?tomoTable=coords`
 gives a TomoCoordinates table whose tomogram icon shows particles on the
-slices; `?classesTable` a fake 3D classes table with its iterations in the Iteration select (`loadTableViewerVariant`), a fake `Analyze Results` link in its toolbar (`resolveViewerLink`: the classes of the next iteration), the Selected column, Create subset and the gallery (`table.gallery`); `?compareTable` (`=self` for duplicates) a fake Coordinates Distances job view (Distance select, tomogram panes with particle sets recomputed at another distance by `fakeDataRequest`, the dev page's DataLoader transport); `?outputPrefix` gives the outputs a label prefix, `Out01`... for
+slices; `?tomoTable=scores` shows the tomogram in a `linked` `cols` grid with a fake score map as an `optional` cell ("Open score map": loaded then, at the place of the tomogram; a position or zoom chosen in one is shown in the other); the `coords` and `scores` tables link to each other (toolbar "Analyze Results" / "Tomograms table", `resolveViewerLink` with `target.tomoTable`), to try the checkbox edits carried over a link (Create subset only in the coordinates one); the Tomograms table has the edit action "Extract coordinates" with a `wizard`; `?classesTable` a fake 3D classes table with its iterations in the Iteration select (`loadTableViewerVariant`), a fake `Analyze Results` link in its toolbar (`resolveViewerLink`: the classes of the next iteration), the Selected column, Create subset and the gallery (`table.gallery`); `?compareTable` (`=self` for duplicates) a fake Coordinates Distances job view (Distance select, tomogram panes with particle sets recomputed at another distance by `fakeDataRequest`, the dev page's DataLoader transport); `?outputPrefix` gives the outputs a label prefix, `Out01`... for
 all but the first output of each protocol). Actions take 0.7 s there, to show the pane's loading state. Update
 it when the contract changes.
 
@@ -305,8 +305,13 @@ table: TableViewerData = {
   (emflow only passes it back). Without `onLink` / `onDecision` the links
   are not shown and an action with a `link` shows its pane as before. Link
   icons (`getTableViewerLinkIcon` in `TableViewerActionIcons.tsx`): `plots`,
-  `classes`, else an external-link icon. Unsaved checkbox edits of the table
-  that is left are dropped.
+  `classes`, `table`, else an external-link icon. The unsaved checkbox
+  edits of the table that is left go with the link (`onLink(view, edits)`,
+  kept by `TableViewerDialog` as the `initialEdits` of the new pane): the
+  new table starts with those of the cells it has too (`carriedEdits`: a
+  row with the same id and a boolean edit, not disabled nor `selectAll`,
+  in the same column id, whose value differs), so rows unchecked in one
+  table stay unchecked in the other and back; the others are dropped.
   EMhub: target = `{pointerClass, path, label?, rowId?}`
   (`resolveViewerLink` in `project_widget_svc.html` loads the table like an
   output, `get_table_view_data`, with `initialAction` at `rowId` when that

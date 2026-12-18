@@ -13,6 +13,7 @@ import { CloseIcon } from "@/icons/index";
 import type {
     TableViewerContext,
     TableViewerData,
+    TableViewerEdit,
     TableViewerVariantData,
 } from "@/services/ProjectService";
 import TableViewerPane from "./TableViewerPane";
@@ -41,9 +42,15 @@ export default function TableViewerDialog({
     // A new pane per version of the table, but those of a pane's values
     // (in place: the pane stays open)
     const [paneKey, setPaneKey] = useState(0);
+    // The unsaved edits of the table a link was followed from, for the
+    // table it shows (TableViewerPane.initialEdits)
+    const [carried, setCarried] = useState<TableViewerEdit[]>([]);
     const showVariant = useCallback((next: TableViewerVariantData, inPlace?: boolean) => {
         setView(next);
-        if (!inPlace) setPaneKey((k) => k + 1);
+        if (!inPlace) {
+            setCarried([]);
+            setPaneKey((k) => k + 1);
+        }
     }, []);
     // Another table in the place of the shown one (a link, e.g. the 3D
     // classes of an iteration from the Analyze Results of its job, and
@@ -52,12 +59,14 @@ export default function TableViewerDialog({
     useEffect(() => {
         setView({ context: givenContext, table: givenTable });
         setLinked(false);
+        setCarried([]);
     }, [givenContext, givenTable]);
     const { context, table } = view;
     // The gallery view settings stay when another version is shown
     const [galleryState, setGalleryState] = useState(() => initialGalleryState(givenTable.gallery));
-    const showLink = useCallback((next: TableViewerVariantData) => {
+    const showLink = useCallback((next: TableViewerVariantData, edits?: TableViewerEdit[]) => {
         setView(next);
+        setCarried(edits ?? []);
         setLinked(true);
         setPaneKey((k) => k + 1);
         // The table or the gallery first, as the new table says
@@ -255,6 +264,7 @@ export default function TableViewerDialog({
                     table={table}
                     onVariant={showVariant}
                     onLink={showLink}
+                    initialEdits={carried}
                     galleryState={galleryState}
                     onGalleryStateChange={setGalleryState}
                 />

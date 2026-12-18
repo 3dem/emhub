@@ -1,5 +1,5 @@
 import type { ComponentType, SVGProps } from "react";
-import { BarChart3, Boxes, ExternalLink, type LucideIcon } from "lucide-react";
+import { BarChart3, Boxes, ExternalLink, Table2, type LucideIcon } from "lucide-react";
 
 import { BoxCubeIcon, TiltSeriesIcon } from "@/icons/index";
 
@@ -22,6 +22,7 @@ const TABLE_VIEWER_ACTION_ICONS: Record<
 const TABLE_VIEWER_LINK_ICONS: Record<string, LucideIcon> = {
     plots: BarChart3,
     classes: Boxes,
+    table: Table2,
 };
 
 export function getTableViewerLinkIcon(name?: string): LucideIcon {

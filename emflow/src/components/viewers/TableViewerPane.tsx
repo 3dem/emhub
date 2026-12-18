@@ -77,7 +77,12 @@ type TableViewerPaneProps = {
     /** Shows another table in the place of this one (TableViewerData.links
      * and the actions with a `link`); without it the links are not shown
      * and those actions show their pane. */
-    onLink?: (view: TableViewerVariantData) => void;
+    onLink?: (view: TableViewerVariantData, edits?: TableViewerEdit[]) => void;
+    /** The unsaved edits of the table this one was linked from: those of
+     * the cells this table has too (see carriedEdits) are its edits at
+     * first, e.g. the tomograms unchecked in the Analyze Results of a
+     * picking job stay unchecked in its coordinates table, and back. */
+    initialEdits?: TableViewerEdit[];
     /** Gallery view settings (TableViewerData.gallery), kept by the host
      * across versions of the table; the pane keeps its own if omitted. */
     galleryState?: GalleryViewState;
@@ -188,11 +193,35 @@ function findInitialAction(
     return action ? { row, action, columnId, cellContext } : null;
 }
 
+/** The edits of another table (the one this was linked from) that are also
+ * edits of this one: of a row with the same id and a boolean edit, not
+ * disabled, in the same column, with another value than the cell's. */
+function carriedEdits(
+    table: TableViewerData,
+    edits: TableViewerEdit[] | undefined,
+): Record<string, TableViewerEdit> {
+    const carried: Record<string, TableViewerEdit> = {};
+    for (const e of edits ?? []) {
+        if (e.parentRowId !== undefined || e.childrenId !== undefined) continue;
+        const row = table.rows.find((r) => String(r.id) === String(e.rowId));
+        const cellEdit = row?.cellContexts?.[e.columnId]?.edit;
+        if (!row || cellEdit?.type !== "boolean" || cellEdit.disabled || cellEdit.selectAll) continue;
+        const original = cellEdit.checked !== undefined ? cellEdit.checked : Boolean(row.cells[e.columnId]);
+        if (Boolean(e.value) === original) continue;
+        // As buildEditKey of the pane, for a row of the table itself
+        carried[["root", "root", String(row.id), e.columnId].join("|")] = {
+            rowId: row.id, columnId: e.columnId, field: cellEdit.field, value: Boolean(e.value),
+        };
+    }
+    return carried;
+}
+
 export default function TableViewerPane({
     context,
     table,
     onVariant,
     onLink,
+    initialEdits,
     galleryState: givenGalleryState,
     onGalleryStateChange,
 }: TableViewerPaneProps) {
@@ -234,7 +263,9 @@ export default function TableViewerPane({
         try {
             const decision = await svc.resolveViewerLink(context, target);
             if (decision?.handled && decision.viewer === "table") {
-                onLink({ context: decision.context, table: decision.table });
+                // With the unsaved edits: the new table keeps those of
+                // the cells it has too
+                onLink({ context: decision.context, table: decision.table }, draftEditList);
             } else {
                 throw new Error(`The host cannot show ${label}.`);
             }
@@ -280,7 +311,7 @@ export default function TableViewerPane({
 
     const [draftEdits, setDraftEdits] = useState<
         Record<string, TableViewerEdit>
-    >({});
+    >(() => carriedEdits(table, initialEdits));
 
     const [
         editActionBusyId,
@@ -1800,7 +1831,13 @@ export default function TableViewerPane({
                         minHeight: 58,
                         display: "flex",
                         alignItems: "center",
-                        gap: 1.25,
+                        // The search field gives its width first; then, on
+                        // a second line what does not fit (a link, the
+                        // changes and several actions in a narrow table),
+                        // not over the viewer beside
+                        flexWrap: "wrap",
+                        columnGap: 1,
+                        rowGap: 0.75,
                         borderBottom:
                             "1px solid var(--emf-gray-200)",
                         background:
@@ -1817,8 +1854,11 @@ export default function TableViewerPane({
                         }
                         placeholder="Search..."
                         sx={{
-                            flex: "0 1 240px",
-                            minWidth: 110,
+                            // Wide when there is room (before the spacer
+                            // of the toolbar), narrow before anything wraps
+                            flex: "1000 1 72px",
+                            minWidth: 72,
+                            maxWidth: 240,
                             "& .MuiOutlinedInput-root": {
                                 height: 34,
                                 borderRadius: 2,
@@ -1972,9 +2012,11 @@ export default function TableViewerPane({
                         </Typography>
                     )}
 
+                    {/* Spacer (without a gap of its own) */}
                     <Box
                         sx={{
                             flex: 1,
+                            ml: -1,
                         }}
                     />
 
