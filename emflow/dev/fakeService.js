@@ -322,7 +322,115 @@ function fakePicks(rows) {
   return picks;
 }
 
-const DEV_FORMS = { [WIZARD_PROTOCOL]: WIZARD_FORM, [MASK_PROTOCOL]: MASK_FORM,
+// The cut-off wizard of emw-extract-coordinates (ExtractCoordinatesWizard):
+// the fake tomograms with fake peaks (scores from the highest), TS_01 and
+// TS_02 already analysed, the others take a second (as reading a score map);
+// TS_05 has no score map. Another particle diameter has other peaks, that
+// are analysed again
+const EXTRACT_PROTOCOL = "emw-extract-coordinates";
+const EXTRACT_FORM = {
+  name: EXTRACT_PROTOCOL,
+  label: "EMwrap Extract Coordinates",
+  wizards: [{ id: "score_cutoff", label: "Score cut-off", params: ["false_positives"] }],
+  sections: [{
+    label: "Extraction",
+    params: [
+      { name: "input_coordinates", label: "Input coordinates:", paramClass: "PathParam",
+        default: "PyTom/job022/optimisation_set.star" },
+      { name: "particle_diameter", label: "Particle diameter (A)", paramClass: "FloatParam" },
+      { label: "Score cut-off:", paramClass: "Line", params: [
+        { name: "false_positives", label: "False positives", paramClass: "FloatParam", default: 1,
+          wizard: "score_cutoff" },
+        { name: "min_score", label: "Score", paramClass: "FloatParam" }] },
+      { name: "max_particles", label: "Maximum number of particles", paramClass: "IntParam", default: 2500 },
+      { name: "gpus", label: "GPUs", paramClass: "StringParam" },
+    ],
+  }],
+};
+const FAKE_PEAKS_SIGMA = 0.05, FAKE_PEAKS_SPACE = 8e12, FAKE_PEAKS_FLOOR_FP = 10000;
+const fakePeaksCutoff = (fp) => {
+  // About the cut-off of a number of false positives (Gaussian tail)
+  const t = Math.sqrt(2 * Math.log(FAKE_PEAKS_SPACE / fp));
+  return FAKE_PEAKS_SIGMA * (t - Math.log(t * 2.5066) / t);
+};
+// The false positives of a score cut-off (the inverse, by bisection in log)
+const fakePeaksFalsePositives = (cutoff) => {
+  let lo = -12, hi = 12;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (fakePeaksCutoff(10 ** mid) > cutoff) lo = mid; else hi = mid;
+  }
+  return Number((10 ** ((lo + hi) / 2)).toPrecision(3));
+};
+const FAKE_JOB_DIAMETER = 120;
+const fakePeaksCache = {};
+function fakePeaks(name, diameter = FAKE_JOB_DIAMETER) {
+  const key = `${name}:${diameter}`;
+  if (!fakePeaksCache[key]) {
+    // A smaller particle: more peaks, closer to each other
+    const k = (Number(name.slice(-1)) || 1) * (FAKE_JOB_DIAMETER / diameter) ** 1.5;
+    let seed = Math.round(1234 * k) + 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const floor = fakePeaksCutoff(FAKE_PEAKS_FLOOR_FP);
+    const n = Math.round(1500 + 400 * k), score = [];
+    // Some real particles over a tail of noise peaks
+    for (let i = 0; i < n; i++) score.push(floor + (0.62 - floor) * Math.exp(-i / (60 * k)) * 0.5
+                                           + (0.36 - floor) * (1 - i / n) ** 2);
+    score.sort((a, b) => b - a);
+    fakePeaksCache[key] = {
+      name, diameter, score, floor,
+      x: score.map(() => Math.round(rnd() * (FAKE_DRAW_DIMS[0] - 1))),
+      y: score.map(() => Math.round(rnd() * (FAKE_DRAW_DIMS[1] - 1))),
+      z: score.map(() => Math.round(rnd() * (FAKE_DRAW_DIMS[2] - 1))),
+    };
+  }
+  return fakePeaksCache[key];
+}
+// The tomograms analysed, by particle diameter
+const fakeAnalysedBy = { [FAKE_JOB_DIAMETER]: new Set(["TS_01", "TS_02"]) };
+const fakeAnalysed = (diameter) => (fakeAnalysedBy[diameter] ??= new Set());
+const fakeExtractTomograms = (diameter) => fakeDrawTomograms().map((t, i) => ({
+  kind: "tomogram", name: t.name, path: t.path, mask: null, picks: i === 4 ? 0 : 40 + 25 * i,
+  scores: i !== 4, analysed: fakeAnalysed(diameter).has(t.name),
+  pane: { path: FAKE_TOMO_PANE_PATH, payload: { name: t.name, mask: null } } }));
+function fakeExtractCount(peaks, v) {
+  const fp = v.false_positives, score = v.min_score;
+  // PyTom: a score instead of the false positives
+  const cutoff = score != null ? score : fakePeaksCutoff(fp ?? 1);
+  let count = peaks.score.filter((s) => s > cutoff).length;
+  if (v.max_particles) count = Math.min(count, v.max_particles);
+  return { count, cutoff, sigmas: cutoff / FAKE_PEAKS_SIGMA, falsePositives: fakePeaksFalsePositives(cutoff),
+           below: cutoff < peaks.floor - 1e-9, candidates: peaks.score.length, floor: peaks.floor,
+           maxScore: peaks.score[0] };
+}
+function fakeExtractPreview(outputs) {
+  const diameter = outputs.particle_diameter || FAKE_JOB_DIAMETER;
+  const names = [...fakeAnalysed(diameter)];
+  const peaks = (n) => fakePeaks(n, diameter);
+  const counts = Object.fromEntries(names.map((n) => [n, fakeExtractCount(peaks(n), outputs)]));
+  // The curves: by false positives (no score) and by score (no false positives)
+  const curve = (grid, values) => {
+    const at = grid.map((v) => names.map((n) => fakeExtractCount(peaks(n), { ...outputs, ...values(v) })));
+    return { particles: at.map((l) => l.reduce((a, c) => a + c.count, 0)),
+             complete: at.map((l) => l.every((c) => !c.below)) };
+  };
+  const fps = Array.from({ length: 25 }, (_v, i) => Number((0.01 * 10 ** (i / 4)).toPrecision(3)));
+  const low = Math.max(0, ...names.map((n) => peaks(n).floor)), high = Math.max(0, ...names.map((n) => peaks(n).score[0]));
+  const scores = Array.from({ length: 40 }, (_v, i) => Number((low + (high - low) * i / 39).toFixed(5)));
+  const data = {
+    counts, total: names.reduce((a, n) => a + counts[n].count, 0), analysed: names.length, diameter,
+    curve: { falsePositives: fps, ...curve(fps, (v) => ({ false_positives: v, min_score: null })) },
+    scoreCurve: names.length
+      ? { scores, ...curve(scores, (v) => ({ false_positives: null, min_score: v })) } : null,
+  };
+  if (names.includes(outputs.tomogram)) {
+    const p = peaks(outputs.tomogram);
+    data.shown = { name: p.name, diameter, x: p.x, y: p.y, z: p.z, score: p.score, count: counts[p.name].count };
+  }
+  return data;
+}
+
+const DEV_FORMS = { [EXTRACT_PROTOCOL]: EXTRACT_FORM, [WIZARD_PROTOCOL]: WIZARD_FORM, [MASK_PROTOCOL]: MASK_FORM,
                     [MASK_CREATE_PROTOCOL]: MASK_CREATE_FORM, [PYTOM_PROTOCOL]: PYTOM_FORM,
                     [GEOMETRY_PROTOCOL]: GEOMETRY_FORM, [MASK_DRAW_PROTOCOL]: MASK_DRAW_FORM,
                     [MASKSEG_PROTOCOL]: MASKSEG_FORM, [MANUAL_PICK_PROTOCOL]: MANUAL_PICK_FORM };
@@ -341,6 +449,8 @@ const wizardMenu = {
              { text: "Manual Picking", value: MANUAL_PICK_PROTOCOL, icon: null, tag: "protocol",
                openItem: true, visible: true, childs: [] },
              { text: "Mask Draw", value: MASK_DRAW_PROTOCOL, icon: null, tag: "protocol",
+               openItem: true, visible: true, childs: [] },
+             { text: "Extract Coordinates", value: EXTRACT_PROTOCOL, icon: null, tag: "protocol",
                openItem: true, visible: true, childs: [] },
              { text: "Mask Segmentation", value: MASKSEG_PROTOCOL, icon: null, tag: "protocol",
                openItem: true, visible: true, childs: [] }] },
@@ -1176,6 +1286,9 @@ export function createFakeService() {
     },
     executeTableViewerEditAction: async (context, request) => {
       log("executeTableViewerEditAction", request);
+      if (request.actionId === "extract-coordinates")
+        return { success: true, refreshProject: true,
+                 message: `Fake emw-extract-coordinates with ${JSON.stringify(request.params)}` };
       if (request.actionId === "remove-duplicates")
         return { success: true, message: `Fake remove duplicates of ${context.outputPath}`, refreshProject: true };
       if (request.actionId === "merge-sets") {
@@ -1332,6 +1445,26 @@ export function createFakeService() {
     // VolumeMaskWizard with the Relion Class3D one
     openWizard: async (projectId, protocolId, cls, wizardId, params) => {
       log("openWizard", { protocolId, cls, wizardId, params });
+      if (wizardId === "score_cutoff") {
+        if (!params.input_coordinates) return { errors: ["Select the input coordinates (of a template matching job) before opening the wizard."] };
+        const num = (v) => (v == null || v === "" ? null : parseFloat(v));
+        const inputs = { false_positives: num(params.false_positives), min_score: num(params.min_score),
+                         max_particles: num(params.max_particles) ?? 2500,
+                         particle_diameter: num(params.particle_diameter) };
+        const diameter = inputs.particle_diameter || FAKE_JOB_DIAMETER;
+        return { id: wizardId, label: "Score cut-off", ui: "ExtractCoordinatesWizard", inputs,
+                 data: { program: "pytom", label: "PyTom", job: "PyTom/job022", input: "PyTom/job022",
+                         peaks: { diameter, min_distance: null, boundary_distance: null,
+                                  mask_edges: true, apply_mask: false },
+                         jobDiameter: FAKE_JOB_DIAMETER, distanceFixed: false,
+                         // As a job whose particles go under the cut-off of its params
+                         // (1 false positive): the cut-off they show
+                         jobCutoff: { false_positives: 10, min_score: null, max_particles: 2500,
+                                      about: true, params: "1 false positives" },
+                         floorFalsePositives: FAKE_PEAKS_FLOOR_FP, tomograms: fakeExtractTomograms(diameter),
+                         ...fakeExtractPreview(inputs) },
+                 warnings: [] };
+      }
       if (wizardId === "manual_pick") {
         if (!params.input_tomograms) return { errors: ["Select the input tomograms before opening the wizard."] };
         if (!(parseFloat(params.particle_diameter) > 0)) return { errors: ["Set the particle diameter (A, above 0)."] };
@@ -1428,6 +1561,17 @@ export function createFakeService() {
     },
     previewWizard: async (projectId, protocolId, cls, wizardId, params, outputs) => {
       log("previewWizard", { wizardId, outputs });
+      if (wizardId === "score_cutoff") {
+        // A tomogram not analysed yet: as reading its score map
+        if (outputs.particle_diameter != null && !(outputs.particle_diameter > 0)) {
+          return { errors: ["The particle diameter should be a positive number."] };
+        }
+        const analysed = fakeAnalysed(outputs.particle_diameter || FAKE_JOB_DIAMETER);
+        const todo = (outputs.analyse ?? []).filter((n) => !analysed.has(n) && n !== "TS_05");
+        await new Promise((resolve) => setTimeout(resolve, todo.length ? 1200 : 80));
+        todo.forEach((n) => analysed.add(n));
+        return { data: fakeExtractPreview(outputs), warnings: [] };
+      }
       await new Promise((resolve) => setTimeout(resolve, 1000));
       if (wizardId === "geometry_mask") {
         const errors = geometryErrors(outputs.shapes ?? []);
@@ -1447,6 +1591,16 @@ export function createFakeService() {
     },
     applyWizard: async (projectId, protocolId, cls, wizardId, params, outputs) => {
       log("applyWizard", { wizardId, params, outputs });
+      if (wizardId === "score_cutoff") {
+        if (outputs.false_positives == null && outputs.min_score == null) {
+          return { errors: ["Give the number of false positives or the score cut-off (a score of 0 is no cut-off)."] };
+        }
+        const str = (v) => (v == null ? "" : String(v));
+        return { params: { false_positives: str(outputs.false_positives), min_score: str(outputs.min_score),
+                           max_particles: str(outputs.max_particles),
+                           particle_diameter: str(outputs.particle_diameter), gpus: params.gpus || "1" },
+                 warnings: [] };
+      }
       if (wizardId === "manual_pick") {
         const rows = Object.entries(outputs.picks ?? {}).filter(([, l]) => l.length)
           .map(([tomo, l]) => ({ tomo, picks: fakePickText(l) }));

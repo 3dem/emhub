@@ -263,6 +263,19 @@ export type TableViewerEditAction = {
   /** A button with a menu: each option is run as its own action (its id),
    * e.g. "Apply masks" with keep in / keep outside. */
   options?: { id: string; label: string; title?: string }[];
+  /** The action first opens a wizard of the form of a new job (openWizard
+   * with these params, as the unsaved values of its form); with OK the
+   * action is run with `params`: these ones and, over them, those the
+   * wizard returns (applyWizard). E.g. "Extract coordinates" of the results
+   * of a picking job: the host launches the job with them. */
+  wizard?: {
+    /** Job type of the form (protocolClassName of openWizard). */
+    jobType: string;
+    wizardId: string;
+    params?: Record<string, unknown>;
+    /** Text of the OK button of the wizard ("Launch job"). */
+    okLabel?: string;
+  };
 };
 
 export type TableViewerEdit = {
@@ -280,6 +293,9 @@ export type TableViewerEdit = {
 export type TableViewerEditActionRequest = {
   actionId: string;
   edits: TableViewerEdit[];
+  /** Of an action with a wizard: the params of the job (see
+   * TableViewerEditAction.wizard). */
+  params?: Record<string, unknown>;
 };
 
 export type TableViewerEditActionResult = {

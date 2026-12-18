@@ -226,7 +226,8 @@ table: TableViewerData = {
           cellContexts?: {colId: {edit?: {type: "boolean", field, checked?, selectAll?}, actions?, children?}},
           children?, gallery?, pinned?, color?}],   // gallery: false, no card (only in the table); pinned: first, out of the sort;
                                                    // color: of the row's item, the swatch and bottom strip of its gallery card
-  actions?, editActions?: [{id, label, requiresChanges?, title?, options?: [{id, label, title?}]}], page?,
+  actions?, editActions?: [{id, label, requiresChanges?, title?, options?: [{id, label, title?}],
+                            wizard?: {jobType, wizardId, params?, okLabel?}}], page?,
   initialAction?: {rowId, actionId?, columnId?},
   variants?: {label, value, options: [{id, label}]},   // other versions, e.g. iterations
   gallery?: {actionId, title, footer?, default?},       // a card per row (TableViewerGallery)
@@ -241,6 +242,15 @@ table: TableViewerData = {
   `apply-mask` / `apply-mask-invert`, an `emw-subset-particles` job in its
   'Remove by tomogram mask' mode, see `createApplyMask` in
   `project_widget_svc.html`; the table's own actions come before "Create subset").
+  An action with a `wizard` first opens that wizard of the form of a new job
+  (`openWizard(projectId, null, jobType, wizardId, params)`, its `params` as
+  the unsaved values of the form); OK (`applyWizard`) runs the action with
+  `params`: the action's ones and, over them, those the wizard returned
+  (`{actionId, edits, params}`). EMhub: "Extract coordinates" of the
+  `Analyze Results` of a template matching job (`extract-coordinates`,
+  wizard `score_cutoff` of `emw-extract-coordinates`), sent to
+  `/api/create_extract_coordinates` `{root, entry_id, job, params}`, that
+  launches the job (`createExtractCoordinates` in `project_widget_svc.html`).
 - Links between viewers (`links` of a table, `link` of an action:
   `{id, label, icon?, disabled?, link?: target}`, and the `links` of a
   volume pane): the linked table is shown in the place of the current
@@ -471,7 +481,7 @@ table: TableViewerData = {
   Text action buttons never break inside a label; a cell with several
   actions wraps them onto more lines (e.g. a column of plot actions).
 - Every action id goes to the host (`metadata` is no longer reserved).
-- Edit action button -> `executeTableViewerEditAction(context, {actionId, edits: [{rowId, columnId, field, value}]})`
+- Edit action button -> `executeTableViewerEditAction(context, {actionId, edits: [{rowId, columnId, field, value}], params?})`
   (only the changed cells) -> `{success, message?, clearEdits?, refreshProject?}`;
   the message is shown as a toast. `refreshProject` (e.g. the action launched
   a job) refreshes the project page (`useProjectRefresh`, from

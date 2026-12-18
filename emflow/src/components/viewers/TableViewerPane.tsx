@@ -46,6 +46,7 @@ import type {
     TableViewerGridSlot,
     TableViewerInitialAction,
     TableViewerVariantData,
+    WizardOpenResult,
 } from "@/services/ProjectService";
 import {
     getTableViewerActionIcon,
@@ -64,6 +65,7 @@ import TableViewerContent, {
 } from "./TableViewerContent";
 import { useProjectService } from "@/ProjectServiceContext";
 import toast from "react-hot-toast";
+import WizardDialog from "@/components/wizards/WizardDialog";
 
 type TableViewerPaneProps = {
     context: TableViewerContext;
@@ -648,8 +650,62 @@ export default function TableViewerPane({
         void handleAction(found.action, found.row, found.columnId, found.cellContext);
     };
 
+    // The open wizard of an edit action with one (TableViewerEditAction.wizard)
+    const [editWizard, setEditWizard] = useState<{
+        action: TableViewerEditAction;
+        wizard: WizardOpenResult;
+    } | null>(null);
+
+    // An action with a wizard: the wizard of the form of a new job is opened
+    // with the params of the action; its OK runs the action with the params
+    // the wizard returns over them (e.g. the host launches the job)
+    const openEditWizard = async (action: TableViewerEditAction) => {
+        const spec = action.wizard;
+        if (!spec || action.disabled || editActionBusyId !== null) return;
+        if (!svc.openWizard || !svc.applyWizard) {
+            toast.error("The host has no wizards.");
+            return;
+        }
+        setEditActionBusyId(action.id);
+        try {
+            const res = await svc.openWizard(
+                context.projectId, null, spec.jobType, spec.wizardId,
+                (spec.params ?? {}) as Record<string, any>,
+            );
+            if (res?.errors?.length) throw new Error(res.errors.join("\n"));
+            setEditWizard({ action, wizard: { ...res, id: res?.id ?? spec.wizardId } });
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "The wizard could not be opened.");
+        } finally {
+            setEditActionBusyId(null);
+        }
+    };
+
+    const previewEditWizard = svc.previewWizard && editWizard?.action.wizard
+        ? (outputs: Record<string, any>) => {
+            const spec = editWizard.action.wizard!;
+            return svc.previewWizard!(
+                context.projectId, null, spec.jobType, spec.wizardId,
+                (spec.params ?? {}) as Record<string, any>, outputs);
+        }
+        : undefined;
+
+    const applyEditWizard = async (outputs: Record<string, any>): Promise<string[] | void> => {
+        const spec = editWizard?.action.wizard;
+        if (!editWizard || !spec || !svc.applyWizard) return;
+        const res = await svc.applyWizard(
+            context.projectId, null, spec.jobType, spec.wizardId,
+            (spec.params ?? {}) as Record<string, any>, outputs);
+        if (res?.errors?.length) return res.errors;
+        (res?.warnings ?? []).forEach((w) => toast(w, { icon: "⚠️", duration: 8000 }));
+        const action = editWizard.action;
+        setEditWizard(null);
+        await handleEditAction(action, { ...(spec.params ?? {}), ...(res?.params ?? {}) });
+    };
+
     const handleEditAction = async (
         action: TableViewerEditAction,
+        params?: Record<string, unknown>,
     ) => {
         if (
             action.disabled ||
@@ -680,6 +736,8 @@ export default function TableViewerPane({
 
                             edits:
                                 draftEditList,
+
+                            ...(params ? { params } : {}),
                         },
                     );
 
@@ -2037,9 +2095,11 @@ export default function TableViewerPane({
                                                 anchor: event.currentTarget,
                                                 action,
                                             })
-                                            : void handleEditAction(
-                                                action,
-                                            )
+                                            : action.wizard
+                                                ? void openEditWizard(action)
+                                                : void handleEditAction(
+                                                    action,
+                                                )
                                     }
                                     sx={{
                                         height: 32,
@@ -3042,6 +3102,15 @@ export default function TableViewerPane({
                 }
                 onClose={() => setSelectionMenu(null)}
                 onCommand={handleSelectionCommand}
+            />
+
+            {/* Wizard of an edit action (its OK runs the action) */}
+            <WizardDialog
+                wizard={editWizard?.wizard ?? null}
+                onClose={() => setEditWizard(null)}
+                onApply={applyEditWizard}
+                onPreview={previewEditWizard}
+                okLabel={editWizard?.action.wizard?.okLabel ?? "Launch job"}
             />
         </Box >
         </ViewerExpandedContext.Provider>
