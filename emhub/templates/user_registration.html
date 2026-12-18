@@ -23,6 +23,10 @@
 .ur-page .bootstrap-select { width: 100% !important; }
 .ur-page .bootstrap-select .dropdown-toggle { background: #fff; border: 1px solid #ced4da; height: 32px; padding-top: 4px; font-size: 13px; }
 .ur-page textarea { min-width: 0 !important; }
+/* The theme gives typed text and placeholders the same grey: darker text, lighter placeholders (light theme only) */
+html:not(.emh-theme-dark) .ur-page .form-control { color: #3d405c; }
+html:not(.emh-theme-dark) .ur-page .form-control::placeholder { color: #a5a8bd; }
+html:not(.emh-theme-dark) .ur-page .form-control::-webkit-input-placeholder { color: #a5a8bd !important; }
 .ur-page .ur-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 18px; font-size: 12px; }
 /* Small screens: one column */
 @media (max-width: 575.98px) {
@@ -45,7 +49,6 @@
         <div id="registration-sent" class="alert alert-success py-2 px-3" role="alert" style="display: none; font-size: 13px">
             Thank you. The facility staff reviews requests and contacts you by email.
         </div>
-        <div id="registration-error" class="alert alert-danger py-2 px-3" role="alert" style="display: none; font-size: 13px"></div>
 
         <form id="registration-form" novalidate="" onsubmit="return false;">
             <div class="ur-params">
@@ -64,6 +67,9 @@
 
                 {% include 'dynamic_form_params.html' %}
             </div>
+
+            {# Next to the button, so it is seen without scrolling up #}
+            <div id="registration-error" class="alert alert-danger py-2 px-3 mt-3 mb-0" role="alert" style="display: none; font-size: 13px"></div>
 
             <div class="ur-foot">
                 <a href="{{ url_for('login') }}">Back to login</a>

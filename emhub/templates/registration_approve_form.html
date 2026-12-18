@@ -1,6 +1,6 @@
 {# Approve dialog of a registration request (content 'registration_approve_form', #}
 {# opened from registration_requests.html): the request data as the person   #}
-{# sent it, to correct before the account is created, then roles and PI.     #}
+{# sent it, to correct before the account is created; roles and PI on top.   #}
 {# Params laid out as on the public page (user_registration.html).            #}
 <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg dl-form ra-form" role="document">
     <div class="modal-content">
@@ -15,7 +15,11 @@
         .ra-form .dp-param .custom-control-inline { margin-right: 14px; font-size: 13px; }
         .ra-form .bootstrap-select { width: 100% !important; }
         .ra-form textarea { min-width: 0 !important; }
-        .ra-form .ra-section { border-top: 1px solid #e6e6f2; margin-top: 16px; padding-top: 14px; }
+        .ra-form .ra-section { border-bottom: 1px solid #e6e6f2; margin-bottom: 16px; padding-bottom: 14px; }
+        /* The theme gives typed text and placeholders the same grey: darker text, lighter placeholders (light theme only) */
+        html:not(.emh-theme-dark) .ra-form .form-control { color: #3d405c; }
+        html:not(.emh-theme-dark) .ra-form .form-control::placeholder { color: #a5a8bd; }
+        html:not(.emh-theme-dark) .ra-form .form-control::-webkit-input-placeholder { color: #a5a8bd !important; }
         @media (max-width: 575.98px) {
             .ra-form .ra-params { grid-template-columns: minmax(0, 1fr); }
             .ra-form .ra-params > * { grid-column: auto; }
@@ -35,26 +39,7 @@
         </div>
 
         <div class="modal-body">
-            <div class="dl-msg mb-3">Correct the data if needed. Approve creates the account; the user gets an email with a link to set a password.</div>
-
-            <form id="registration-approve-form" novalidate="" onsubmit="return false;">
-                <div class="ra-params">
-                    <div class="form-group row dp-param dp-string">
-                        <label for="registration-approve-name">Name *</label>
-                        <div class="col-12">
-                            <input type="text" id="registration-approve-name" data-key="name" value="{{ data.name }}" maxlength="200" class="form-control">
-                        </div>
-                    </div>
-                    <div class="form-group row dp-param dp-string">
-                        <label for="registration-approve-email">Email *</label>
-                        <div class="col-12">
-                            <input type="email" id="registration-approve-email" data-key="email" value="{{ data.email }}" maxlength="254" class="form-control">
-                        </div>
-                    </div>
-
-                    {% include 'dynamic_form_params.html' %}
-                </div>
-            </form>
+            <div class="dl-msg mb-3">Choose roles and PI, and correct the request data if needed. Approve creates the account; the user gets an email with a link to set a password.</div>
 
             <div class="ra-section">
                 <div class="mb-3">
@@ -76,6 +61,25 @@
                     </select>
                 </div>
             </div>
+
+            <form id="registration-approve-form" novalidate="" onsubmit="return false;">
+                <div class="ra-params">
+                    <div class="form-group row dp-param dp-string">
+                        <label for="registration-approve-name">Name *</label>
+                        <div class="col-12">
+                            <input type="text" id="registration-approve-name" data-key="name" value="{{ data.name }}" maxlength="200" class="form-control">
+                        </div>
+                    </div>
+                    <div class="form-group row dp-param dp-string">
+                        <label for="registration-approve-email">Email *</label>
+                        <div class="col-12">
+                            <input type="email" id="registration-approve-email" data-key="email" value="{{ data.email }}" maxlength="254" class="form-control">
+                        </div>
+                    </div>
+
+                    {% include 'dynamic_form_params.html' %}
+                </div>
+            </form>
         </div>
 
         <div class="modal-footer">
