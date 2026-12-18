@@ -23,6 +23,7 @@ import TiltSeriesViewer from "./components/viewers/TiltSeriesViewer";
 import TableViewerGrid from "./components/viewers/TableViewerGrid";
 import ClusterJobDialog from "./components/protocol/ClusterJobDialog";
 import CreateTomoProjectDialog from "./components/projects/CreateTomoProjectDialog";
+import ShareProjectDialog from "./components/projects/ShareProjectDialog";
 import { mountComponent, type MountableComponent, type MountOptions, type Mounted } from "./widget/mount";
 import { ROOT_CLASS } from "./widget/constants";
 import { DataLoader } from "./data/DataLoader";
@@ -45,6 +46,8 @@ export type {
   ShareUser,
   TomoLinkedJobsCheck,
 } from "./components/projects/CreateTomoProjectDialog";
+export type { ShareProjectDialogProps, ProjectSharing } from "./components/projects/ShareProjectDialog";
+export type { ShareRowInfo, TomoShareRow } from "./components/projects/ShareUsersField";
 
 /** Components that hosts can mount by name with `mount()`. */
 const COMPONENTS: Record<string, MountableComponent> = {
@@ -84,6 +87,10 @@ const COMPONENTS: Record<string, MountableComponent> = {
    *  e.g. the "New project" button of the EMhub tomo projects page. With
    *  props.jobs it is the "New Project from Selection" of the project page. */
   CreateTomoProjectDialog: { component: CreateTomoProjectDialog },
+  /** Share an existing project with other users, props {open, onClose, title,
+   *  projectKey, load, listUsers, save, onSaved} (see ShareProjectDialog); e.g.
+   *  the "Share" action of the EMhub tomo project page and projects list. */
+  ShareProjectDialog: { component: ShareProjectDialog },
 };
 
 export const components = Object.keys(COMPONENTS);

@@ -1488,9 +1488,9 @@ export function createFakeService() {
 
     // Folder browser of the new project dialog (a small fake tree)
     listShareUsers: async () => [
-      { id: 2, name: "Ana Pérez", email: "ana.perez@example.org" },
-      { id: 3, name: "Bob Chen", email: "bob.chen@example.org" },
-      { id: 4, name: "Carla Diaz", email: "carla.diaz@example.org" },
+      { id: 2, name: "Ana Pérez", email: "ana.perez@example.org", lab: "Carla Diaz" },
+      { id: 3, name: "Bob Chen", email: "bob.chen@example.org", lab: "Carla Diaz" },
+      { id: 4, name: "Carla Diaz", email: "carla.diaz@example.org", lab: "Carla Diaz" },
     ],
     getProjectBrowserRoot: async () => ({ root: "/home/fake", label: "Home" }),
     // paths relative to the browser root (/home/fake), RemoteEntry items

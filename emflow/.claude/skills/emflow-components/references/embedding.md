@@ -4,8 +4,15 @@
 
 Any registered component (`EMFlow.components`: `ProjectPage`, `VolumeViewer`,
 `Plot`, `ImageSlider`, `TiltSeriesViewer`, `TableViewerContent`, `TableViewerGrid`, `JobInspector`,
-`CreateTomoProjectDialog`) is mounted the same way. `CreateTomoProjectDialog` is mounted by EMhub's tomo
+`CreateTomoProjectDialog`, `ShareProjectDialog`) is mounted the same way. `CreateTomoProjectDialog` is mounted by EMhub's tomo
 projects page on the first "New project" (`#tp-create-host`, opened again with `update({open: true, ...})`).
+`ShareProjectDialog` is mounted by `templates/tomo_share_dialog.html` (included by the tomo project page,
+`tomo_session.html`, and the tomo projects list) on the first `shareTomoProject(entry_id, title, project_id)`
+(`#tomo-share-host`, then `update({open: true, projectKey: entry_id, ...})`): the header action "Share"
+(`icon: "share"`) of the project page and the "Share" item of the cards and rows of the list, both only for
+the users who can modify the entry. Transport: `/api/get_entry_sharing` (`load`), `/api/list_share_users`
+(`listUsers`) and `/api/set_entry_sharing` (`save`, the whole table; new emails must be active users). With
+a bundle without the component it opens the entry form (its Sharing table).
 `JobInspector` is the job dialog of the protocol cards (`ClusterJobDialog`), props `{open, protocolId,
 onClose, inspect}`: EMhub's Computing Summary page (`computing_summary.html`) mounts it on the first row
 click, `inspect` posting to `/api/inspect_cluster_job` with the page's project selector, and opens it

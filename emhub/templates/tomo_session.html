@@ -17,10 +17,14 @@
         back: {href: {{ url_for_content('processing_tomo_list')|tojson }}, label: "Tomography projects"},
         actions: [
             {label: "Edit", icon: "edit", title: "Edit the project",
-             onClick: function () { showEntryForm({{ h.entry_id }}, {{ h.project_id|tojson }}); }}
+             onClick: function () { showEntryForm({{ h.entry_id }}, {{ h.project_id|tojson }}); }}{% if h.can_share %},
+            {label: "Share", icon: "share", title: "Share the project with other users",
+             onClick: function () { shareTomoProject({{ h.entry_id }}, {{ h.title|tojson }}, {{ h.project_id|tojson }}); }}{% endif %}
         ]
     };
 </script>
+
+{% include 'tomo_share_dialog.html' %}
 
 <div class="tomo-project-page emh-theme-page">
     <div class="row col-12 m-0 p-0" id="session-content">

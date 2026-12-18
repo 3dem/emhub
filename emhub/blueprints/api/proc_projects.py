@@ -30,6 +30,7 @@
 REST API: processing projects (export, creation, Tomo OTF).
 """
 
+import copy
 import os
 import time
 
@@ -37,9 +38,11 @@ import flask_login
 from flask import current_app as app
 
 from emhub.data.processing import absolute_project_path
+from emhub.data.processing.permissions import SHARE_PERMS
 from emtools.utils import Path
 
 from .common import _handle_item, api_bp, load_validate_func
+from .projects import _get_editable_entry
 from .proc_common import _tomo_entries_by_root, handle_workflow
 
 
@@ -171,20 +174,118 @@ def _tomo_source_defaults(source_root, attrs):
     return defaults
 
 
+def _share_user(u):
+    """ What the share pickers show of a user: id, name, email and lab (the
+    name of its PI, the user itself for a PI). """
+    pi = u.get_pi()
+    return {'id': u.id, 'name': u.name or '', 'email': u.email,
+            'lab': (pi.name or '') if pi is not None else ''}
+
+
+def _share_users():
+    """ Users a project can be shared with: the active ones with an email. """
+    return [u for u in app.dm.get_users()
+            if u.status == 'active' and u.email]
+
+
 @api_bp.route('/list_share_users', methods=['POST'])
 @flask_login.login_required
 def list_share_users():
-    """ Active users to pick from when sharing a project: only id, name and
-    email, sorted by name. The logged user is left out. """
+    """ Active users to pick from when sharing a project: only id, name,
+    email and lab (see _share_user), sorted by name. The logged user is
+    left out. Any logged user can list them, as with get_users. """
     def _handle(**attrs):
         me = app.user.id
-        users = [{'id': u.id, 'name': u.name or '', 'email': u.email}
-                 for u in app.dm.get_users()
-                 if u.status == 'active' and u.email and u.id != me]
+        users = [_share_user(u) for u in _share_users() if u.id != me]
         users.sort(key=lambda u: (u['name'] or u['email']).lower())
         return users
 
     return _handle_item(_handle, 'users')
+
+
+def _entry_sharing(entry):
+    """ The share_table of an entry, each row with the user it refers to
+    (name, lab and user_status: 'active', 'inactive' or 'unknown' when no
+    user has that email). """
+    by_email = {(u.email or '').strip().lower(): u
+                for u in app.dm.get_users() if u.email}
+    data = (entry.extra or {}).get('data', None) or {}
+    rows = []
+    for r in data.get('share_table', None) or []:
+        email = (str(r.get('user_email') or '').strip()
+                 if isinstance(r, dict) else '')
+        if not email:
+            continue
+        row = {'user_email': email, 'name': '', 'lab': '',
+               'user_perms': ('editor' if r.get('user_perms') == 'editor'
+                              else 'view-only'),
+               'user_status': 'unknown'}
+        if u := by_email.get(email.lower()):
+            info = _share_user(u)
+            row.update(name=info['name'], lab=info['lab'],
+                       user_status='active' if u.status == 'active'
+                       else 'inactive')
+        rows.append(row)
+    return {'entry_id': entry.id, 'title': entry.title or '',
+            'share_table': rows}
+
+
+@api_bp.route('/get_entry_sharing', methods=['POST'])
+@flask_login.login_required
+def get_entry_sharing():
+    """ Users the entry attrs['entry_id'] (e.g. a tomo_processing project)
+    is shared with (see _entry_sharing). Only for the users who can modify
+    the entry, the ones who can change its sharing. """
+    def _handle(**attrs):
+        return _entry_sharing(_get_editable_entry({'id': attrs['entry_id']}))
+
+    return _handle_item(_handle, 'sharing')
+
+
+@api_bp.route('/set_entry_sharing', methods=['POST'])
+@flask_login.login_required
+def set_entry_sharing():
+    """ Set the users the entry attrs['entry_id'] is shared with, only by
+    the users who can modify the entry. attrs['share_table'] is the whole
+    list of {user_email, user_perms ('view-only' or 'editor')}; nothing else
+    of the entry changes. A new email must be the one of an active user
+    (it is stored as in the user); the rows the entry already had are
+    kept as they are, also when no user has that email. Returns the new
+    sharing, as get_entry_sharing. """
+    def _handle(**attrs):
+        entry = _get_editable_entry({'id': attrs['entry_id']})
+        table = attrs.get('share_table')
+        if not isinstance(table, list):
+            raise Exception("Missing 'share_table': a list of "
+                            "{user_email, user_perms}")
+        data = copy.deepcopy((entry.extra or {}).get('data', None) or {})
+        current = {str(r.get('user_email') or '').strip().lower():
+                   str(r.get('user_email')).strip()
+                   for r in data.get('share_table', None) or []
+                   if isinstance(r, dict) and r.get('user_email')}
+        users = {u.email.strip().lower(): u.email for u in _share_users()}
+        rows = {}
+        for r in table:
+            if not isinstance(r, dict):
+                raise Exception("Invalid row in 'share_table'")
+            email = str(r.get('user_email') or '').strip()
+            perms = r.get('user_perms') or 'view-only'
+            if not email:
+                continue
+            if perms not in SHARE_PERMS:
+                raise Exception(f"Invalid permissions '{perms}' for {email}, "
+                                f"use: {', '.join(SHARE_PERMS)}")
+            key = email.lower()
+            stored = users.get(key) or current.get(key)
+            if stored is None:
+                raise Exception(f"'{email}' is not an active EMhub user")
+            rows[key] = {'user_email': stored, 'user_perms': perms}
+        data['share_table'] = list(rows.values())
+        extra = dict(entry.extra or {})
+        extra['data'] = data
+        return _entry_sharing(app.dm.update_entry(id=entry.id, extra=extra))
+
+    return _handle_item(_handle, 'sharing')
 
 
 def _new_tomo_entry_root(processing_path):

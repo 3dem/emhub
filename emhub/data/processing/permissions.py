@@ -26,15 +26,31 @@ used by the API checks and to show the project page read-only.
 """
 
 
+SHARE_PERMS = ('view-only', 'editor')
+
+
+def share_perms(user, data):
+    """ Permissions ('view-only' or 'editor') the share_table of an entry's
+    data gives to the user, None if it is not shared with them. Rows are
+    matched by the user email, ignoring case and surrounding spaces. """
+    email = (getattr(user, 'email', '') or '').strip().lower()
+    if not email:
+        return None
+    perms = None
+    for r in (data or {}).get('share_table', None) or []:
+        if (isinstance(r, dict)
+                and str(r.get('user_email') or '').strip().lower() == email):
+            if r.get('user_perms') == 'editor':
+                return 'editor'
+            perms = 'view-only'
+    return perms
+
+
 def entry_shared_editor(user, entry):
     """ True if the entry is shared with the user as 'editor' in its
     share_table ('view-only' sharing only allows to see it). """
     data = (entry.extra or {}).get('data', None) or {}
-    email = (getattr(user, 'email', '') or '').strip().lower()
-    return bool(email) and any(
-        isinstance(r, dict) and r.get('user_perms') == 'editor'
-        and str(r.get('user_email') or '').strip().lower() == email
-        for r in data.get('share_table', None) or [])
+    return share_perms(user, data) == 'editor'
 
 
 def can_edit_entry_processing(user, entry, project=None):

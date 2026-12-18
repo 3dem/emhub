@@ -19,6 +19,7 @@
                 <a href="#" class="tp-more" data-toggle="dropdown" aria-label="More actions"><i class="fas fa-ellipsis-v"></i></a>
                 <div class="dropdown-menu dropdown-menu-right">
                     <a class="dropdown-item" href="javascript:showEntryForm({{ tp['id'] }}, {{ tp['project_id'] }})"><i class="fas fa-edit mr-2"></i>Edit</a>
+                    {% if not tp['shared'] %}<a class="dropdown-item tp-share-item" href="#" data-entry-id="{{ tp['id'] }}" data-project-id="{{ tp['project_id'] }}" data-title="{{ tp['title'] }}"><i class="fas fa-share-alt mr-2"></i>Share</a>{% endif %}
                     <a class="dropdown-item tp-copy-item" href="#" data-path="{{ data['processing_path'] }}"
                        title="{{ data['processing_path'] }}"><i class="far fa-copy mr-2"></i><span>Copy path</span></a>
                     <a class="dropdown-item text-danger" href="javascript:deleteTomoProject({{ tp['id'] }})"><i class="fas fa-trash mr-2"></i>Delete</a>
@@ -74,6 +75,7 @@
                     <div class="dropdown-menu dropdown-menu-right">
                         <a class="dropdown-item" href="{{ url }}"><i class="fas fa-folder-open mr-2"></i>Open</a>
                         <a class="dropdown-item" href="javascript:showEntryForm({{ tp['id'] }}, {{ tp['project_id'] }})"><i class="fas fa-edit mr-2"></i>Edit</a>
+                        {% if not tp['shared'] %}<a class="dropdown-item tp-share-item" href="#" data-entry-id="{{ tp['id'] }}" data-project-id="{{ tp['project_id'] }}" data-title="{{ tp['title'] }}"><i class="fas fa-share-alt mr-2"></i>Share</a>{% endif %}
                         <a class="dropdown-item tp-copy-item" href="#" data-path="{{ data['processing_path'] }}"
                            title="{{ data['processing_path'] }}"><i class="far fa-copy mr-2"></i><span>Copy path</span></a>
                         <a class="dropdown-item text-danger" href="javascript:deleteTomoProject({{ tp['id'] }})"><i class="fas fa-trash mr-2"></i>Delete</a>
@@ -177,6 +179,7 @@
 
 {# New / edit tag #}
 <div id="tp-create-host"></div>
+{% include 'tomo_share_dialog.html' %}
 
 {# Manage tags: new, edit and delete (as the Manage tags of the project page) #}
 <div class="modal fade" id="tp-manage-modal" tabindex="-1" role="dialog" aria-hidden="true">
@@ -787,6 +790,12 @@
             tomoCreateDialog = EMFlow.mount('CreateTomoProjectDialog', {
                 container: '#tp-create-host', props: props});
     }
+
+    // Share: the emflow dialog with the users picker (tomo_share_dialog.html)
+    $(document).off('click.tpshare').on('click.tpshare', '.tp-share-item', function (e) {
+        e.preventDefault();
+        shareTomoProject($(this).data('entry-id'), String($(this).data('title')), $(this).data('project-id'));
+    });
 
     function cardTitle(entry_id) {
         return $(`.tp-card[data-entry-id="${entry_id}"] .tp-title`).first().text();

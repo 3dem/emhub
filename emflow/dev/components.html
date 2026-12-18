@@ -87,6 +87,9 @@
         </div></div></div>
       </div>
       <div class="card mt-3"><div class="card-body">
+        <h6>ShareProjectDialog (fake users and sharing; Save logs the rows)</h6>
+        <button class="btn btn-sm btn-outline-secondary mb-3" id="share-open">Share project</button>
+        <div id="share-host"></div>
         <h6>Plot (bundled plotly.js <span id="plotly-version"></span>)</h6><div id="plot"></div>
       </div></div>
     </div>
@@ -369,6 +372,31 @@
       });
 
       document.getElementById("plotly-version").textContent = EMFlow.Plotly.version;
+      {
+        const users = [
+          { id: 2, name: "Ana Pérez", email: "ana.perez@example.org", lab: "Carla Diaz" },
+          { id: 3, name: "Bob Chen", email: "bob.chen@example.org", lab: "Carla Diaz" },
+          { id: 4, name: "Carla Diaz", email: "carla.diaz@example.org", lab: "Carla Diaz" },
+          { id: 5, name: "Dan Ek", email: "dan.ek@example.org", lab: "Eva Roth" },
+          { id: 6, name: "Eva Roth", email: "eva.roth@example.org", lab: "Eva Roth" },
+        ];
+        let stored = [
+          { user_email: "bob.chen@example.org", user_perms: "editor", name: "Bob Chen", lab: "Carla Diaz", user_status: "active" },
+          { user_email: "old.typed@example.org", user_perms: "view-only", name: "", lab: "", user_status: "unknown" },
+        ];
+        const props = {
+          open: true, title: "Fake tomo project", projectKey: 1,
+          onClose: () => window.devShare.update({ open: false }),
+          load: async () => ({ share_table: stored }),
+          listUsers: async () => users,
+          save: async (rows) => { console.log("share save", JSON.stringify(rows)); stored = rows; window.devShareSaved = rows; },
+        };
+        document.querySelector("#share-open").addEventListener("click", () => {
+          if (window.devShare) window.devShare.update(props);
+          else window.devShare = EMFlow.mount("ShareProjectDialog", { container: "#share-host", props });
+        });
+      }
+
       window.devPlot = EMFlow.mount("Plot", {
         container: "#plot",
         props: {

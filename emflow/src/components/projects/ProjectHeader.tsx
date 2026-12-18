@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Search,
   Settings2,
+  Share2,
   Tags,
   Trash2,
   Workflow,
@@ -29,7 +30,7 @@ import styles from "./ProjectHeader.module.css";
 /** A button of the header. */
 export type ProjectHeaderAction = {
   label: string;
-  /** One of: "dashboard", "edit", "delete", "link". */
+  /** One of: "dashboard", "edit", "share", "delete", "link". */
   icon?: string;
   /** Link to open; otherwise onClick is called. */
   href?: string;
@@ -67,6 +68,7 @@ export type ProjectHeaderInfo = {
 const ACTION_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
   edit: Pencil,
+  share: Share2,
   delete: Trash2,
   link: ExternalLink,
 };

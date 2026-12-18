@@ -14,7 +14,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Alert,
-  Autocomplete,
   Box,
   Button,
   CircularProgress,
@@ -24,7 +23,6 @@ import {
   DialogTitle,
   IconButton,
   Link,
-  MenuItem,
   TextField,
   Tooltip,
   Typography,
@@ -34,8 +32,8 @@ import RemoteFileDialog, { type RemoteEntry, type RemotePreview } from "@/compon
 import { FolderOpen as FolderOpenIcon } from "lucide-react";
 import LinkIcon from "@mui/icons-material/Link";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
-import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
+import ShareUsersField, { type ShareUser, type TomoShareRow } from "./ShareUsersField";
 
 // ----------------------------- Contract ------------------------------------
 export type TomoAcquisition = {
@@ -46,7 +44,7 @@ export type TomoAcquisition = {
   total_dose?: string;
 };
 
-export type TomoShareRow = { user_email: string; user_perms: "view-only" | "editor" };
+export type { TomoShareRow, ShareUser };
 
 export type TomoProjectValues = {
   title: string;
@@ -72,8 +70,6 @@ export type TomoLinkedJobsCheck = {
 };
 
 export type ProjectBrowserRoot = { root: string; label?: string };
-
-export type ShareUser = { id?: string | number; name: string; email: string };
 
 export type CreateTomoProjectResult = { title?: string; url?: string | null };
 
@@ -198,10 +194,8 @@ export default function CreateTomoProjectDialog({
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<CreateTomoProjectResult | null>(null);
-  const [shareEmail, setShareEmail] = useState("");
   const [users, setUsers] = useState<ShareUser[] | null>(null);
   const [usersError, setUsersError] = useState("");
-  const [sharePerms, setSharePerms] = useState<TomoShareRow["user_perms"]>("view-only");
 
   const set = useCallback(<K extends keyof TomoProjectValues>(key: K, value: TomoProjectValues[K]) => {
     setValues((v) => ({ ...v, [key]: value }));
@@ -284,21 +278,7 @@ export default function CreateTomoProjectDialog({
     return () => { alive = false; };
   }, [open, listUsers, users]);
 
-  const userByEmail = useMemo(
-    () => new Map((users ?? []).map((u) => [u.email.toLowerCase(), u])), [users]);
-  const shareOptions = useMemo(() => {
-    const taken = new Set(values.shareTable.map((r) => r.user_email.toLowerCase()));
-    return (users ?? []).filter((u) => !taken.has(u.email.toLowerCase()));
-  }, [users, values.shareTable]);
   const userSearch = !!listUsers && !usersError;
-
-  const addShare = (picked?: string) => {
-    const email = (picked ?? shareEmail).trim();
-    if (!email) return;
-    set("shareTable", [...values.shareTable.filter((r) => r.user_email !== email),
-                       { user_email: email, user_perms: sharePerms }]);
-    setShareEmail("");
-  };
 
   const sourceName = check?.sourceTitle || "this project";
   const dialogTitle = jobsMode ? "New project from selection" : "New tomography project";
@@ -500,91 +480,9 @@ export default function CreateTomoProjectDialog({
 
             <Box>
               <FieldLabel text="Share with" />
-              <Box sx={{ display: "flex", gap: 1 }}>
-                {userSearch ? (
-                  <Autocomplete<ShareUser>
-                    size="small"
-                    fullWidth
-                    options={shareOptions}
-                    value={null}
-                    inputValue={shareEmail}
-                    onInputChange={(_e, v, reason) => { if (reason !== "reset") setShareEmail(v); }}
-                    onChange={(_e, u) => { if (u) addShare(u.email); }}
-                    loading={users === null}
-                    getOptionLabel={(u) => (u.name ? `${u.name} <${u.email}>` : u.email)}
-                    isOptionEqualToValue={(a, b) => a.email === b.email}
-                    filterOptions={(opts, { inputValue }) => {
-                      const q = inputValue.trim().toLowerCase();
-                      const hits = q
-                        ? opts.filter((u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
-                        : opts;
-                      return hits.slice(0, 50);
-                    }}
-                    noOptionsText={shareEmail.trim() ? "No user matches" : "No users"}
-                    renderOption={(props, u) => {
-                      const { key, ...rest } = props as typeof props & { key: string };
-                      return (
-                        <li key={key} {...rest}>
-                          <Box sx={{ minWidth: 0 }}>
-                            <Typography sx={{ fontSize: 13 }} noWrap>{u.name || u.email}</Typography>
-                            {u.name ? (
-                              <Typography sx={{ fontSize: 11, color: "text.secondary" }} noWrap>{u.email}</Typography>
-                            ) : null}
-                          </Box>
-                        </li>
-                      );
-                    }}
-                    renderInput={(params) => (
-                      <TextField {...params} placeholder="Search users by name or email"
-                                 inputProps={{ ...params.inputProps, "aria-label": "Search users" }} />
-                    )}
-                  />
-                ) : (
-                  <TextField size="small" fullWidth value={shareEmail} placeholder="name@stjude.org"
-                             onChange={(e) => setShareEmail(e.target.value)}
-                             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addShare(); } }}
-                             inputProps={{ "aria-label": "User email" }} />
-                )}
-                <TextField select size="small" value={sharePerms} sx={{ width: 130, flexShrink: 0 }}
-                           inputProps={{ "aria-label": "Permission" }}
-                           onChange={(e) => setSharePerms(e.target.value as TomoShareRow["user_perms"])}>
-                  <MenuItem value="view-only">view-only</MenuItem>
-                  <MenuItem value="editor">editor</MenuItem>
-                </TextField>
-                {userSearch ? null : (
-                  <IconButton onClick={() => addShare()} aria-label="Add user" disabled={!shareEmail.trim()}>
-                    <AddIcon fontSize="small" />
-                  </IconButton>
-                )}
-              </Box>
-              {values.shareTable.length > 0 ? (
-                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mt: 0.75 }}>
-                  {values.shareTable.map((r) => (
-                    <Box key={r.user_email} sx={{ display: "inline-flex", alignItems: "center", gap: 0.5,
-                                                   fontSize: 12, px: 1, py: 0.25, borderRadius: 1,
-                                                   bgcolor: "action.hover" }}>
-                      <Tooltip title={r.user_email}>
-                        <span>{userByEmail.get(r.user_email.toLowerCase())?.name || r.user_email}</span>
-                      </Tooltip>
-                      {" · "}
-                      <Box component="span"
-                           role="button"
-                           tabIndex={0}
-                           title="Click to switch view-only / editor"
-                           sx={{ cursor: "pointer", textDecoration: "underline dotted" }}
-                           onClick={() => set("shareTable", values.shareTable.map((x) => x.user_email === r.user_email
-                             ? { ...x, user_perms: x.user_perms === "editor" ? "view-only" : "editor" } : x))}>
-                        {r.user_perms}
-                      </Box>
-                      <IconButton size="small" sx={{ p: 0.25 }} aria-label={`Remove ${r.user_email}`}
-                                  onClick={() => set("shareTable",
-                                    values.shareTable.filter((x) => x.user_email !== r.user_email))}>
-                        <CloseIcon sx={{ fontSize: 14 }} />
-                      </IconButton>
-                    </Box>
-                  ))}
-                </Box>
-              ) : null}
+              <ShareUsersField rows={values.shareTable} users={userSearch ? users : undefined}
+                               onChange={(rows) => set("shareTable", rows.map(
+                                 ({ user_email, user_perms }) => ({ user_email, user_perms })))} />
             </Box>
           </Box>
         )}

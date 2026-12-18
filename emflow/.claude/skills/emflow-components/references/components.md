@@ -9,7 +9,7 @@ changes.
 
 | File | Expected behavior |
 | --- | --- |
-| `index.tsx` | Library entry. `COMPONENTS` registry (`ProjectPage`, `VolumeViewer`, `Plot`, `ImageSlider`, `TiltSeriesViewer`, `TableViewerContent`, `TableViewerGrid`, `JobInspector` = `ClusterJobDialog`, `CreateTomoProjectDialog`), `mount(name, options)`, `mountProjectPage({container, service, projectName \| projectId, theme, cssHref?, header?, view?, onViewChange?})` (= `mount("ProjectPage")` with `props: {projectName, header?, view?, onViewChange?}`: `view` the view to start with, `"tree"`, `"tree-lr"`, `"grid"`, `"table"` or a host view id, over the `workflowViewMode` setting; `onViewChange(view)` called when the user selects one, for the host to remember it; exports the `ProjectHeaderInfo` / `ProjectHeaderAction` types), `components` (the names), `DataLoader`, `Plotly`, `version`, `buildTimestamp`, `rootClass`. Sets `window.Plotly` to the bundled plotly.js if the page has none. Logs `[emflow] ready ...` once. |
+| `index.tsx` | Library entry. `COMPONENTS` registry (`ProjectPage`, `VolumeViewer`, `Plot`, `ImageSlider`, `TiltSeriesViewer`, `TableViewerContent`, `TableViewerGrid`, `JobInspector` = `ClusterJobDialog`, `CreateTomoProjectDialog`, `ShareProjectDialog`), `mount(name, options)`, `mountProjectPage({container, service, projectName \| projectId, theme, cssHref?, header?, view?, onViewChange?})` (= `mount("ProjectPage")` with `props: {projectName, header?, view?, onViewChange?}`: `view` the view to start with, `"tree"`, `"tree-lr"`, `"grid"`, `"table"` or a host view id, over the `workflowViewMode` setting; `onViewChange(view)` called when the user selects one, for the host to remember it; exports the `ProjectHeaderInfo` / `ProjectHeaderAction` types), `components` (the names), `DataLoader`, `Plotly`, `version`, `buildTimestamp`, `rootClass`. Sets `window.Plotly` to the bundled plotly.js if the page has none. Logs `[emflow] ready ...` once. |
 | `widget/mount.tsx` | `mountComponent(entry, {container, props, theme="auto", cssHref?, fill?, loader?, service?})`: shell + overlay root + emotion cache + ThemeProvider + OverlayRootProvider + DataLoaderProvider (+ ProjectServiceProvider when `service` is given) + error boundary (red `<pre>`, never thrown to the host). Returns `{update(patch), props, instance, unmount, root}`: props live in a store (`update` re-renders without a new root); `instance` is the ref of a `forwardRef` component (its imperative API). Unmounts by itself when the shell leaves the document (e.g. jQuery `.html()`) or on page unload. |
 | `widget/shell.ts` | `createWidgetShell(target, {fill})` (`.emflow-root` + mount point; `fill`: 100% of the target height, else the content height), `ensureStylesheet` (one `<link id="emflow-css">`, skipped if already linked), `observeRemoval`. |
 | `widget/overlay.tsx` | One overlay root per mount: `<div class="emflow-root emflow-overlays" style="display:contents">` on `<body>`. `useOverlayRoot()` returns it (fallback `document.body`). Sets MUI default `container` for Modal/Dialog/Popover/Popper. `useEmflowMuiTheme(options)` for nested MUI themes. |
@@ -141,7 +141,7 @@ Expected behavior:
   `project` / `workflow`; only an icon), title, sub line (job counts from the protocols:
   `jobCounts` `status` = total/finished/running/failed, `total`, or `none`;
   `info`; `path` with a copy button), tag chips, `actions` buttons
-  (`href` or `onClick`, `icon` dashboard/edit/delete/link) and the refresh
+  (`href` or `onClick`, `icon` dashboard/edit/share/delete/link) and the refresh
   button (`onRefresh`, spins while refreshing; no refresh in the table view
   nor in the canvas controls).
   Row 2 (toolbar): search ("Search job id, type or label": job id, job type, run name and the titles of the labels of the job; a label match is shown as `label: <title>` in the result), **Tags** menu
@@ -252,6 +252,28 @@ were removed with their ProjectService methods.
 
 ## Other components
 
+- `projects/ShareUsersField`: the users a project is shared with, props
+  `{rows, onChange(rows), users?, variant?: "chips" | "list", disabled?,
+  autoFocus?}`. `users` (`ShareUser[] = {id?, name, email, lab?}`, `null`
+  while loading) gives a multiple MUI Autocomplete filtered by name, email or
+  lab (the option shows name, email and "<lab> lab"); it stays open after a
+  pick, so several users are picked in a row, each added with the permission
+  of the select beside it; users already in `rows` are not offered.
+  `users === undefined`: the email is typed (Enter or "+"). `rows` are
+  `{user_email, user_perms: "view-only" | "editor", name?, lab?,
+  user_status?}`: "chips" (name, permission toggled on click, remove) or
+  "list" (a row each: name, email · lab, a permission select and remove;
+  `user_status` "inactive" / "unknown" is noted as "inactive user" / "not an
+  EMhub user").
+- `projects/ShareProjectDialog` (mountable as `ShareProjectDialog`): share an
+  existing project (MUI). Props `{open, onClose, title?, projectKey?, load(),
+  listUsers(), save(rows), onSaved?(rows)}`: on every open (and when
+  `projectKey` changes) it loads `load()` -> `{title?, share_table: rows}`
+  and `listUsers()`, shows `ShareUsersField` (variant "list") and stores
+  nothing until Save, enabled once the table changed, that calls
+  `save([{user_email, user_perms}])` with the whole table and closes; errors
+  are shown in the dialog. EMhub: `templates/tomo_share_dialog.html`
+  (`shareTomoProject(entry_id, title, project_id)`, see embedding.md).
 - `projects/CreateTomoProjectDialog` (mountable as `CreateTomoProjectDialog`):
   the new tomography project dialog (MUI).
   Props `{open, onClose, create(values, protocolIds?), browseRoot?(),
@@ -259,10 +281,9 @@ were removed with their ProjectService methods.
   check(ids)}, defaults?, onCreated?}`; the host gives the transport as
   functions (as for JobInspector). Fields: title, description, processing
   folder, raw data folder, acquisition (pixel size, voltage, Cs, amplitude
-  contrast, dose per tilt) and the share table. Share with: an Autocomplete
-  over `listUsers()` (loaded once on open, filtered by name or email, picking
-  a user adds it with the chosen permission; the chip shows the name and
-  toggles view-only/editor on click), or a typed email without `listUsers`.
+  contrast, dose per tilt) and the share table. Share with:
+  `projects/ShareUsersField` (variant "chips") over `listUsers()` (loaded
+  once on open), or a typed email without `listUsers`.
   A "?" icon on both folders shows on hover the requirements and what is
   created (new folder + `data` link, an existing project registered as it
   is, or one link per job in jobs mode). The folder icons (only with
