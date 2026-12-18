@@ -68,6 +68,13 @@ html:not(.emh-theme-dark) .ur-page .form-control::-webkit-input-placeholder { co
                 {% include 'dynamic_form_params.html' %}
             </div>
 
+            {# Honeypot (REGISTRATION_HONEYPOT in data_manager.py): hidden from
+               people, bots that fill in every field are ignored by the server #}
+            <div aria-hidden="true" style="position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden;">
+                <label for="registration-company-url">Leave this field empty</label>
+                <input type="text" id="registration-company-url" data-key="company_url" tabindex="-1" autocomplete="off">
+            </div>
+
             {# Next to the button, so it is seen without scrolling up #}
             <div id="registration-error" class="alert alert-danger py-2 px-3 mt-3 mb-0" role="alert" style="display: none; font-size: 13px"></div>
 

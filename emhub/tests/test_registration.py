@@ -177,6 +177,13 @@ class TestRegistrationData(unittest.TestCase):
         entry = self._request(is_pi=True, reference='ZZ123', pi='')
         self.assertEqual(self._data(entry.id)['reference'], 'ZZ123')
 
+    def test_honeypot(self):
+        # A filled honeypot is dropped without an error, an empty one is fine
+        self.assertIsNone(self._request(company_url='http://spam.example'))
+        self.assertIsNotNone(self._request(company_url=' '))
+        self.assertNotIn('company_url', self._data(
+            self._request(email='other@example.org').id))
+
     def test_show_if(self):
         # A hidden field (not a PI) is not stored, even when it is sent
         entry = self._request(reference='ZZ123')
@@ -429,6 +436,19 @@ class TestRegistrationApi(unittest.TestCase):
                 self.assertEqual(r.status_code, 200)
                 self.assertEqual(json.loads(r.data), {'request': 'OK'})
         self.assertEqual(len(self.app.nm.backend.messages), 1)
+
+    def test_honeypot_same_answer(self):
+        # A bot gets the same answer, but nothing is stored or sent
+        def n_requests():
+            return len([e for e in self.app.dm.get_entries()
+                        if e.type == 'registration'])
+
+        n = n_requests()
+        r = self.client().post('/api/create_registration_request',
+                               json={'attrs': _request_attrs(company_url='x')})
+        self.assertEqual(json.loads(r.data), {'request': 'OK'})
+        self.assertEqual(n_requests(), n)
+        self.assertEqual(len(self.app.nm.backend.messages), 0)
 
     def parallel(self, user_key, method, attrs_list):
         """ Post the same API method at once from one thread per attrs

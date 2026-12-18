@@ -462,7 +462,9 @@ class DataManager(DbManager):
     # ('share_table' would show the entry to other users, see api.py;
     # 'requested' keeps the values a manager corrected at approval)
     REGISTRATION_KEYS = {'name', 'email', 'status', 'user_id', 'share_table',
-                         'requested'}
+                         'requested', 'company_url'}
+    # Honeypot: hidden field of the public page that only bots fill in
+    REGISTRATION_HONEYPOT = 'company_url'
     REGISTRATION_MAX_LEN = 2000  # Max length of any text in a request
     REGISTRATION_EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
     # Keys of user.extra that 'user_extra' of the config can not set
@@ -524,6 +526,10 @@ class DataManager(DbManager):
                             f"(status '{self.REGISTRATION_STATUS}').")
 
         data = self.__registration_data(attrs)
+        # A filled honeypot: the same answer as for a known email, nothing
+        # is stored and nobody is notified
+        if str(attrs.get(self.REGISTRATION_HONEYPOT) or '').strip():
+            return None
         email = data['email']
         name = data['name']
         data['status'] = 'pending'
