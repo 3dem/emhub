@@ -45,6 +45,7 @@ export type {
   ShareUser,
   TomoLinkedJobsCheck,
 } from "./components/projects/CreateTomoProjectDialog";
+export type { TomoShareRow } from "./components/projects/ShareUsersField";
 
 /** Components that hosts can mount by name with `mount()`. */
 const COMPONENTS: Record<string, MountableComponent> = {
@@ -84,6 +85,11 @@ const COMPONENTS: Record<string, MountableComponent> = {
    *  e.g. the "New project" button of the EMhub tomo projects page. With
    *  props.jobs it is the "New Project from Selection" of the project page. */
   CreateTomoProjectDialog: { component: CreateTomoProjectDialog },
+  /** The same dialog to edit an existing project, props {open, onClose,
+   *  listUsers, edit: {key, load, save}, onSaved}: registered under its own
+   *  name so hosts can tell a bundle that has the edit mode (they open the
+   *  dialog only then, an older bundle would create a project). */
+  EditTomoProjectDialog: { component: CreateTomoProjectDialog },
 };
 
 export const components = Object.keys(COMPONENTS);

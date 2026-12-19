@@ -35,6 +35,7 @@ import copy
 import flask_login
 from flask import current_app as app
 
+from emhub.data.processing.permissions import share_perms
 from emhub.utils import send_error
 
 from .common import (_handle_item, api_bp, clean_files, filter_request,
@@ -188,9 +189,7 @@ def _user_in_project(user, p):
 def _entry_shared_with(user, entry):
     """ True if the entry is shared with the user (share_table). """
     data = (entry.extra or {}).get('data', None) or {}
-    shared = data.get('share_table', None) or []
-    return any(isinstance(r, dict) and r.get('user_email') == user.email
-               for r in shared)
+    return share_perms(user, data) is not None
 
 
 def _visible_entries(user, entries):

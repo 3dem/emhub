@@ -42,6 +42,7 @@ from emtools.metadata import StarFile, WarpXml
 from emwrap.base import ProcessingConfig
 from emhub.data import workflow_store
 from emhub.data.processing import resolve_processing_path, absolute_project_path
+from emhub.data.processing.permissions import share_perms
 from emhub.utils.python_env import python_env_rows
 
 # Where the workflows are stored, with the labels of the load/export dialogs
@@ -655,8 +656,7 @@ def register_content(dc):
                 default_project_id = pid
             else:
                 data = e['extra'].get('data', {})
-                shared = data.get('share_table', [])
-                if any(r['user_email'] == dc.app.user.email for r in shared):
+                if share_perms(dc.app.user, data) is not None:
                     shared_projects.append(_title(e))
 
         # If there are no current tomography entries,

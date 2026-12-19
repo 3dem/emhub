@@ -30,6 +30,7 @@
 REST API: processing projects (export, creation, Tomo OTF).
 """
 
+import copy
 import os
 import time
 
@@ -37,9 +38,11 @@ import flask_login
 from flask import current_app as app
 
 from emhub.data.processing import absolute_project_path
+from emhub.data.processing.permissions import SHARE_PERMS, share_users
 from emtools.utils import Path
 
 from .common import _handle_item, api_bp, load_validate_func
+from .projects import _get_editable_entry
 from .proc_common import _tomo_entries_by_root, handle_workflow
 
 
@@ -174,15 +177,11 @@ def _tomo_source_defaults(source_root, attrs):
 @api_bp.route('/list_share_users', methods=['POST'])
 @flask_login.login_required
 def list_share_users():
-    """ Active users to pick from when sharing a project: only id, name and
-    email, sorted by name. The logged user is left out. """
+    """ Active users to pick from when sharing a project: only id, name,
+    email and lab (see share_users), sorted by name. The logged user is
+    left out. Any logged user can list them, as with get_users. """
     def _handle(**attrs):
-        me = app.user.id
-        users = [{'id': u.id, 'name': u.name or '', 'email': u.email}
-                 for u in app.dm.get_users()
-                 if u.status == 'active' and u.email and u.id != me]
-        users.sort(key=lambda u: (u['name'] or u['email']).lower())
-        return users
+        return share_users(app.dm, exclude=app.user)
 
     return _handle_item(_handle, 'users')
 
@@ -367,6 +366,119 @@ def create_tomo_project():
         return app.dm.create_entry(**entry_attrs).json()
 
     return _handle_item(_handle, 'entry')
+
+
+def _editable_tomo_entry(attrs):
+    """ The tomo_processing entry attrs['entry_id'], if the current user can
+    modify it (as with its form). """
+    entry = _get_editable_entry({'id': attrs['entry_id']})
+    if entry.type != 'tomo_processing':
+        raise Exception(f"Entry {entry.id} is not a tomography project")
+    return entry
+
+
+def _linked_tomo_entry_path(entry, processing_path):
+    """ Check the processing path an existing tomo_processing entry is
+    changed to (linked to another project): an existing project folder
+    (readable default_pipeline.star) that no other entry has. """
+    from emhub.data.content.dc_tomo import _check_existing_tomo_project
+    root = absolute_project_path(processing_path, 'Processing path')
+    if not os.path.exists(root):
+        raise Exception(f"Processing path '{processing_path}' does not exist: "
+                        f"an existing project can only be linked to the "
+                        f"folder of another existing project")
+    _check_existing_tomo_project(root)
+    other = _tomo_entries_by_root().get(root)
+    if other is not None and other.id != entry.id:
+        raise Exception(f"There is already a tomo project (entry {other.id}) "
+                        f"for '{processing_path}'")
+    return processing_path
+
+
+def _tomo_project_values(entry):
+    """ What the tomography project dialog edits of an entry. """
+    data = (entry.extra or {}).get('data', None) or {}
+    return {
+        'entry_id': entry.id,
+        'title': entry.title or '',
+        'description': entry.description or '',
+        'processing_path': data.get('processing_path', ''),
+        'data_path': data.get('data_path', ''),
+        'share_table': [
+            {'user_email': str(r['user_email']).strip(),
+             'user_perms': 'editor' if r.get('user_perms') == 'editor' else 'view-only'}
+            for r in data.get('share_table', None) or []
+            if isinstance(r, dict) and str(r.get('user_email') or '').strip()],
+        **_tomo_acquisition(data),
+    }
+
+
+@api_bp.route('/get_tomo_project', methods=['POST'])
+@flask_login.login_required
+def get_tomo_project():
+    """ The values of the tomography project attrs['entry_id'] that
+    update_tomo_project changes (see _tomo_project_values), for the users
+    who can modify it. """
+    def _handle(**attrs):
+        return _tomo_project_values(_editable_tomo_entry(attrs))
+
+    return _handle_item(_handle, 'project')
+
+
+@api_bp.route('/update_tomo_project', methods=['POST'])
+@flask_login.login_required
+def update_tomo_project():
+    """ Update the tomography project attrs['entry_id'], by the users who
+    can modify it: its title, description, acquisition values
+    (TOMO_ACQUISITION_KEYS, an empty one is removed), share_table (the
+    whole list of {user_email, user_perms}) and processing_path, each one
+    only if given. A different processing_path links the entry to another
+    project: it must be an existing project folder that no other entry has
+    (nothing is created or moved). The data path and the rest of the entry
+    do not change. Returns the values as get_tomo_project. """
+    def _handle(**attrs):
+        entry = _editable_tomo_entry(attrs)
+        data = copy.deepcopy((entry.extra or {}).get('data', None) or {})
+        if 'processing_path' in attrs:
+            path = (attrs['processing_path'] or '').strip()
+            if not path:
+                raise Exception("The processing path can not be empty")
+            if path != (data.get('processing_path') or '').strip():
+                data['processing_path'] = _linked_tomo_entry_path(entry, path)
+        for key in TOMO_ACQUISITION_KEYS:
+            if key in attrs:
+                value = str(attrs[key] if attrs[key] is not None else '').strip()
+                if value:
+                    data[key] = value
+                else:
+                    data.pop(key, None)
+        if 'share_table' in attrs:
+            if not isinstance(attrs['share_table'], list):
+                raise Exception("'share_table' must be a list of "
+                                "{user_email, user_perms}")
+            rows = {}
+            for r in attrs['share_table']:
+                if not isinstance(r, dict):
+                    raise Exception("Invalid row in 'share_table'")
+                email = str(r.get('user_email') or '').strip()
+                perms = r.get('user_perms') or 'view-only'
+                if not email:
+                    continue
+                if perms not in SHARE_PERMS:
+                    raise Exception(f"Invalid permissions '{perms}' for {email}, "
+                                    f"use: {', '.join(SHARE_PERMS)}")
+                rows[email.lower()] = {'user_email': email, 'user_perms': perms}
+            data['share_table'] = list(rows.values())
+        update = {'id': entry.id, 'extra': {'data': data}}
+        if 'title' in attrs:
+            path = data.get('processing_path', '')
+            update['title'] = ((attrs['title'] or '').strip()
+                               or os.path.basename(path.rstrip('/')))
+        if 'description' in attrs:
+            update['description'] = attrs['description'] or ''
+        return _tomo_project_values(app.dm.update_entry(**update))
+
+    return _handle_item(_handle, 'project')
 
 
 @api_bp.route('/tomo_workspaces', methods=['POST'])

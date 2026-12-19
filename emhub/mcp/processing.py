@@ -889,6 +889,37 @@ def register_tools(mcp, client, allow_admin=False):
                               run_ids=run_ids)
 
     @mcp.tool(annotations=WRITE)
+    def processing_set_job_status(run_id: str, status: str,
+                                  force: bool = False,
+                                  session_id: Optional[int] = None,
+                                  entry_id: Optional[int] = None,
+                                  path: Optional[str] = None) -> list[dict]:
+        """ Set by hand the status recorded for a job, to correct it when it
+        does not match what happened (e.g. a job shown as running whose
+        process died, or as aborted while it is still running). Only the
+        recorded status changes: the job process is not stopped (use
+        processing_stop_jobs for that) and its outputs are not touched.
+        Scheduled jobs waiting for a job set as Succeeded will be launched.
+
+        EMhub refuses a status that does not agree with the job process: a
+        job whose process is alive can only be set as Running, and a job
+        without a live process can not be set as Running. Check first what
+        the job is doing (processing_get_job with include_logs and
+        include_job_log) and report the refusal to the user.
+
+        Args:
+            run_id: Job id.
+            status: 'Running', 'Succeeded' (or 'Finished'), 'Failed',
+                'Aborted' or 'Saved'.
+            force: Set the status without checking the job process. Confirm
+                with the user before using it.
+            session_id, entry_id, path: Project selector, provide one.
+        """
+        return _workflow_call('set_job_status',
+                              _project_selector(session_id, entry_id, path),
+                              run_id=run_id, status=status, force=force)
+
+    @mcp.tool(annotations=WRITE)
     def processing_set_job_labels(run_id: str, label_ids: list,
                                   session_id: Optional[int] = None,
                                   entry_id: Optional[int] = None,

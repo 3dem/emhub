@@ -157,6 +157,17 @@ class TestMcpServer(unittest.TestCase):
                                       'params': {'gpu': '0'},
                                       'clean': False})
 
+    def test_set_job_status(self):
+        mcp, client = self._server(['processing'], roles=['user'])
+        _call_tool(mcp, 'processing_set_job_status', entry_id=5,
+                   run_id='WarpOtf/job002', status='Running')
+        c = client.calls[-1]
+        self.assertEqual(c['method'], 'set_job_status')
+        self.assertEqual(c['key'], 'workflow')
+        self.assertEqual(c['attrs'], {'entry_id': 5,
+                                      'run_id': 'WarpOtf/job002',
+                                      'status': 'Running', 'force': False})
+
     def test_create_tomo_project(self):
         mcp, client = self._server(['processing'], roles=['user'])
         self.assertIn('processing_create_tomo_project', _tool_names(mcp))

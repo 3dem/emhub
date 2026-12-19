@@ -1022,6 +1022,15 @@ export function createFakeService() {
     saveProtocol: async (projectId, protocolId, cls, params) =>
       notImplemented("saveProtocol", { protocolId, cls, params }),
     stopProtocol: async (projectId, ids) => notImplemented("stopProtocol", ids),
+    // As EMhub: a job can not be set as Running (no process is alive in
+    // the fake project) unless forced, the fake graph does not change
+    setProtocolStatus: async (projectId, protocolId, status, force) => {
+      log("setProtocolStatus", protocolId, status, force);
+      await new Promise((r) => setTimeout(r, 300));
+      if (status === "Running" && !force)
+        throw new Error(`Job ${protocolId} can not be set as Running, it has no process alive.`);
+      return { status: 0, errors: [] };
+    },
     inspectClusterJob: async (projectId, protocolId) => {
       log("inspectClusterJob", protocolId);
       await new Promise((r) => setTimeout(r, 400));
@@ -1479,9 +1488,9 @@ export function createFakeService() {
 
     // Folder browser of the new project dialog (a small fake tree)
     listShareUsers: async () => [
-      { id: 2, name: "Ana Pérez", email: "ana.perez@example.org" },
-      { id: 3, name: "Bob Chen", email: "bob.chen@example.org" },
-      { id: 4, name: "Carla Diaz", email: "carla.diaz@example.org" },
+      { id: 2, name: "Ana Pérez", email: "ana.perez@example.org", lab: "Carla Diaz" },
+      { id: 3, name: "Bob Chen", email: "bob.chen@example.org", lab: "Carla Diaz" },
+      { id: 4, name: "Carla Diaz", email: "carla.diaz@example.org", lab: "Carla Diaz" },
     ],
     getProjectBrowserRoot: async () => ({ root: "/home/fake", label: "Home" }),
     // paths relative to the browser root (/home/fake), RemoteEntry items

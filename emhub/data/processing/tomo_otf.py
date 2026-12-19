@@ -44,9 +44,11 @@ logger = logging.getLogger(__name__)
 # Stages are ordered: each one consumes the output of the previous.  The job
 # types are the ones emwrap registers in default_pipeline.star.  Alternative
 # job types for the same stage are listed together, so a project that used
-# emw-warp-aretomo instead of emw-warp-tsalign still resolves.  The
-# reconstruction is emw-warp-reconstruct; emw-warp-ctfrec is its type before
-# both jobs were merged, kept for the jobs saved with it.
+# emw-warp-aretomo or emw-aretomo3-align instead of emw-warp-tsalign still
+# resolves.  The Warp reconstruction is emw-warp-reconstruct;
+# emw-warp-ctfrec is its type before both jobs were merged, kept for the
+# jobs saved with it.  Jobs that do several stages at once (Warp OTF,
+# AreTomo3) are in MULTI_STAGE_STARS.
 STAGES = OrderedDict([
     ('import',    {'label': 'Tilt series movies imported',
                    'jobtypes': ['emw-import-ts']}),
@@ -55,9 +57,11 @@ STAGES = OrderedDict([
     ('ctf',        {'label': 'CTF estimation',
                     'jobtypes': ['emw-warp-mctf']}),
     ('align',      {'label': 'Tilt series alignment',
-                    'jobtypes': ['emw-warp-tsalign', 'emw-warp-aretomo']}),
+                    'jobtypes': ['emw-warp-tsalign', 'emw-warp-aretomo',
+                                 'emw-aretomo3-align']}),
     ('tomogram',   {'label': 'Tomogram reconstruction',
-                    'jobtypes': ['emw-warp-reconstruct', 'emw-warp-ctfrec']}),
+                    'jobtypes': ['emw-warp-reconstruct', 'emw-warp-ctfrec',
+                                 'emw-aretomo3-reconstruct', 'emw-imod-reconstruct']}),
 ])
 # The curation only needs motion correction and CTF: alignment and
 # reconstruction are shown when there.  A job of theirs still running (or
@@ -78,8 +82,11 @@ JOB_OUTPUT_STAR = {
     'emw-warp-mctf': 'tilt_series.star',
     'emw-warp-tsalign': 'aligned_tilt_series.star',
     'emw-warp-aretomo': 'aligned_tilt_series.star',
+    'emw-aretomo3-align': 'aligned_tilt_series.star',
     'emw-warp-reconstruct': 'tomograms.star',
     'emw-warp-ctfrec': 'tomograms.star',
+    'emw-aretomo3-reconstruct': 'tomograms.star',
+    'emw-imod-reconstruct': 'tomograms.star',
 }
 
 # Every emwrap tilt series job writes the series it could not process to a
@@ -94,10 +101,16 @@ FAILED_STAR = 'failed_tilt_series.star'
 ANALYSIS_JOBTYPE = 'emw-tilt-analyze'
 ANALYSIS_STAR = 'tilt_analysis.star'
 ANALYSIS_THUMBNAILS = 'thumbnails'
-# Warp OTF does motion correction, CTF, alignment and reconstruction in one
-# job: an analysis of its output gets those stages from it
-WARP_OTF_STARS = OrderedDict([('align', 'aligned_tilt_series.star'),
-                              ('tomogram', 'tomograms.star')])
+# Warp OTF and the AreTomo3 pipeline do motion correction, CTF, alignment
+# and reconstruction in one job: an analysis of its tilt series gets those
+# stages from it.  Job type -> the star file it writes for each stage after
+# motion correction and CTF (the tomograms only when it reconstructs).
+_ALIGN_AND_TOMOGRAM_STARS = OrderedDict([('align', 'aligned_tilt_series.star'),
+                                         ('tomogram', 'tomograms.star')])
+MULTI_STAGE_STARS = {
+    'emw-warp-otf': _ALIGN_AND_TOMOGRAM_STARS,
+    'emw-aretomo3': _ALIGN_AND_TOMOGRAM_STARS,
+}
 
 # The user's curation of a dashboard, in the folder of its tilt analysis
 # job.  It lists what was taken out (deselected tilt series, excluded tilts
@@ -890,7 +903,8 @@ class OtfSession:
         src = tilt.get(col)
         if not src:
             return None
-        rel = os.path.join(self.analysis()['thumbnails'], pattern.format(name=os.path.splitext(os.path.basename(src))[0]))
+        rel = os.path.join(self.analysis()['thumbnails'],
+                           pattern.format(name=TiltQualityCuration.tilt_name(src)))
         try:
             mtime = os.stat(self.join(rel)).st_mtime
         except OSError:
@@ -1161,17 +1175,40 @@ class OtfSession:
                     return job
         return options[-1] if options else None
 
+    def _own_stages(self, source):
+        """ The stages after motion correction and CTF that the job of the
+        analyzed tilt series does itself, {stage: the job with its star of
+        that stage}: both for Warp OTF and the AreTomo3 pipeline
+        (MULTI_STAGE_STARS), the alignment for an alignment job.  A stage
+        such a job ended without writing (AreTomo3 without reconstruction)
+        is not its: until it ends, it may still write it. """
+        own = OrderedDict()
+        if stars := MULTI_STAGE_STARS.get(source.jobtype):
+            registered = {name for name, _ in source.outputs}
+            for key, name in stars.items():
+                rel = os.path.join(source.id, name)
+                if (source.running or source.failed or rel in registered
+                        or os.path.exists(self.join(rel))):
+                    own[key] = source.with_star(rel)
+        elif source.jobtype in STAGES['align']['jobtypes']:
+            own['align'] = source.with_star(
+                os.path.join(source.id, JOB_OUTPUT_STAR[source.jobtype]))
+        return own
+
     def stages(self, reload=False):
         """ Map stage key -> the job that produced it, as the tilt
         analysis sees the session.
 
         Motion correction and CTF are the job that wrote the tilt series the
-        analysis is of; the import, the one that wrote that job's input.
+        analysis is of; the import, the one that job's input comes from.
         Alignment and reconstruction are the jobs derived from those tilt
         series (the reconstruction from the alignment shown): the requested
-        ones, by default the newest, see downstream().  Warp OTF does every
-        stage in one job, so they all are its.  Returns an OrderedDict
-        following STAGES, with None for stages that have no job yet.
+        ones, by default the newest, see downstream().  When that job also
+        aligned them (Warp OTF, the AreTomo3 pipeline, or an alignment job
+        whose aligned tilt series are analyzed), it is the alignment, and
+        its tomograms are among the reconstructions when it made them, see
+        _own_stages().  Returns an OrderedDict following STAGES, with None
+        for stages that have no job yet.
         """
         if self._stages is None or reload:
             stages = OrderedDict((key, None) for key in STAGES)
@@ -1181,23 +1218,31 @@ class OtfSession:
             source = next((j for j in jobs if star and star.startswith(j.id.rstrip('/') + '/')), None)
             if source is not None:
                 stages['motioncorr'] = stages['ctf'] = source.with_star(star)
-                # The import the source job read, else the latest one
+                # The import the source job's input comes from (through
+                # other jobs, for an alignment job), else the latest one
                 imports = [j for j in jobs if j.jobtype in STAGES['import']['jobtypes']]
                 stages['import'] = next(
                     (j for j in reversed(imports)
-                     if {name for name, _ in j.outputs} & set(source.inputs)),
+                     if any(d.id == source.id for d in
+                            self._derived(jobs, [name for name, _ in j.outputs]))),
                     imports[-1] if imports else None)
-                if source.jobtype == 'emw-warp-otf':
-                    for key, name in WARP_OTF_STARS.items():
-                        downstream[key] = [source.with_star(os.path.join(source.id, name))]
+                own = self._own_stages(source)
+                if 'align' in own:
+                    downstream['align'] = [own['align']]
                 else:
                     downstream['align'] = [j for j in self._derived(jobs, [star])
                                            if j.jobtype in STAGES['align']['jobtypes']]
                 stages['align'] = self._pick('align', downstream['align'])
-                if source.jobtype != 'emw-warp-otf' and stages['align'] is not None:
-                    alignOutputs = [name for name, _ in stages['align'].outputs]
-                    downstream['tomogram'] = [j for j in self._derived(jobs, alignOutputs)
-                                              if j.jobtype in STAGES['tomogram']['jobtypes']]
+                if 'tomogram' in own:
+                    downstream['tomogram'].append(own['tomogram'])
+                if stages['align'] is not None:
+                    # Its star too: the outputs of a job still running may
+                    # not be in the pipeline yet
+                    alignOutputs = ([name for name, _ in stages['align'].outputs]
+                                    + [stages['align'].output_star()])
+                    downstream['tomogram'] += [
+                        j for j in self._derived(jobs, alignOutputs)
+                        if j.jobtype in STAGES['tomogram']['jobtypes']]
                 stages['tomogram'] = self._pick('tomogram', downstream['tomogram'])
             self._downstream = downstream
             self._stages = stages
@@ -1485,8 +1530,7 @@ class OtfSession:
         if not rows:
             return
         for t in ts.tilts:
-            name = os.path.splitext(os.path.basename(t.get(COL_MICROGRAPH) or ''))[0]
-            if (r := rows.get(name)) is None:
+            if (r := rows.get(self._tilt_name(t))) is None:
                 continue
             t[COL_IMAGE_QC] = {k: r.get(k) for k in TiltQualityCuration.MEASURES}
             for col in (COL_MATCH_PEAK, COL_MATCH_NCC, COL_FIELD_SHIFT):
@@ -1497,9 +1541,10 @@ class OtfSession:
 
     @staticmethod
     def _tilt_name(tilt):
-        """ The micrograph base name of a tilt: how the json of a tilt
-        series (TiltQualityCuration) names it. """
-        return os.path.splitext(os.path.basename(tilt.get(COL_MICROGRAPH) or ''))[0]
+        """ How the json of a tilt series (TiltQualityCuration) names a
+        tilt: the base name of its micrograph, with its number when it is
+        an image of a stack (AreTomo3, 'N@stack'). """
+        return TiltQualityCuration.tilt_name(tilt.get(COL_MICROGRAPH) or '')
 
     def _read_ctf_correlations(self, ts, stars):
         """ The CTF profile correlation of each tilt.

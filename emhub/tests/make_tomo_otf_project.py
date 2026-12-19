@@ -162,6 +162,13 @@ def _tilt_rows(ts_index, cols, rng, placeholders=False):
     return rows
 
 
+def _tilt_name(mic):
+    """ How the tilt analysis names a tilt: the base name of its tilt
+    average, with its number when it is an image of a stack ('N@stack'). """
+    from emwrap.base.tilt_quality_curation import TiltQualityCuration
+    return TiltQualityCuration.tilt_name(mic)
+
+
 def _write_image_qc(folder, name, ts_index, tilt_table, seed):
     """ <name>_imageqc.json as the tilt analysis writes it
     (TiltQualityCuration) into folder, for the motion corrected tilts of a
@@ -179,7 +186,7 @@ def _write_image_qc(folder, name, ts_index, tilt_table, seed):
     for r in rows:
         m = r.rlnTomoTiltMovieIndex
         d = {'movie': m, 'angle': r.rlnTomoNominalStageTiltAngle,
-             'name': os.path.splitext(os.path.basename(r.rlnMicrographName))[0],
+             'name': _tilt_name(r.rlnMicrographName),
              'texture': 9.0 + 2.0 * rng.random(), 'darkArea': 0.02 * rng.random()}
         if m != first:
             d.update(matchPeak=0.15 + 0.2 * rng.random(), matchNcc=0.4 + 0.3 * rng.random(),
@@ -200,7 +207,7 @@ def _write_image_qc(folder, name, ts_index, tilt_table, seed):
 
 
 def write_project(path, n_ts=40, seed=42, placeholders=False, acquiring=False,
-                  dropped=False, image_qc=False, analyses=1):
+                  dropped=False, image_qc=False, analyses=1, analysis_stage=1):
     """ placeholders=True reproduces what emwrap devel currently writes:
     accumulated motion hardcoded to 0 and the CTF quality columns left at
     the defaultdict zero, with only the defocus values real.  Use it to
@@ -220,7 +227,11 @@ def write_project(path, n_ts=40, seed=42, placeholders=False, acquiring=False,
 
     analyses: how many tilt analysis jobs of the motion correction output
     to write (ANALYSIS_JOBS), each with its tilt_analysis.star listing the
-    motion corrected tilt series. """
+    motion corrected tilt series.
+
+    analysis_stage: the job whose tilt series the analyses are of, as its
+    index in JOBS: motion correction (1), or the alignment (2), whose
+    aligned tilt series have the same tilts plus their alignment. """
     rng = random.Random(seed)
     os.makedirs(path, exist_ok=True)
 
@@ -273,10 +284,10 @@ def write_project(path, n_ts=40, seed=42, placeholders=False, acquiring=False,
                 tilt_table.addRowValues(*row)
             with StarFile(os.path.join(path, ts_star), 'w') as sf:
                 sf.writeTable(name, tilt_table)
-            if image_qc and jobtype == 'emw-warp-mctf' and len(tilt_table):
+            if image_qc and stage == analysis_stage and len(tilt_table):
                 for aj in analysis_jobs:
                     _write_image_qc(os.path.join(path, aj, 'thumbnails'), name, i, tilt_table, seed)
-        if jobtype == 'emw-warp-mctf':
+        if stage == analysis_stage:
             mctf_names, mctf_star = stage_names, f'{job_id}/{star_name}'
 
         # Tomogram job also carries the aligned stack and tomogram columns
@@ -321,6 +332,93 @@ def write_project(path, n_ts=40, seed=42, placeholders=False, acquiring=False,
     return path
 
 
+def write_multi_stage_project(path, jobtype='emw-warp-otf', n_ts=6, seed=42,
+                              status='Succeeded', tomograms=True, stack_tilts=False,
+                              reconstruct=False, image_qc=True):
+    """ A project whose tilt series are processed by one job that does
+    motion correction, CTF, alignment and reconstruction: Warp OTF
+    (emw-warp-otf) or the AreTomo3 pipeline (emw-aretomo3), with a tilt
+    analysis of its aligned tilt series.
+
+        EMwrap/job001        emw-import-ts
+        <Job>/job002         jobtype: aligned_tilt_series.star, tomograms.star
+        Reconstruct/job003   emw-warp-reconstruct of them (reconstruct=True)
+        EMwrap/job004        emw-tilt-analyze of <Job>/job002/aligned_tilt_series.star
+
+    status: of the multi stage job and its analysis.  tomograms=False: the
+    job has not written tomograms.star (not yet, or it does not
+    reconstruct).  stack_tilts=True: the tilt averages are the images of
+    the tilt series stack ('N@stack'), as AreTomo3 writes them.  Returns
+    the job ids {'import', 'multi', 'reconstruct' (or None), 'analysis'}. """
+    rng = random.Random(seed)
+    os.makedirs(path, exist_ok=True)
+    folder = {'emw-warp-otf': 'WarpOtf', 'emw-aretomo3': 'Aretomo3'}.get(jobtype, 'External')
+    ids = {'import': 'EMwrap/job001', 'multi': f'{folder}/job002',
+           'reconstruct': 'Reconstruct/job003' if reconstruct else None,
+           'analysis': 'EMwrap/job004'}
+    multi = ids['multi']
+    names = [f'TS_{i+1:04d}' for i in range(n_ts)]
+
+    def global_row(job_id, name):
+        return [name, f'{job_id}/tilt_series/{name}.star', 300.0, 2.7, 0.07,
+                PIXEL_SIZE, -1, 'optics1', TS_PIXEL_SIZE]
+
+    def stack(name):
+        return f'{multi}/tilt_series/{name}/{name}.mrcs'
+
+    def write_global(job_id, star_name, extra_cols=(), extra=lambda name: []):
+        table = Table(GLOBAL_COLS + list(extra_cols))
+        for name in names:
+            table.addRowValues(*(global_row(job_id, name) + extra(name)))
+        with StarFile(os.path.join(path, job_id, star_name), 'w') as sf:
+            sf.writeTable('global', table)
+
+    for job_id, cols in ((ids['import'], TILT_COLS_IMPORT), (multi, TILT_COLS_ALIGN)):
+        os.makedirs(os.path.join(path, job_id, 'tilt_series'), exist_ok=True)
+        for i, name in enumerate(names):
+            tilt_table = Table(cols)
+            for j, row in enumerate(_tilt_rows(i, cols, rng)):
+                if stack_tilts and 'rlnMicrographName' in cols:
+                    row[cols.index('rlnMicrographName')] = f'{j + 1}@{stack(name)}'
+                tilt_table.addRowValues(*row)
+            with StarFile(os.path.join(path, job_id, 'tilt_series', f'{name}.star'), 'w') as sf:
+                sf.writeTable(name, tilt_table)
+            if image_qc and job_id == multi:
+                _write_image_qc(os.path.join(path, ids['analysis'], 'thumbnails'),
+                                name, i, tilt_table, seed)
+
+    write_global(ids['import'], 'tilt_series.star')
+    write_global(multi, 'aligned_tilt_series.star', ['rlnTiltSeriesAligned'],
+                 lambda name: [stack(name)])
+    tomo_cols = ['rlnTiltSeriesAligned', 'rlnTomoReconstructedTomogram',
+                 'rlnTomoTomogramBinning']
+    if tomograms:
+        write_global(multi, 'tomograms.star', tomo_cols,
+                     lambda name: [stack(name), f'{multi}/tomograms/{name}.mrc', 4.0])
+    stage_defs = [
+        ((ids['import'], 'emw-import-ts', 'Succeeded'), 'tilt_series.star',
+         TILT_COLS_IMPORT, 'TomogramGroupMetadata.star.emwrap.TiltSeries'),
+        ((multi, jobtype, status), 'aligned_tilt_series.star', TILT_COLS_ALIGN,
+         'TomogramGroupMetadata.star.emwrap.TiltSeriesAligned'),
+    ]
+    if reconstruct:
+        os.makedirs(os.path.join(path, ids['reconstruct']), exist_ok=True)
+        write_global(ids['reconstruct'], 'tomograms.star', tomo_cols,
+                     lambda name: [stack(name),
+                                   f"{ids['reconstruct']}/tomograms/{name}.mrc", 6.0])
+        stage_defs.append(
+            ((ids['reconstruct'], 'emw-warp-reconstruct', 'Succeeded'), 'tomograms.star',
+             TILT_COLS_ALIGN, 'TomogramGroupMetadata.star.relion.tomo.Tomograms'))
+
+    aligned = f'{multi}/aligned_tilt_series.star'
+    _write_analysis(path, ids['analysis'], aligned, names, status)
+    _write_pipeline(
+        path, stage_defs, [(ids['analysis'], status)], aligned,
+        extra_outputs=[(multi, 'tomograms.star',
+                        'TomogramGroupMetadata.star.relion.tomo.Tomograms')] if tomograms else ())
+    return ids
+
+
 def _write_analysis(path, job_id, input_star, names, status):
     """ tilt_analysis.star of a tilt analysis job, as emw-tilt-analyze
     writes it: its folders and input, and the tilt series it analyzed. """
@@ -337,7 +435,9 @@ def _write_analysis(path, job_id, input_star, names, status):
         sf.writeTable('global', global_table)
 
 
-def _write_pipeline(path, stage_defs, analyses=(), analysis_input=None):
+def _write_pipeline(path, stage_defs, analyses=(), analysis_input=None, extra_outputs=()):
+    """ extra_outputs: [(job id, star file, node type)] of the jobs that
+    write more than the star file of their stage. """
     tables = RelionStar.pipeline_tables()
 
     tables['processes'] = Table(['rlnPipeLineProcessName',
@@ -358,6 +458,10 @@ def _write_pipeline(path, stage_defs, analyses=(), analysis_input=None):
             tables['nodes'].addRowValues(
                 failed_node, node_type + '-failed', 0)
             tables['output_edges'].addRowValues(job_id + '/', failed_node)
+
+    for job_id, star_name, node_type in extra_outputs:
+        tables['nodes'].addRowValues(f'{job_id}/{star_name}', node_type, 0)
+        tables['output_edges'].addRowValues(job_id + '/', f'{job_id}/{star_name}')
 
     prev_node = None
     for (job_id, _jt, _st), star_name, _cols, _node in stage_defs:

@@ -12,6 +12,7 @@ export type NodeMenuItemId =
   | "continue"
   | "reset"
   | "stop"
+  | "setStatus"
   | "selectFrom"
   | "selectTo"
   | "collapse"

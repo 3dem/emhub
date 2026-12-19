@@ -269,27 +269,31 @@ function cloneProjectDetails() {
   };
 }
 
+// Update the protocols of the project with the workflow returned by an
+// action ({workflow: {protocols, duplicated?}}), returns the duplicated ones
+function updateProtocols(data) {
+  var payload = data.workflow;
+  var protocols = payload.protocols || payload;
+
+  // Tags come from the server (.emhub/labels.json); keep the previous
+  // ones only if the server response does not include them
+  for (const protocolId in protocols) {
+    var newProtocol = protocols[protocolId];
+    var protocol = getObjectValue(project_details.protocols, protocolId, null);
+    if (protocol && newProtocol.tags === undefined) {
+      newProtocol.tags = getObjectValue(protocol, 'tags', []);
+    }
+  }
+  project_details.protocols = protocols;
+  cache.refresh();
+  return payload.duplicated || [];
+}
+
 async function requestAction(url, args) {
   args.widget = true;
   var duplicated = [];
   var validationResult = await handleRequestData(url, args, function (data) {
-    var payload = data.workflow;
-    var protocols = payload.protocols || payload;
-
-    if (payload.duplicated)
-      duplicated = payload.duplicated;
-
-    // Tags come from the server (.emhub/labels.json); keep the previous
-    // ones only if the server response does not include them
-    for (const protocolId in protocols) {
-      var newProtocol = protocols[protocolId];
-      var protocol = getObjectValue(project_details.protocols, protocolId, null);
-      if (protocol && newProtocol.tags === undefined) {
-        newProtocol.tags = getObjectValue(protocol, 'tags', []);
-      }
-    }
-    project_details.protocols = protocols;
-    cache.refresh();
+    duplicated = updateProtocols(data);
   });
 
   if (validationResult && validationResult.validationErrors) {
@@ -639,6 +643,19 @@ var svc = {
 
   stopProtocol(projectId, ids) {
     return requestAction(Api.urls.stop_jobs, { run_ids: ids });
+  },
+
+  // Set by hand the status recorded for a job that does not match what
+  // happened (the job process is not stopped). With force, also a status
+  // that does not agree with the job process (alive or not). It throws the
+  // reason of the server when it refuses the status: emflow shows it with
+  // the option of forcing it (no host error dialog)
+  async setProtocolStatus(projectId, protocolId, status, force) {
+    var data = await workflowsRequest(Api.urls.set_job_status, {
+      run_id: protocolId, status: status, force: !!force, widget: true
+    });
+    updateProtocols(data);
+    return { status: 0, errors: [], workflow: project_details.protocols };
   },
 
   // Cluster job information (shown when clicking the cluster job id): live
