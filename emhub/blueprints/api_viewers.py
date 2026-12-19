@@ -500,6 +500,14 @@ def build_tomocoordinates_table(optimisation_set_path, root=None):
             # Subsets of the particles by the masks of their tomograms (the
             # host launches emw-subset-particles, see create_apply_mask)
             table['editActions'] = [dict(a) for a in APPLY_MASK_ACTIONS]
+        # The coordinates of a template matching job (extracted again from
+        # its score maps, or a subset of them): the scores of the particles,
+        # their plot, and the extraction with another cut-off (imported
+        # here: picking_scores uses the viewers of this module)
+        from emhub.data.processing.picking_scores import (
+            picking_scores_of, extend_coordinates_table)
+        if ps := picking_scores_of(root, optimisation_set_path):
+            extend_coordinates_table(ps, table)
         return table
 
 
@@ -847,6 +855,7 @@ def _volume_axis_slices(
     upright=False,
     step=None,
     levels_out=None,
+    value_range=None,
 ):
     """ Thumbnails of slices along one axis, keyed by slice index.
 
@@ -857,6 +866,9 @@ def _volume_axis_slices(
     with the rows of a Z slice in an orthogonal view. levels_out (a dict)
     gets, by slice index, the [low, high] values each thumbnail shows as
     black and white (for the full-resolution crops, emhub.data.volume_crop).
+    value_range ([low, high]): the values shown as black and white in every
+    slice (e.g. a score map, whose values are compared between slices),
+    instead of the contrast of each slice.
     """
     import mrcfile
     import numpy as np
@@ -869,11 +881,16 @@ def _volume_axis_slices(
               else contextlib.nullcontext(volume_data))
     with opened as mrc:
         zdim, ydim, xdim = mrc.data.shape
-        vol_thumb = Thumbnail(
-            max_size=(slice_dim, slice_dim),
-            output_format='base64',
-            contrast_factor=1.5,
-        )
+        if value_range:
+            low, high = (float(v) for v in value_range)
+            vol_thumb = Thumbnail(max_size=(slice_dim, slice_dim),
+                                  output_format='base64', min_max=(low, high))
+        else:
+            vol_thumb = Thumbnail(
+                max_size=(slice_dim, slice_dim),
+                output_format='base64',
+                contrast_factor=1.5,
+            )
 
         if axis == 'x':
             dim = xdim
@@ -911,6 +928,12 @@ def _volume_axis_slices(
         slices = {}
         for i in indices:
             arr = getter(i)
+            if value_range:
+                slices[str(int(i))] = vol_thumb.from_array(
+                    np.clip(np.asarray(arr, dtype=np.float32), low, high))
+                if levels_out is not None:
+                    levels_out[str(int(i))] = [low, high]
+                continue
             slices[str(int(i))] = vol_thumb.from_array(arr)
             if levels_out is not None:
                 levels_out[str(int(i))] = slice_levels(
@@ -947,14 +970,31 @@ def volume_density_source(root, rel_path, max_size=None):
     return {'path': url, 'payload': payload}
 
 
-def volume_crop_source(root, rel_path):
+def volume_crop_source(root, rel_path, fixed_levels=False):
     """ Request of the full-resolution crops of the sections of a volume
     (emhub.data.volume_crop) for the Slices tab of emflow's VolumeViewer,
-    which adds the section, window, output size and filter. """
+    which adds the section, window, output size and filter. fixed_levels:
+    the levels of the slices are one grey scale for the whole volume
+    (value_range), so the crops use them as they are. """
     try:
         url = flask.url_for('api.fetch_volume_crop')
     except RuntimeError:  # outside a request
         url = '/api/fetch_volume_crop'
+    payload = {'root': root, 'path': rel_path,
+               'version': _file_version(root, rel_path)}
+    if fixed_levels:
+        payload['fixedLevels'] = True
+    return {'path': url, 'payload': payload}
+
+
+def volume_value_source(root, rel_path):
+    """ Request of the value of a voxel of a volume (emhub.data.volume_crop
+    .volume_value) for emflow's VolumeViewer, which adds x, y, z: it shows
+    the value under its cross (e.g. the score, in a score map). """
+    try:
+        url = flask.url_for('api.fetch_volume_value')
+    except RuntimeError:  # outside a request
+        url = '/api/fetch_volume_value'
     return {'path': url, 'payload': {'root': root, 'path': rel_path,
                                      'version': _file_version(root, rel_path)}}
 
@@ -1024,9 +1064,12 @@ def build_volume_image_slider_pane_content(
     full_range=False,
     upright=False,
     levels=False,
+    value_range=None,
 ):
     """Build image-slider pane content from a volume or tilt-series stack file.
-    levels: also send the contrast levels of each slice (axes.<a>.levels). """
+    levels: also send the contrast levels of each slice (axes.<a>.levels).
+    value_range ([low, high]): one grey scale for every slice (see
+    _volume_axis_slices). """
     axis_payload = {}
     dimensions = None
     for axis in axes:
@@ -1042,6 +1085,7 @@ def build_volume_image_slider_pane_content(
             full_range=full_range,
             upright=upright,
             levels_out=axis_levels,
+            value_range=value_range,
         )
         axis_payload[axis] = {
             'slices': slices,
@@ -1486,6 +1530,10 @@ def build_volume_viewer_pane_content(
     max_size=None,
     viewer_config=None,
     coordinates=None,
+    value_range=None,
+    value_label=None,
+    value_colors=None,
+    note=None,
 ):
     """ Pane content of a volume of the project for emflow's VolumeViewer.
 
@@ -1499,6 +1547,16 @@ def build_volume_viewer_pane_content(
     max_voxels: of the binned grid of an inline density.
     max_size: longest side of the grid (maps are Fourier scaled to it).
     viewer_config: VolumeViewerConfig (tabs, tools, defaults...).
+    value_range ([low, high]): the values shown as black and white in every
+        slice (by default each slice has its own contrast): for volumes
+        whose values are read, e.g. a score map.
+    value_label: the viewer shows the value of the voxel under its cross,
+        with this label (e.g. 'Score'; see volume_value_source).
+    value_colors: CSS colors (#rrggbb) of the values of value_range, from
+        the lowest to the highest, instead of black to white: the viewer
+        colors the slices with them and shows the scale (the two values
+        and the label) in its toolbar.
+    note: a line about the volume, shown over the viewer.
     """
     vol_path = _resolve_data_path(root, vol_rel)
     if not vol_path or not os.path.exists(vol_path):
@@ -1514,9 +1572,10 @@ def build_volume_viewer_pane_content(
             full_range=True,
             upright=True,
             levels=True,
+            value_range=value_range,
         )
         # Full-resolution crops of the sections, when zoomed past the slice images
-        content['crop'] = volume_crop_source(root, vol_rel)
+        content['crop'] = volume_crop_source(root, vol_rel, fixed_levels=bool(value_range))
     else:
         content = {'kind': 'imageSlider', 'title': title or vol_rel,
                    'dimensions': _volume_dimensions(vol_path)}
@@ -1531,6 +1590,15 @@ def build_volume_viewer_pane_content(
         content['viewerConfig'] = viewer_config
     if coordinates:
         content['coordinates'] = coordinates
+    if value_label:
+        content['value'] = dict(volume_value_source(root, vol_rel), label=value_label)
+    if value_range and value_colors:
+        low, high = (float(v) for v in value_range)
+        content['colorScale'] = {'colors': list(value_colors), 'low': low, 'high': high}
+        if value_label:
+            content['colorScale']['label'] = value_label
+    if note:
+        content['note'] = note
     return content
 
 

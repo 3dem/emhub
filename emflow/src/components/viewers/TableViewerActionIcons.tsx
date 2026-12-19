@@ -1,5 +1,5 @@
 import type { ComponentType, SVGProps } from "react";
-import { BarChart3, Boxes, ExternalLink, type LucideIcon } from "lucide-react";
+import { BarChart3, Boxes, ChartLine, ExternalLink, FileText, Table2, type LucideIcon } from "lucide-react";
 
 import { BoxCubeIcon, TiltSeriesIcon } from "@/icons/index";
 
@@ -14,6 +14,10 @@ const TABLE_VIEWER_ACTION_ICONS: Record<
 > = {
     "tilt-series": TiltSeriesIcon,
     tomogram: BoxCubeIcon,
+    // A plot of the scores of the row (e.g. of the particles of a tomogram)
+    scores: ChartLine as ComponentType<SVGProps<SVGSVGElement>>,
+    // The metadata of the row (e.g. its STAR file), instead of its name
+    metadata: FileText as ComponentType<SVGProps<SVGSVGElement>>,
 };
 
 /** Icons that the host can name in TableViewerLink.icon (the links to
@@ -22,6 +26,7 @@ const TABLE_VIEWER_ACTION_ICONS: Record<
 const TABLE_VIEWER_LINK_ICONS: Record<string, LucideIcon> = {
     plots: BarChart3,
     classes: Boxes,
+    table: Table2,
 };
 
 export function getTableViewerLinkIcon(name?: string): LucideIcon {

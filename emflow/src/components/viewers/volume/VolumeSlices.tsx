@@ -119,6 +119,10 @@ export type VolumeSlicesHandle = {
   /** The heights (px) of the row of the Y slider and of the row of the Y
    * section (higher than it when the corner needs more), null: not known. */
   rows: () => { slider: number; y: number } | null;
+  /** With the linked zoom: show this window of the Z section (voxels; the Y
+   * and X sections follow it), e.g. the one of another viewer of the same
+   * grid. It is not sent to onZoomWindow. */
+  setZoomWindow: (win: ZoomWindow) => void;
 };
 
 type Props = {
@@ -142,6 +146,9 @@ type Props = {
   setColors?: string[] | null;
   setShown?: boolean[] | null;
   inverted: boolean;
+  /** A CSS filter applied after those (e.g. the `url(#id)` of an SVG filter
+   * that colors the grey images). */
+  colorFilter?: string;
   rulers: Record<Axis, Ruler | null>;
   /** Shown mask (null: none or hidden). */
   mask?: SliceMask | null;
@@ -173,6 +180,9 @@ type Props = {
   slab?: number;
   /** The Y and X sections follow the zoom of the Z section. */
   linkedZoom?: boolean;
+  /** With the linked zoom: the window of the Z section after the user
+   * zooms or moves the view (for a host that shows it in another viewer). */
+  onZoomWindow?: (win: ZoomWindow) => void;
   /** The mouse wheel zooms the section under the pointer. */
   wheelZoom?: boolean;
   /** CSS contrast and brightness of the section images (1: as they are). */
@@ -972,7 +982,21 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       const r = getComputedStyle(el).gridTemplateRows.split(" ").map(parseFloat);
       return r.length >= 2 && r.every(Number.isFinite) ? { slider: r[0], y: r[1] } : null;
     },
-  }), [drawOverlay]);
+    setZoomWindow(win) {
+      if (!p.current.linkedZoom) return;
+      const { dim: D } = p.current;
+      // The window keeps the shape of the section, inside the volume
+      const w = Math.max(1, Math.min(D.x, win.w)), h = (w * D.y) / D.x;
+      const next = {
+        w, h,
+        x0: Math.max(0, Math.min(D.x - w, win.x0)),
+        y0: Math.max(0, Math.min(D.y - h, win.y0)),
+      };
+      wins.current.z = next;
+      if (views.current.z) views.current.z.win = next;
+      drawAll();
+    },
+  }), [drawOverlay, drawAll]);
 
   /* ---------- contour and border tools: editing ---------- */
   // The click that ends a drag (of the view, a pick, a point or an end)
@@ -1256,6 +1280,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       }
       zv.win = wins.current.z = next;
       drawAll();
+      p.current.onZoomWindow?.({ ...next });
       return;
     }
     v.win = wins.current[a] = win;
@@ -1288,6 +1313,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
       if (a !== "x") zw.x0 = Math.max(0, Math.min(D.x - zw.w, zw.x0 + dx));
       if (a !== "y") zw.y0 = Math.max(0, Math.min(D.y - zw.h, zw.y0 + dy));
       drawAll();
+      p.current.onZoomWindow?.({ ...zw });
       return;
     }
     const v = views.current[a]!, w = v.win, sz = p.current.size[a];
@@ -1482,6 +1508,7 @@ const VolumeSlices = forwardRef<VolumeSlicesHandle, Props>(function VolumeSlices
     props.contrast !== undefined && props.contrast !== 1 ? `contrast(${props.contrast})` : "",
     props.brightness !== undefined && props.brightness !== 1 ? `brightness(${props.brightness})` : "",
     props.inverted ? "invert(1)" : "",
+    props.colorFilter ?? "",
   ].filter(Boolean).join(" ");
 
   const figure = (a: Axis) => (
