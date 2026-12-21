@@ -11,6 +11,17 @@
     {% else %}
 
     <div class="modal-header align-items-baseline">
+        {# The previous and next tilt series, in the order of the table as
+           it is sorted and filtered (otfOrder), whatever its page #}
+        <span class="otf-ts-nav otf-toggle mr-3 text-nowrap">
+            <button type="button" class="btn btn-sm btn-outline-light otf-ts-prev" disabled
+                    title="Previous tilt series of the table (key: ↑)"
+                    aria-label="Previous tilt series">&lsaquo;</button>
+            <small class="otf-ts-pos text-muted"></small>
+            <button type="button" class="btn btn-sm btn-outline-light otf-ts-next" disabled
+                    title="Next tilt series of the table (key: ↓)"
+                    aria-label="Next tilt series">&rsaquo;</button>
+        </span>
         <h5 class="modal-title mr-3"><span class="otf-name">{{ tomoName }}</span></h5>
         <span class="mr-3">
             <span class="otf-dot otf-shape-{{ statusShape }} mr-1"
@@ -27,7 +38,12 @@
             {% if pixelSize %} &middot; pixel {{ '%.3f'|format(pixelSize) }} Å{% endif %}
             {% if tsPixelSize %} &middot; TS pixel {{ '%.3f'|format(tsPixelSize) }} Å{% endif %}
         </small>
-        <label class="mb-0 ml-auto mr-3 otf-select-bar" title="Mark the tilt series as reviewed: the table shows the tilts left after curation in green. Ticking or unticking a tilt marks it too.">
+        {# Its label, the project's (otfRenderLabels): click it for its description #}
+        <span class="otf-label-slot ml-3" id="otf-ts-label" data-name="{{ tomoName }}" data-key="L"></span>
+        <label class="mb-0 ml-auto mr-3 otf-select-bar" title="Whether the tilt series is in the selection a subset is made from, as its box in the table (key: X). Changing it here marks the tilt series as reviewed.">
+            <input type="checkbox" id="otf-ts-selected" class="mr-1" {% if not canEdit %}disabled{% endif %}>
+            Selected</label>
+        <label class="mb-0 mr-3 otf-select-bar" title="Mark the tilt series as reviewed (key: R): the table shows the tilts left after curation in green. Ticking or unticking a tilt marks it too.">
             <input type="checkbox" id="otf-reviewed" class="mr-1" {% if not canEdit %}disabled{% endif %}>
             Reviewed <span class="otf-reviewed-by"></span></label>
         <button type="button" class="close ml-0" data-dismiss="modal" aria-label="Close">
@@ -72,8 +88,11 @@
         {# The selected tilt sits beside the strips, so clicking a point shows
            it without scrolling away from the plots.  Stacked on narrow
            screens. #}
-        <div class="row">
+        <div class="row" id="otf-qc-row">
         <div class="{{ 'col-lg-7' if thumbs else 'col-12' }}" id="otf-strips-col">
+        {# Its content alone, to measure: beside a taller tilt pane the
+           column is as high as the pane #}
+        <div id="otf-strips-inner">
         {# The tab is the heading; the legend and the order (of the strips and
            the filmstrip) share one row #}
         <div class="d-flex align-items-center mb-1">
@@ -141,6 +160,7 @@
             tilt series.</small></p>
         {% endif %}
         </div>
+        </div>
         {% if thumbs %}
             <div class="col-lg-5">
                 <div id="otf-tilt-pane"></div>
@@ -150,11 +170,15 @@
 
         {% if thumbs %}
             <div class="d-flex align-items-baseline mt-3 mb-1">
-                <h6 class="mb-0">Tilt images</h6>
-                <small class="text-muted ml-3">Click a plot point or an image to
-                    select that tilt in both and open it with its CTF fit. Untick a
-                    tilt to leave it out of the subset. Keys: <b>&larr; &rarr;</b>
-                    previous / next, <b>Enter</b> larger view, <b>Space</b> tick / untick</small>
+                <h6 class="mb-0 text-nowrap">Tilt images
+                    <i class="far fa-question-circle otf-help ml-1"
+                       title="Click a plot point or an image to select that tilt in both and open it with its CTF fit. Untick a tilt to leave it out of the subset."></i></h6>
+                {# The keys: of the tilts, then of the tilt series; cut short
+                   rather than wrapped where the window is narrow #}
+                <small class="text-muted ml-3 text-truncate">Keys:
+                    <b>&larr; &rarr;</b> tilt &middot; <b>Enter</b> larger view &middot;
+                    <b>Space</b> tick / untick &middot; <b>&uarr; &darr;</b> tilt series &middot;
+                    <b>R</b> reviewed &middot; <b>X</b> select / deselect &middot; <b>L</b> label</small>
                 <span class="ml-auto text-nowrap otf-select-bar">
                     <label for="otf-tilt-preset" class="mb-0">Keep</label>
                     <select id="otf-tilt-preset" class="custom-select custom-select-sm w-auto"
@@ -219,8 +243,12 @@
         var dataColor = otfCss('--otf-data'), reviewColor = otfCss('--otf-review'),
             badColor = otfCss('--otf-bad');
         var tomoName = {{ tomoName|tojson }};
-        // Shown again with the same order when a threshold changes
-        window.otfTsShown = {name: tomoName, order: {{ order|tojson }}};
+        /* Shown again with the same order when a threshold changes, and
+           the next tilt series with the order and the tab of this one (the
+           window still open: opened anew it starts at the first tab) */
+        var $window = $('#otf-tiltseries-modal');
+        var keepTab = (window.otfTsShown && $window.hasClass('show')) ? window.otfTsShown.tab : null;
+        window.otfTsShown = {name: tomoName, order: {{ order|tojson }}, tab: '#otf-tab-qc'};
 
         // Identify each tilt the same way in every strip's hover
         var tiltText = x.map(function(_, j) {
@@ -355,7 +383,11 @@
 
         /* The strips share the height left once the window fits the screen
            (otfFitStrips); the last one also carries the x axis */
-        var STRIP_HEIGHT = 130, STRIP_MIN = 38, STRIP_AXIS = 20, stripHeight = 84;
+        var STRIP_HEIGHT = 180, STRIP_MIN = 38, STRIP_AXIS = 20, stripHeight = 84;
+        // The margins of a plot: its title is in the top one
+        var STRIP_TOP = 22, STRIP_BOTTOM = 10;
+        // Few ticks: at these heights more of them overlap
+        function stripTicks(height) { return height - STRIP_TOP - STRIP_BOTTOM < 40 ? 2 : 4; }
         /* The width of the plots: their column's, set rather than left to
            Plotly, which takes 700 px when drawn in a window not shown yet
            and does not always follow it once shown (otfWidthObserver) */
@@ -364,12 +396,12 @@
             return (col && col.clientWidth) ? col.clientWidth - 30 : undefined;   // its padding
         }
 
-        /* The plots folded (by key).  Only while this tilt series is open:
-           kept when its window is shown again (a threshold changed); opened
-           again, it has all its plots unfolded */
+        /* The plots folded (by key).  Only while the window is open: kept
+           when it is shown again (a threshold changed) and for the previous
+           and next tilt series; opened anew, it has all its plots unfolded
+           (the page forgets them when the window closes) */
         try { localStorage.removeItem('otfHiddenStrips'); } catch (e) {}   // kept by older versions
-        if (!window.otfFolded || window.otfFolded.name !== tomoName)
-            window.otfFolded = {name: tomoName, keys: []};
+        if (!window.otfFolded) window.otfFolded = {keys: []};
         var hidden = new Set(window.otfFolded.keys);
         // Plotted: shown (the configuration's display) and not folded
         function visibleStrips() {
@@ -445,7 +477,7 @@
                 /* The title and the boxes are above the plot, in its top
                    margin (.otf-strip-head): a rotated y title does not fit 84px. */
                 Plotly.react(div, traces, otfThemeLayout({
-                    margin: {l: 32, r: 8, t: 22, b: (last ? 30 : 10)},
+                    margin: {l: 32, r: 8, t: STRIP_TOP, b: STRIP_BOTTOM + (last ? STRIP_AXIS : 0)},
                     height: stripHeight + (last ? STRIP_AXIS : 0),
                     width: stripWidth(),
                     showlegend: false,
@@ -455,14 +487,15 @@
                         showticklabels: last,
                         zeroline: false
                     },
-                    // Few ticks: at these heights more of them overlap
-                    yaxis: {zeroline: false, nticks: 4, tickfont: {size: 9}},
+                    yaxis: {zeroline: false, nticks: stripTicks(stripHeight), tickfont: {size: 9}},
                     shapes: stripShapes(s)
                 }), {displayModeBar: false, responsive: true,
                      edits: {shapePosition: levelGuides(s).length > 0}});
             });
             div.on('plotly_relayout', function(ev) { otfGuideMoved(div, s, ev); });
 
+            // Hovering a point only marks its image, where it is: the
+            // filmstrip is not moved under a mouse on its way to it
             div.on('plotly_hover', function(ev) {
                 var p = ev.points[0];
                 if (p && p.curveNumber === 0) otfHighlightThumb(p.pointIndex);
@@ -473,8 +506,8 @@
             div.on('plotly_click', function(ev) {
                 var p = ev.points[0];
                 if (p && p.curveNumber === 0) {
-                    otfHighlightThumb(p.pointIndex);
                     otfOpenTilt(p.pointIndex, true);
+                    otfRevealThumb(p.pointIndex);
                 }
             });
         });
@@ -490,10 +523,19 @@
                                - (strip.clientWidth - fig.clientWidth) / 2;
         }
 
+        // Only when the image is not whole in view, so a tilt picked in the
+        // part of the filmstrip shown leaves it where it is
+        function otfRevealThumb(index) {
+            var fig = $strip.find('.otf-thumb[data-index="' + index + '"]')[0], strip = $strip[0];
+            if (!fig) return;
+            var left = fig.offsetLeft - strip.offsetLeft;
+            if (left < strip.scrollLeft || left + fig.clientWidth > strip.scrollLeft + strip.clientWidth)
+                otfScrollToThumb(index);
+        }
+
         function otfHighlightThumb(index) {
             $strip.find('.otf-thumb').removeClass('otf-thumb-active')
                   .filter('[data-index="' + index + '"]').addClass('otf-thumb-active');
-            otfScrollToThumb(index);
         }
 
         // A selected tilt: blue in the strip and a blue line in every plot
@@ -511,12 +553,32 @@
         /* Measured vs simulated rotational average: at this dose the more
            reliable check of the fit.  x is spatial frequency, labelled as
            resolution. */
+        /* The measured profile is the average of each ring of the spectrum,
+           half a pixel wide: few pixels each, so on a tilt with little
+           signal it is mostly noise (scaled, as every profile, to the same
+           spread).  It is drawn faint as stored, and over it averaged over
+           PROFILE_SMOOTH rings, where the oscillation shows if there is
+           one.  The correlation is that of the profile as stored. */
+        var PROFILE_SMOOTH = 5;
+        function otfSmooth(v, n) {
+            var half = Math.floor(n / 2);
+            return v.map(function(_, i) {
+                var a = Math.max(0, i - half), b = Math.min(v.length - 1, i + half), sum = 0;
+                for (var j = a; j <= b; j++) sum += v[j];
+                return sum / (b - a + 1);
+            });
+        }
+        // The width of the profile plot: its pane's, set rather than left to
+        // Plotly (700 px in a pane not laid out yet, wider than the pane)
+        function profileWidth(div) { return div.clientWidth || undefined; }
         function otfPlotProfile(div, p) {
             var res = [30, 20, 15, 12, 10, 8, 7, 6, 5];
             var traces = [
+                {x: p.k, y: p.measured, name: 'measured, each ring', mode: 'lines', opacity: 0.35,
+                 line: {color: dataColor, width: 1}, hoverinfo: 'skip'},
                 {x: p.k, y: p.simulated, name: 'simulated from the fit', mode: 'lines',
                  line: {color: otfCss('--otf-neutral'), width: 1.5}, hoverinfo: 'skip'},
-                {x: p.k, y: p.measured, name: 'measured', mode: 'lines',
+                {x: p.k, y: otfSmooth(p.measured, PROFILE_SMOOTH), name: 'measured, smoothed', mode: 'lines',
                  line: {color: dataColor, width: 1.5}, hoverinfo: 'skip'}
             ];
             var shapes = [];
@@ -527,7 +589,8 @@
             }
             otfPlot(div, function() {
                 Plotly.react(div, traces, otfThemeLayout({
-                    height: div.clientHeight || 160, margin: {l: 30, r: 10, t: 24, b: 34},
+                    height: div.clientHeight || 160, width: profileWidth(div),
+                    margin: {l: 30, r: 10, t: 24, b: 34},
                     showlegend: true, legend: {orientation: 'h', x: 0, y: 1.2, font: {size: 10}},
                     xaxis: {tickvals: res.map(function(r) { return 1 / r; }),
                             ticktext: res.map(function(r) { return r + ' Å'; }),
@@ -549,7 +612,10 @@
         var CTF_HELP = 'Measured, as stored by Warp (top) | simulated from the fit ' +
             '(bottom); rings running straight across the line mean the fit ' +
             'matches. On a low dose tilt the measured rings are faint; the ' +
-            'profile below averages each ring and is the more reliable check.';
+            'profile below averages each ring and is the more reliable check. ' +
+            'Its faint line is each ring as measured, noisy where there is ' +
+            'little signal; the solid one averages ' + PROFILE_SMOOTH + ' rings. ' +
+            'The correlation is that of the rings as measured.';
         var tiltAspect = {{ (thumbSize[0] / thumbSize[1]) if thumbSize else 1 }};
         var pane = null, shown = -1;
 
@@ -584,29 +650,105 @@
             return pane;
         }
 
-        /* Show src in a figure: at once if the browser has it, else preview
-           (an image it has: the filmstrip's) or nothing until src has
-           loaded, never the image of the tilt shown before.  Without src,
-           or if it cannot be loaded: 'no image' in its place (keep), so the
-           other figure stays where it is, or no figure. */
-        function otfShowImage($fig, src, preview, keep) {
+        /* The images and CTF profiles of the tilts, by url, as they load:
+           asked for ahead of time (otfPreload), so that moving to another
+           tilt shows it at once.  Each keeps who waits for it. */
+        var images = {}, profiles = {};
+        function otfSettle(e, ok) {
+            e.ready = ok;
+            e.failed = !ok;
+            e.waiting.splice(0).forEach(function(cb) { cb(ok); });
+        }
+        function otfImage(src) {
+            var e = images[src];
+            if (e) return e;
+            e = images[src] = {img: new Image(), ready: false, failed: false, waiting: []};
+            // Decoded before it is shown, so it is painted whole
+            e.img.onload = function() {
+                var decoded = e.img.decode ? e.img.decode() : Promise.resolve();
+                decoded.then(function() { otfSettle(e, true); }, function() { otfSettle(e, true); });
+            };
+            e.img.onerror = function() { otfSettle(e, false); };
+            e.img.src = src;
+            if (e.img.complete && e.img.naturalWidth) e.ready = true;    // the browser has it
+            return e;
+        }
+        function otfProfile(url) {
+            var e = profiles[url];
+            if (e) return e;
+            e = profiles[url] = {data: null, ready: false, failed: false, waiting: []};
+            $.getJSON(url).done(function(data) { e.data = data; otfSettle(e, true); })
+                          .fail(function() { otfSettle(e, false); });
+            return e;
+        }
+        // cb(ok) now if it has loaded (or failed), else when it does
+        function otfWhen(e, cb) {
+            if (e.ready || e.failed) cb(e.ready); else e.waiting.push(cb);
+            return e.ready || e.failed;
+        }
+
+        /* Ask for what the tilts around j show (the larger image, the CTF
+           fit view and its profile), nearest first, a few at a time.  It
+           starts again from each tilt opened, and stops with the window. */
+        var PRELOAD_AT_ONCE = 3, preloadQueue = [], preloading = 0;
+        function otfPreloadNext() {
+            if (!document.contains($strip[0])) { preloadQueue = []; return; }
+            var job = preloadQueue.shift();
+            if (!job) return;
+            preloading++;
+            otfWhen(job.json ? otfProfile(job.url) : otfImage(job.url), function() {
+                preloading--;
+                // Not in the call that asked: one already loaded answers at once
+                window.setTimeout(otfPreloadNext, 0);
+            });
+        }
+        function otfPreload(j) {
+            var order = x.map(function(_, i) { return i; })
+                .sort(function(a, b) { return Math.abs(a - j) - Math.abs(b - j); });
+            preloadQueue = [];
+            order.forEach(function(i) {
+                var d = $strip.find('.otf-thumb[data-index="' + i + '"]').data() || {};
+                if (d.medium && !images[d.medium]) preloadQueue.push({url: d.medium});
+                if (d.ps && !images[d.ps]) preloadQueue.push({url: d.ps});
+                if (d.ps && d.profile && !profiles[d.profile]) preloadQueue.push({url: d.profile, json: true});
+            });
+            while (preloading < PRELOAD_AT_ONCE && preloadQueue.length) otfPreloadNext();
+        }
+
+        /* Show src in a figure: at once if it has loaded.  Else the image
+           shown stays until src has loaded, dimmed if that takes more than
+           a moment: no empty box, no smaller image with another contrast
+           in between, so nothing blinks.  Without src, or if it cannot be
+           loaded: 'no image' in its place (keep), so the other figure
+           stays where it is, or no figure. */
+        var IMAGE_DIM_MS = 150;
+        function otfShowImage($fig, src, keep) {
             var $img = $fig.find('img').data('want', src || '');
             function missing(yes) {
                 $fig.toggle(!yes || !!keep);
                 $fig.find('.otf-tilt-missing').toggle(yes);
                 $img.toggle(!yes);
             }
+            window.clearTimeout($img.data('dimTimer'));
             missing(!src);
-            if (!src || $img.attr('src') === src) return;
-            var im = new Image();
-            im.src = src;
-            if (im.complete && im.naturalWidth) { $img.attr('src', src); return; }
-            if (preview && preview !== src) $img.attr('src', preview);
-            else $img.removeAttr('src');
-            im.onload = function() { if ($img.data('want') === src) $img.attr('src', src); };
-            im.onerror = function() {
-                if ($img.data('want') === src && !(preview && preview !== src)) missing(true);
-            };
+            if (!src || $img.attr('src') === src) { $img.removeClass('otf-img-loading'); return; }
+            var done = otfWhen(otfImage(src), function(ok) {
+                if ($img.data('want') !== src) return;     // another tilt was picked meanwhile
+                window.clearTimeout($img.data('dimTimer'));
+                $img.removeClass('otf-img-loading');
+                if (ok) $img.attr('src', src);
+                else { $img.removeAttr('src'); missing(true); }
+            });
+            if (!done)
+                $img.data('dimTimer', window.setTimeout(function() {
+                    if ($img.data('want') === src) $img.addClass('otf-img-loading');
+                }, IMAGE_DIM_MS));
+        }
+
+        // Whether the tilt pane is beside the plots (below them on a narrow screen)
+        function otfPaneBeside() {
+            var col = document.getElementById('otf-strips-col'), el = document.getElementById('otf-tilt-pane');
+            return !!(col && el) && el.getBoundingClientRect().left > col.getBoundingClientRect().left + 10;
         }
 
         function otfOpenTilt(j, scroll) {
@@ -619,28 +761,36 @@
             var p = otfTiltPane(), $fig = $strip.find('.otf-thumb[data-index="' + j + '"]');
             p.title.text(tiltText[j].split('<br>')[0]);
             // The 1024 px jpeg when emwrap wrote one: the pane is wider than 512 px
-            var thumb = $fig.find('img').attr('src');
-            otfShowImage(p.image, $fig.data('medium') || thumb, thumb, true);
+            otfShowImage(p.image, $fig.data('medium') || $fig.find('img').attr('src'), true);
             otfShowImage(p.ps, $fig.data('ps'));
             var text = $fig.data('ctf') || '';
+            var profile = $fig.data('ps') && $fig.data('profile');
             p.caption.toggle(!!$fig.data('ps'));
-            p.profile.toggle(!!($fig.data('ps') && $fig.data('profile')));
-            if ($fig.data('ps') && $fig.data('profile')) {
-                $.getJSON($fig.data('profile')).done(function(prof) {
+            p.profile.toggle(!!profile);
+            if (profile) {
+                // At once when it has loaded; else the values now and the
+                // profile (the one drawn stays meanwhile) when it comes
+                var done = otfWhen(otfProfile(profile), function(ok) {
                     if (shown !== j) return;        // another tilt was picked meanwhile
+                    if (!ok) { p.caption.text(text); return; }
+                    var prof = profiles[profile].data;
                     otfPlotProfile(p.profile[0], prof);
                     p.caption.text((text ? text + ' · ' : '') + 'measured vs simulated correlation r = ' +
                                    prof.correlation.toFixed(2));
                 });
+                if (!done) p.caption.text(text);
             } else {
                 p.caption.text(text);
             }
-            // Only matters on narrow screens, where the pane is below the strips
-            if (scroll) $('#otf-tilt-pane')[0].scrollIntoView({behavior: 'smooth', block: 'nearest'});
+            otfPreload(j);
+            // From a plot on a narrow screen, where the pane is below the plots
+            if (scroll && !otfPaneBeside())
+                $('#otf-tilt-pane')[0].scrollIntoView({behavior: 'smooth', block: 'nearest'});
         }
 
+        // The image is where the mouse is: nothing is scrolled
         $strip.on('click', 'img', function() {
-            otfOpenTilt($(this).closest('.otf-thumb').data('index'), true);
+            otfOpenTilt($(this).closest('.otf-thumb').data('index'), false);
         });
 
         /* Open a tilt straight away, so the pane is never empty: the one last
@@ -670,21 +820,51 @@
             else $modal.one('shown.bs.modal', function() { otfScrollToThumb(first); });
         }
 
-        /* Fit the window to the screen: the strips give up the height the
-           window is over by, down to STRIP_MIN each (beyond that it
-           scrolls), and take it back when there is room.  Measured once the
-           window is laid out; again when the browser window is resized. */
+        /* Fit the window to the screen.  The row of the plots and the tilt
+           pane gets the height the rest of the window leaves.  The tilt
+           images take it, up to their share of the screen and down to
+           PANE_IMAGE_MIN; the plots then share the height of the row, that
+           of the pane if it is the higher one, between STRIP_MIN and
+           STRIP_HEIGHT each, so no room is left empty under them (beyond
+           that the window scrolls).  On a narrow screen, where the pane is
+           below the plots, they share what the pane leaves.  Measured once
+           the window is laid out; again when it or the browser window is
+           resized. */
+        var PANE_IMAGE_MIN = 120;       // px
         function otfFitStrips(force) {
             var $m = $('#otf-tiltseries-modal');
-            if (!strips.length || !$m.hasClass('show') || !$('#otf-tab-qc').hasClass('active')) return;
-            var dialog = $m.find('.modal-dialog')[0];
+            if (!$m.hasClass('show') || !$('#otf-tab-qc').hasClass('active')) return;
+            var dialog = $m.find('.modal-dialog')[0], row = document.getElementById('otf-qc-row');
+            var inner = document.getElementById('otf-strips-inner');
+            var paneEl = document.getElementById('otf-tilt-pane');
             var margins = 2 * parseFloat(getComputedStyle(dialog).marginTop || 0);
-            var spare = window.innerHeight - margins - dialog.getBoundingClientRect().height;
+            var room = window.innerHeight - margins -
+                       (dialog.getBoundingClientRect().height - row.getBoundingClientRect().height);
+            var beside = otfPaneBeside(), paneHeight = 0;
+            if (paneEl && pane) {
+                if (beside) {
+                    // What the pane has around its images, whatever their size
+                    var box = pane.image.find('img:visible, .otf-tilt-missing:visible')[0];
+                    var around = paneEl.offsetHeight - (box ? box.offsetHeight : 0);
+                    var most = (window.innerHeight <= 820 ? 0.24 : 0.32) * window.innerHeight;
+                    var size = Math.floor(Math.max(PANE_IMAGE_MIN, Math.min(most, room - around)));
+                    paneEl.style.setProperty('--otf-pane-image', size + 'px');
+                } else {
+                    paneEl.style.removeProperty('--otf-pane-image');
+                }
+                paneHeight = paneEl.offsetHeight;
+            }
             var visible = visibleStrips();
             if (!visible.length) return;
+            // What the column has around its plots: titles, margins, folded plots
+            var plots = visible.reduce(function(sum, s) {
+                var div = document.getElementById('otf-strip-' + s.key);
+                return sum + (div ? div.offsetHeight : 0);
+            }, 0);
+            var target = beside ? Math.max(room, paneHeight) : room - paneHeight;
             // Rounded down: a fraction of a pixel over still scrolls
             var h = Math.floor(Math.max(STRIP_MIN, Math.min(STRIP_HEIGHT,
-                                                            stripHeight + spare / visible.length)));
+                (target - (inner.offsetHeight - plots) - STRIP_AXIS) / visible.length)));
             if (h === stripHeight && !force) return;
             stripHeight = h;
             visible.forEach(function(s) {
@@ -692,7 +872,7 @@
                 var height = h + (isLast(s) ? STRIP_AXIS : 0);
                 if (!div) return;
                 div.style.height = height + 'px';
-                if (div.layout) Plotly.relayout(div, {height: height});
+                if (div.layout) Plotly.relayout(div, {height: height, 'yaxis.nticks': stripTicks(h)});
             });
         }
         function otfFitSoon() {
@@ -707,22 +887,29 @@
         if (window.ResizeObserver) {
             window.otfFitObserver = new ResizeObserver(otfFitSoon);
             window.otfFitObserver.observe($('#otf-tiltseries-modal .modal-dialog')[0]);
-            /* The plots take the width of their column whenever it changes:
-               drawn before the window has its final width (hidden, or as it
-               is shown again), Plotly would keep the width it had then */
+            /* The plots take the width of their column, and the CTF profile
+               that of the tilt pane, whenever it changes: drawn before the
+               window has its final width (hidden, or as it is shown again),
+               Plotly would keep the width it had then */
             var stripsCol = document.getElementById('otf-strips-col'), lastWidth = 0;
-            if (stripsCol) {
-                window.otfWidthObserver = new ResizeObserver(function() {
-                    var w = stripWidth();
-                    if (!w || w === lastWidth) return;
+            var paneCol = document.getElementById('otf-tilt-pane'), lastPane = 0;
+            window.otfWidthObserver = new ResizeObserver(function() {
+                var w = stripWidth();
+                if (w && w !== lastWidth) {
                     lastWidth = w;
                     strips.forEach(function(s) {
                         var div = document.getElementById('otf-strip-' + s.key);
                         if (div && div.layout) Plotly.relayout(div, {width: w});
                     });
-                });
-                window.otfWidthObserver.observe(stripsCol);
-            }
+                }
+                var prof = pane && pane.profile[0], pw = prof ? profileWidth(prof) : 0;
+                if (pw && pw !== lastPane) {
+                    lastPane = pw;
+                    if (prof.layout) Plotly.relayout(prof, {width: pw});
+                }
+            });
+            if (stripsCol) window.otfWidthObserver.observe(stripsCol);
+            if (paneCol) window.otfWidthObserver.observe(paneCol);
         }
         $('#otf-tiltseries-modal').one('shown.bs.modal', otfFitSoon);
         $(window).off('resize.otfFit').on('resize.otfFit', otfFitSoon);
@@ -732,6 +919,8 @@
         var opened = {};
         $('#otf-tiltseries-modal .otf-tabs a[data-toggle="tab"]').on('shown.bs.tab', function(e) {
             var tab = $(e.target).attr('href');
+            window.otfTsShown.tab = tab;
+            if (tab === '#otf-tab-qc') otfFitSoon();    // not fitted while hidden
             if (opened[tab]) return;
             opened[tab] = true;
             if (tab === '#otf-tab-metadata') {
@@ -751,6 +940,10 @@
                 $(window).off('resize.otfViewers').on('resize.otfViewers', otfFitViewers);
             }
         });
+
+        // The next tilt series opens on the tab this one was on, if it has it
+        if (keepTab && keepTab !== '#otf-tab-qc')
+            $window.find('.otf-tabs a[href="' + keepTab + '"]:not(.disabled)').tab('show');
 
         /* Both viewers (mounted to fill their box) get the room left in the
            window below them, the same for both, so neither needs scrolling;
@@ -842,7 +1035,51 @@
             else delete s.reviewed[tomoName];
             otfRenderReviewed();
             otfSelectionChanged();
+            this.blur();     // the keys act on the window, not on this box
         });
+        /* The tilt series itself in or out of the selection, as its box in
+           the table.  Decided here, looking at it: that is reviewing it. */
+        function otfRenderTsSelected() {
+            var s = otfSelection(), on = !(s && s.deselected.has(tomoName));
+            $('#otf-ts-selected').prop('checked', on);
+            $window.find('.modal-content').toggleClass('otf-ts-off', !on);
+        }
+        window.otfRenderTsSelected = otfRenderTsSelected;
+        $('#otf-ts-selected').on('change', function() {
+            var s = otfSelection();
+            if (!s) return;
+            if (this.checked) s.deselected.delete(tomoName); else s.deselected.add(tomoName);
+            if (!s.reviewed[tomoName]) s.reviewed[tomoName] = {by: null, at: new Date().toISOString()};
+            otfRenderReviewed();
+            otfSelectionChanged();
+            this.blur();     // the keys act on the window, not on this box
+        });
+
+        /* The previous and next tilt series, in the order of the table
+           (otfOrder, every row of it as sorted and filtered, refreshed with
+           the page).  Asked again before the one asked for is shown, it
+           goes on from that one, so several can be skipped. */
+        var goingTo = tomoName;
+        function otfRenderTsNav() {
+            var order = window.otfOrder || [], i = order.indexOf(tomoName);
+            goingTo = tomoName;
+            $window.find('.otf-ts-pos').text(i < 0 ? 'not in the table' : (i + 1) + ' of ' + order.length);
+            $window.find('.otf-ts-prev').prop('disabled', i <= 0);
+            $window.find('.otf-ts-next').prop('disabled', i < 0 || i >= order.length - 1);
+        }
+        window.otfRenderTsNav = otfRenderTsNav;
+        function otfGoTs(step) {
+            var order = window.otfOrder || [], i = order.indexOf(goingTo);
+            var name = i < 0 ? undefined : order[i + step];
+            if (name === undefined) return;
+            goingTo = name;
+            $window.find('.otf-ts-pos').text('opening ' + name + '\u2026');
+            otfShowTiltSeries(name, window.otfTsShown.order);
+        }
+        $window.find('.otf-ts-prev').on('click', function() { otfGoTs(-1); this.blur(); });
+        $window.find('.otf-ts-next').on('click', function() { otfGoTs(1); this.blur(); });
+        otfRenderTsNav();
+
         $strip.on('click', '.otf-tilt-sel', function(e) {
             e.stopPropagation();
             var ex = excludedSet(), movie = Number($(this).closest('.otf-thumb')[0].dataset.movie);
@@ -862,23 +1099,39 @@
         });
         otfRenderTilts();
 
-        /* Keys, from the page (see otfTiltKey there): arrows open the
-           previous or next tilt in the filmstrip order, also in the larger
-           view; Enter opens or closes the larger view; Space ticks or
-           unticks the open tilt.  Returns whether the key was used. */
+        /* Keys, from the page (see otfTiltKey there).  Of the tilt series,
+           on any tab (not in a viewer, which has its own keys): up and
+           down open the previous or next one of the table, R marks it
+           reviewed or not, X takes it out of the selection or back, L opens
+           its label.  Of its tilts, with the filmstrip in view: left and
+           right open the previous or next tilt in the filmstrip order,
+           also in the larger view; Enter opens or closes the larger view;
+           Space ticks or unticks the open tilt.  Returns whether the key
+           was used. */
         function otfLargerView(j) {
             var $fig = $strip.find('.otf-thumb[data-index="' + j + '"]');
             var src = $fig.data('medium') || $fig.find('img').attr('src');
             if (src) otfLightbox(src, tomoName + ' · ' + tiltText[j].split('<br>')[0]);
         }
-        window.otfTiltKey = function(key, inLargerView) {
+        window.otfTiltKey = function(key, inLargerView, target) {
+            if (key === 'ArrowUp' || key === 'ArrowDown' || /^[rxl]$/i.test(key)) {
+                if (target && $(target).closest('.emflow-root').length) return false;
+                if (inLargerView) return true;      // not under the larger view
+                if (key === 'ArrowUp' || key === 'ArrowDown') otfGoTs(key === 'ArrowDown' ? 1 : -1);
+                else if (/l/i.test(key)) $('#otf-ts-label').find('.otf-label').first().click();
+                else {
+                    var $box = $(/r/i.test(key) ? '#otf-reviewed' : '#otf-ts-selected');
+                    if (!$box.prop('disabled')) $box.click();
+                }
+                return true;
+            }
             // Only with the filmstrip in view (Per-tilt QC tab)
             if (shown < 0 || !x.length || !$strip.is(':visible')) return false;
             if (key === 'ArrowLeft' || key === 'ArrowRight') {
                 var j = shown + (key === 'ArrowRight' ? 1 : -1);
                 if (j < 0 || j >= x.length) return true;
                 otfOpenTilt(j, false);
-                otfScrollToThumb(j);
+                otfRevealThumb(j);
                 if (inLargerView) otfLargerView(j);
                 return true;
             }
@@ -887,13 +1140,15 @@
                 return true;
             }
             if (key === ' ') {
-                var $box = $strip.find('.otf-thumb[data-index="' + shown + '"] .otf-tilt-sel');
-                if ($box.length && !$box.prop('disabled')) $box.click();
+                var $tilt = $strip.find('.otf-thumb[data-index="' + shown + '"] .otf-tilt-sel');
+                if ($tilt.length && !$tilt.prop('disabled')) $tilt.click();
                 return true;
             }
             return false;
         };
         otfRenderReviewed();
+        otfRenderTsSelected();
+        if (window.otfRenderLabels) otfRenderLabels();
 
     })(window, document, window.jQuery);
     </script>

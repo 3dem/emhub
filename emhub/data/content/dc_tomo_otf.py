@@ -29,7 +29,8 @@ from emhub.data.processing.tomo_otf import (
     OtfSession, TiltSeriesMetrics, STAGES, STATUS_OK, STATUS_SUSPECT, STATUS_BAD,
     STATUS_RUNNING, STATUS_FAILED, STATUSES_NEED_REVIEW, COL_TILT_ANGLE,
     COL_PRE_EXPOSURE, COL_MOVIE_INDEX, COL_CTF_CORRELATION, COL_IMAGE_TEXTURE,
-    COL_DARK_AREA, COL_MATCH_PEAK, COL_MATCH_NCC, COL_FIELD_SHIFT, _measured, _early_is_total)
+    COL_DARK_AREA, COL_MATCH_PEAK, COL_MATCH_NCC, COL_FIELD_SHIFT, _measured, _early_is_total,
+    LABEL_MAX_LENGTH, LABEL_DESCRIPTION_MAX_LENGTH)
 from emwrap.base.tilt_quality_curation import TiltQualityCuration
 
 REASON_LABELS = TiltQualityCuration.REASON_LABELS
@@ -384,6 +385,8 @@ SORT_KEYS = {
     'axis': lambda r: r['tiltAxis'].get('mean'),
     'roughness': lambda r: r['shiftRoughness'],
     'stage': lambda r: list(STAGES).index(r['stage']) if r['stage'] in STAGES else None,
+    # Tilt series without a label go last
+    'label': lambda r: _natural_key(r['label']['label']) if r['label'] else None,
 }
 
 
@@ -673,13 +676,15 @@ def register_content(dc):
                 'statuses': statuses, 'plots': series}
 
     def _table_rows(ts_list, sort='worst', filter='all', page=1, page_size=TABLE_PAGE_SIZE,
-                    few_kept=None):
+                    few_kept=None, labels=None):
         """ One page of the table, sorted and filtered over all the tilt
         series first, so every row can be reached in order.  Rows are sent
         a page at a time because each carries its fingerprint svg and the
-        content is re-sent on every refresh.  Returns the rows, how many
-        rows there are in all, the page (kept within range) and the number
-        of pages. """
+        content is re-sent on every refresh.  Returns the rows, the names
+        of all the rows in the table's order (the tilt series window goes
+        to the previous and next one by it), the page (kept within range)
+        and the number of pages. """
+        labels = labels or {}
         if filter == 'attn':
             ts_list = [t for t in ts_list if t.status in STATUSES_NEED_REVIEW]
         elif filter == 'fewkept':
@@ -715,6 +720,9 @@ def register_content(dc):
                 'nRejected': t.nRejected,
                 'tiltAxis': t.tiltAxis,
                 'shiftRoughness': t.shiftRoughness,
+                # Only to sort by: the page draws the labels from its own
+                # copy, which changes without a refresh
+                'label': labels.get(t.tomoName),
             })
 
         column = sort.lstrip('-')
@@ -743,7 +751,7 @@ def register_content(dc):
             r['usedMovies'] = sorted(m for x in t.tilts if not x.get('excluded')
                                      and (m := _movie_index(x)) is not None)
             r['fingerprint'] = _fingerprint_svg(t)
-        return rows_page, len(rows), page, n_pages
+        return rows_page, [r['tomoName'] for r in rows], page, n_pages
 
     def _load(**kwargs):
         """ Open the session for this entry (or EMhub session), or return
@@ -880,7 +888,10 @@ def register_content(dc):
         return dict(tomo_otf_dashboard_content(**kwargs),
                     otf_content_id=otf_content_id,
                     refresh_seconds=max(10, _int(kwargs, 'refresh_seconds', 30)),
-                    palette=PALETTE, proposalLabels=TILT_FLAG_LABELS)
+                    palette=PALETTE, proposalLabels=TILT_FLAG_LABELS,
+                    # What the label editor accepts, as OtfSession.save_label
+                    labelLimits={'label': LABEL_MAX_LENGTH,
+                                 'description': LABEL_DESCRIPTION_MAX_LENGTH})
 
     @dc.content
     def tomo_otf_dashboard(**kwargs):
@@ -963,10 +974,11 @@ def register_content(dc):
 
         proposals = session.proposal_inputs()
         few_kept = session.few_tilts_kept(inputs=proposals)
-        rows, n_rows_total, page, n_pages = _table_rows(
+        labels = session.labels()
+        rows, ordered_names, page, n_pages = _table_rows(
             ts_list, sort=kwargs.get('sort', 'worst'),
             filter=kwargs.get('filter', 'all'),
-            page=_int(kwargs, 'page', 1), few_kept=few_kept)
+            page=_int(kwargs, 'page', 1), few_kept=few_kept, labels=labels)
         # The column header names what the fingerprints show, the same on
         # every page
         fingerprint_label = next(
@@ -993,7 +1005,13 @@ def register_content(dc):
             'stages': stages,
             'trends': _trend_series(ts_list),
             'rows': rows,
-            'nRowsTotal': n_rows_total,
+            'nRowsTotal': len(ordered_names),
+            # Every row of the table in its order, whatever the page: the
+            # tilt series window goes to the previous and next one by it
+            'orderedNames': ordered_names,
+            # The labels of the project's tomograms, {name: {label,
+            # description, by, at}}
+            'labels': labels,
             'page': page,
             'nPages': n_pages,
             'firstRow': (page - 1) * TABLE_PAGE_SIZE + 1,

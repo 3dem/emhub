@@ -195,6 +195,78 @@ def check_downstream(otf, env, dc, project_path):
     return failures
 
 
+def check_labels(otf, env, dc, project_path):
+    """ The labels of the tomograms: one each, with a description, kept in
+    the project and shown in the table (its column, its order, its sort). """
+    failures = 0
+
+    def check(what, ok, got=None):
+        nonlocal failures
+        print(f'  {"ok  " if ok else "FAIL"} {what}' + ('' if ok else f': {got!r}'))
+        failures += 0 if ok else 1
+
+    def fails(what, *args):
+        try:
+            session.save_label(*args)
+            check(what, False, 'saved')
+        except ValueError:
+            check(what, True)
+
+    session = otf.OtfSession(project_path)
+    names = [ts.tomoName for ts in session.tilt_series()]
+    a, b = names[0], names[-1]
+    path = session.labels_file
+    print(f'\nlabels of the tomograms, in {os.path.relpath(path, project_path)}:')
+    check('none to start with', session.labels() == {} and not os.path.exists(path))
+    try:
+        session.save_label(a, '  thick   ice ', ' Left half.\n', user='test')
+        stored = session.save_label(b, 'thick ice', user='other')
+        check('stored, trimmed, with who and when',
+              stored[a]['label'] == 'thick ice' and stored[a]['description'] == 'Left half.'
+              and stored[a]['by'] == 'test' and stored[a]['at'] and stored[b]['by'] == 'other'
+              and otf.OtfSession(project_path).labels() == stored, stored)
+        check('one label per tomogram: the new one replaces it',
+              session.save_label(a, 'good lamella')[a]['label'] == 'good lamella'
+              and len(session.labels()) == 2)
+        fails('a tomogram that is not of the session is refused', 'no_such_tomogram', 'x')
+        fails('a label over the limit is refused', a, 'x' * (otf.LABEL_MAX_LENGTH + 1))
+        fails('a description over the limit is refused', a, 'x',
+              'x' * (otf.LABEL_DESCRIPTION_MAX_LENGTH + 1))
+        fails('a label that is not text is refused', a, 3)
+        check('a refused label changes nothing', session.labels()[a]['label'] == 'good lamella')
+
+        d = dc.funcs['tomo_otf_dashboard'](entry_id=6, sort='label')
+        by_name = {r['tomoName']: (r.get('label') or {}).get('label') for r in d['rows']}
+        check('the table has every tilt series in its order, on any page',
+              sorted(d['orderedNames']) == sorted(names)
+              and d['nRowsTotal'] == len(names)
+              and [r['tomoName'] for r in d['rows']] == d['orderedNames'][:len(d['rows'])],
+              (len(d['orderedNames']), d['nRowsTotal']))
+        check('sorted by label: the labelled first, by label',
+              d['orderedNames'][:2] == [a, b] and by_name.get(a) == 'good lamella'
+              and by_name.get(b) == 'thick ice', d['orderedNames'][:3])
+        check('the page gets the labels and their limits',
+              d['labels'] == session.labels()
+              and dc.funcs['tomo_otf_view'](entry_id=6)['labelLimits'] ==
+              {'label': otf.LABEL_MAX_LENGTH, 'description': otf.LABEL_DESCRIPTION_MAX_LENGTH},
+              d['labels'])
+        try:
+            html = render(env, 'tomo_otf_view_content.html', d)
+            check('rendered with labels', 'otf-label-slot' in html and 'good lamella' in html)
+        except Exception:
+            failures += 1
+
+        session.save_label(a, '')
+        check('an empty label removes it', list(session.labels()) == [b], session.labels())
+        with open(path, 'w') as f:
+            f.write('{not json')
+        check('an unreadable file reads as no labels', session.labels() == {})
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
+    return failures
+
+
 def render(env, name, context):
     try:
         return env.get_template(name).render(**context)
@@ -363,6 +435,9 @@ def main():
 
     # ---- the alignment and reconstruction shown: only derived jobs ----
     failures += check_downstream(otf, env, dc, project_path)
+
+    # ---- the labels of the tomograms ----
+    failures += check_labels(otf, env, dc, project_path)
 
     # ---- a project without a tilt analysis job ----
     d = dc.funcs['tomo_otf_dashboard'](entry_id=6, job_id='job999')

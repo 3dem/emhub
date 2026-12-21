@@ -88,6 +88,15 @@
 .otf-sortable:hover { color: var(--otf-data); }
 .otf-pager { margin-left: .75rem; font-size: .8rem; color: var(--otf-secondary); white-space: nowrap; }
 .otf-pager .btn { padding: 0 .45rem; line-height: 1.3; }
+/* A section of the dashboard (the session trends, the tilt series table)
+   folded to its header by the triangle of its title (otfSections) */
+.otf-section-toggle { border: 0; background: transparent; padding: 0; font: inherit; color: inherit;
+                      cursor: pointer; display: inline-flex; align-items: center; }
+.otf-section-toggle:hover .otf-section-title { text-decoration: underline; }
+.otf-section-toggle .otf-strip-caret { font-size: 13px; width: 1.1rem; }
+.otf-section.otf-section-folded > :not(.card-header),
+.otf-section.otf-section-folded > .card-header .otf-pager { display: none; }
+.otf-section.otf-section-folded > .card-header { border-bottom: 0; }
 .otf-sort-ind { font-size: .65rem; margin-left: .25rem; color: var(--otf-data); }
 /* The header row stays in view while the rows scroll under it.  A shadow
    rather than the border, which a sticky cell does not keep. */
@@ -194,6 +203,34 @@ tr.otf-row-last td:first-child { box-shadow: inset 3px 0 0 var(--otf-data); }
                     border: 1px dashed var(--otf-border); border-radius: 4px;
                     background: var(--otf-surface-alt); color: var(--otf-faint); font-size: .8rem; }
 .otf-zoomable { cursor: zoom-in; }
+/* A tilt image or CTF fit view still loading: nothing until the first one
+   has loaded; after that the one shown stays, dimmed if the next takes long */
+.otf-tilt-view img:not([src]) { visibility: hidden; }
+.otf-tilt-view img { transition: opacity .12s; }
+.otf-tilt-view img.otf-img-loading { opacity: .35; }
+/* Tilt series window header: previous / next, and a tilt series taken out
+   of the selection */
+.otf-ts-nav .btn { padding: 0 .5rem; line-height: 1.35; font-size: 1rem; }
+.otf-ts-pos { display: inline-block; min-width: 4.5rem; text-align: center; }
+.otf-ts-off .modal-title .otf-name { text-decoration: line-through; opacity: .55; }
+/* The label of a tomogram: a chip, with a mark when it has a description.
+   Without a label, a faint "+ label" (in the table, only on its row hovered) */
+.otf-label { display: inline-flex; align-items: center; max-width: 14rem; padding: 0 .5rem;
+             border: 1px solid var(--otf-btn-border); border-radius: 1rem; background: var(--otf-surface-alt);
+             color: var(--otf-ink); font-size: .75rem; line-height: 1.5; cursor: pointer; vertical-align: middle; }
+.otf-label:hover, .otf-label:focus { border-color: var(--otf-data); outline: none; }
+.otf-label-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.otf-label .fa-comment-dots { margin-left: .35rem; color: var(--otf-data); font-size: .7rem; }
+.otf-label-add { background: transparent; border-style: dashed; color: var(--otf-faint); }
+.otf-table .otf-label-add { visibility: hidden; }
+.otf-table tr:hover .otf-label-add, .otf-table .otf-label-add:focus { visibility: visible; }
+.otf-label-editor { position: fixed; z-index: 1060; width: 22rem; max-width: 92vw; padding: .75rem;
+                    border: 1px solid var(--otf-border); border-radius: .4rem; background: var(--otf-surface);
+                    color: var(--otf-ink); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); font-size: .85rem; }
+.otf-label-editor h6 { font-size: .85rem; margin-bottom: .2rem; }
+.otf-label-editor textarea { resize: vertical; }
+.otf-label-editor .otf-label-meta { color: var(--otf-faint); font-size: .72rem; }
+.otf-label-editor .otf-label-read { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; }
 /* A tilt image is shown as in 3dmod and in the tilt series viewer: its
    first row at the bottom (y up).  The jpeg has the first row on top, so
    only its display is turned; the CTF fit view is not an image of the
@@ -404,6 +441,20 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
        uses it as it loads), so a refresh cannot undo a
        click; the content seeds it once from what is stored in the project,
        and every change is saved there shortly after. */
+    /* The sections of the content (the session trends, the tilt series
+       table) folded to their header, by the triangle of their title: kept
+       here, so a refresh leaves them as they are; all open when the page
+       loads.  And the scroll of the table, which a hidden table loses. */
+    var otfSections = window.otfSections = {folded: {}, scroll: 0};
+    // The scroll of the table: read, or set (value given), also when folded
+    window.otfTableScroll = function(value) {
+        var $scroll = $('#otf-table-scroll');
+        if (value === undefined)
+            return otfSections.folded.table ? otfSections.scroll : ($scroll.scrollTop() || 0);
+        otfSections.scroll = value;
+        $scroll.scrollTop(value);
+    };
+
     /* Where the user was: the tilt series opened last, marked in the table
        and the trends when coming back, and the tilt selected in each tilt
        series, opened again with it.  Kept in this browser per entry and
@@ -459,6 +510,8 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
     };
     window.otfSelectionChanged = function() {
         if (window.otfRenderSelection) window.otfRenderSelection();
+        // The box of the tilt series window, when it is open
+        if (window.otfRenderTsSelected) window.otfRenderTsSelected();
         otfSetSaveState('saving');
         window.clearTimeout(otfSaveTimer);
         otfSaveTimer = window.setTimeout(function() { otfSaveTimer = null; otfPostSelection(); }, 600);
@@ -588,6 +641,45 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
     }
     window.otfPaintThresholds = otfPaintThresholds;
 
+    /* The labels of the tomograms: at most one each, with an optional
+       description.  They are the project's (not the tilt analysis job's),
+       so every dashboard of the project shows the same.  Each refreshed
+       content brings them as stored (otfSetLabels); here they are kept
+       (the content uses them as it loads) and drawn wherever there is a
+       slot for one (.otf-label-slot[data-name]: the table, the tilt series
+       window).  A click on one opens its editor (otfEditLabel, below). */
+    var otfLabelState = window.otfLabelState = {map: {}, saves: 0};
+    window.otfLabels = function() { return otfLabelState.map; };
+    // As stored, unless a change is being saved: its answer brings them
+    window.otfSetLabels = function(stored) {
+        if (!otfLabelState.saves) otfLabelState.map = stored || {};
+        otfRenderLabels();
+    };
+    function otfLabelChip(name) {
+        var l = otfLabelState.map[name], canEdit = otfCfgCanEdit;
+        if (!l && !canEdit) return null;
+        var $chip = $('<button type="button" class="otf-label"></button>');
+        if (l) {
+            $chip.append($('<span class="otf-label-text"></span>').text(l.label))
+                 .attr('title', l.description ? 'Click for its description'
+                                : canEdit ? 'Click to change the label or describe it' : 'No description');
+            if (l.description) $chip.append('<i class="far fa-comment-dots"></i>');
+        } else {
+            $chip.addClass('otf-label-add').text('+ label')
+                 .attr('title', 'Give this tomogram a label, kept in the project');
+        }
+        // Not the row under it, which opens the tilt series
+        return $chip.on('click', function(e) { e.stopPropagation(); window.otfEditLabel(name, this); });
+    }
+    function otfRenderLabels() {
+        $('.otf-label-slot').each(function() {
+            $(this).empty().append(otfLabelChip(this.dataset.name));
+        });
+        // The boxes that select by label, in the content
+        if (window.otfRenderLabelSelect) otfRenderLabelSelect();
+    }
+    window.otfRenderLabels = otfRenderLabels;
+
     /* Another tilt analysis job is shown: its selection, thresholds and
        place are its own.  The selection change waiting to be saved goes to
        the job it was made in (still in otfJobs), then all is left for the
@@ -622,6 +714,63 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         {% block otf_content %}{% include 'tomo_otf_view_content.html' %}{% endblock %}
     </div>
 
+</div>
+
+{# The windows, before the script that binds their events: the view is
+   also shown as a page parsed in order, where a script only finds what is
+   above it #}
+{# Without the fade animation: its content is replaced while it is open (a
+   threshold, another order, the next tilt series), and replaced during the
+   animation Bootstrap never ends it and ignores every close from then on #}
+<div class="modal" id="otf-tiltseries-modal" tabindex="-1" role="dialog" aria-hidden="true"></div>
+
+{# The Thresholds window (otfOpenThresholds), filled from the content's config #}
+<div class="modal fade" id="otf-config-modal" tabindex="-1" role="dialog" aria-hidden="true">
+<div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">
+<div class="modal-content">
+    <div class="modal-header align-items-baseline">
+        <h5 class="modal-title mr-3">Thresholds</h5>
+        <small class="text-muted otf-config-info"></small>
+        <button type="button" class="close ml-auto" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span></button>
+    </div>
+    <div class="modal-body pt-1">
+        <small class="d-block">Tilts and tilt series are judged with these thresholds, in the page
+            and the tilt series windows, the dashed lines can also be dragged. They are kept in the
+            tilt analysis job's configuration file only when saved; a tilt analyze and tilt curation
+            job (emw-tilt-curation) can load that file.</small>
+        <small class="d-block mt-1 otf-th-legend">Values:
+            <span class="otf-th-role-target font-weight-bold">target</span>,
+            <span class="otf-th-role-reject font-weight-bold">reject limit</span>.
+            <i class="far fa-check-square ml-1"></i> plot shown in the tilt series window.
+            Boxes: <span class="otf-th-badge otf-th-state-default">default</span>
+            <span class="otf-th-badge otf-th-state-draft">changed, not saved</span>
+            <span class="otf-th-badge otf-th-state-saved">changed and saved</span>.
+            An empty box is off: not used to judge or curate, and no dashed line.</small>
+        {# Thresholds changed and not saved yet (otfRenderDraft) #}
+        <div class="otf-draft-bar otf-th-state-draft py-1 px-2 mt-2" hidden></div>
+        <small class="d-block font-weight-bold mt-1 otf-config-few"></small>
+        <div class="otf-config-notice small py-1 px-2 mt-2" role="status" hidden></div>
+        <div class="otf-config-groups"></div>
+    </div>
+    <div class="modal-footer">
+        <select class="custom-select custom-select-sm w-auto mr-auto otf-config-files"></select>
+        <button type="button" class="btn btn-sm btn-outline-light otf-config-defaults"
+                title="Set every threshold to its default (not saved until Save configuration file)">Defaults</button>
+        <button type="button" class="btn btn-sm btn-outline-light otf-config-discard"
+                title="Back to the saved thresholds">Discard changes</button>
+        <small class="text-muted otf-config-readonly" hidden>read only: only the project owner,
+            its collaborators and managers can save</small>
+        <button type="button" class="btn btn-sm btn-primary otf-config-save"
+                title="Overwrite the configuration file of the tilt analysis job with these thresholds">
+            <i class="fas fa-save mr-1"></i>Save configuration file</button>
+    </div>
+</div>
+</div>
+</div>
+
+<div class="otf-lightbox" id="otf-lightbox" role="dialog" aria-label="Larger view">
+    <figure><img alt=""><figcaption></figcaption></figure>
 </div>
 
 <script>
@@ -660,10 +809,11 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         ajaxContent.done(function(html) {
             if (seq !== otfLatest[selector]) return;
             // A refresh must not throw the reader back to the top of the table
-            var scroll = $(selector).find('#otf-table-scroll').scrollTop();
+            var table = $(selector).find('#otf-table-scroll').length > 0;
+            var scroll = table ? otfTableScroll() : 0;
             var $el = otfClear($(selector));
             $el.html(html);
-            if (scroll) $el.find('#otf-table-scroll').scrollTop(scroll);
+            if (table) otfTableScroll(scroll);
             if (showModal) {
                 $el.modal('show');
                 // Shown again (a threshold changed, another order): the
@@ -673,7 +823,10 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
             }
         });
         ajaxContent.fail(function() {
-            if (seq === otfLatest[selector]) ajax_request_failed.apply(this, arguments);
+            if (seq !== otfLatest[selector]) return;
+            ajax_request_failed.apply(this, arguments);
+            // The window stays on the tilt series it shows
+            if (showModal && window.otfRenderTsNav) otfRenderTsNav();
         });
     }
 
@@ -727,7 +880,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
     };
     function otfSetPage(page) {
         window.otfPage = page;
-        $('#otf-table-scroll').scrollTop(0);
+        otfTableScroll(0);
         otfRefresh();
     }
     window.otfSetPage = otfSetPage;
@@ -746,7 +899,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
                 otfResetAnalysis(next.job_id);
                 $(OTF_MODAL).modal('hide');
                 window.otfPage = 1;
-                $('#otf-table-scroll').scrollTop(0);
+                otfTableScroll(0);
             }
             $.extend(otfJobs, next);
             var url = new URL(window.location.href);
@@ -773,7 +926,11 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         e.preventDefault();
         otfSetJobs($(this).data('otfJobs'));
     });
-    window.otfShowTiltSeries = function(tomoName, order) {
+    /* from: where it is opened from ('plot': a point of the trends, else
+       the table), which is where closing it comes back to. */
+    var otfOpenedFrom = 'table';
+    window.otfShowTiltSeries = function(tomoName, order, from) {
+        if (!$(OTF_MODAL).hasClass('show')) otfOpenedFrom = from || 'table';
         otfNav.last = tomoName;
         otfSaveNav();
         var content = get_ajax_content('tomo_otf_tiltseries',
@@ -796,10 +953,20 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
             Plotly.Plots.resize(this);
         });
     });
-    // Back in the overview: bring the row of the tilt series into view
-    $(OTF_MODAL).on('hidden.bs.modal', function() {
+    /* Closed: what was asked for it and has not come yet (shown again for
+       a threshold, another order or another tilt series) is dropped, or it
+       would open the window again when it comes. */
+    $(OTF_MODAL).on('hide.bs.modal', function(e) {
+        if (e.target === this) otfLatest[OTF_MODAL] = (otfLatest[OTF_MODAL] || 0) + 1;
+    });
+    /* Back in the overview: the tilt series shown last is marked, and its
+       row brought into view when the window was opened from the table;
+       opened from a plot, the page stays at the plot. */
+    $(OTF_MODAL).on('hidden.bs.modal', function(e) {
+        if (e.target !== this) return;
         window.otfFolded = null;    // the next one opens unfolded
-        if (window.otfMarkLastOpened) otfMarkLastOpened(true);
+        otfCloseLabelEditor();
+        if (window.otfMarkLastOpened) otfMarkLastOpened(otfOpenedFrom === 'table');
     });
 
     /* Keys in the tilt series window go to its filmstrip (otfTiltKey, set
@@ -807,12 +974,14 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
        typing in a field */
     document.addEventListener('keydown', function(e) {
         if (!otfAlive() || !window.otfTiltKey || !$(OTF_MODAL).hasClass('show')) return;
+        // Not under another window (Thresholds, a confirmation) or the label editor
+        if ($('.modal.show').not(OTF_MODAL).length || $('.otf-label-editor').length) return;
         // Not while typing or moving a slider
         if (e.altKey || e.ctrlKey || e.metaKey ||
             $(e.target).is('input:not([type=checkbox]), select, textarea, [contenteditable]')) return;
         // A focused box or button already acts on Space and Enter itself
         if ((e.key === ' ' || e.key === 'Enter') && $(e.target).is('input, button, a')) return;
-        if (otfTiltKey(e.key, $lightbox.hasClass('show'))) e.preventDefault();
+        if (otfTiltKey(e.key, $lightbox.hasClass('show'), e.target)) e.preventDefault();
     });
 
     /* A tomogram as orthogonal sections at one scale: the Z section, the Y
@@ -896,19 +1065,145 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         });
     }
 
+    /* The labels (see the first script of the page, which keeps them):
+       changed in a small editor beside the label clicked, which also shows
+       its description, and saved one at a time. */
+    var OTF_LABEL_LIMITS = {{ (labelLimits or {})|tojson }};
+    var otfLabelState = window.otfLabelState;
+    function otfSaveLabel(name, label, description) {
+        // Shown at once; the answer brings them all as stored
+        if (label) otfLabelState.map[name] = {label: label, description: description, by: null,
+                                        at: new Date().toISOString()};
+        else delete otfLabelState.map[name];
+        otfRenderLabels();
+        otfLabelState.saves++;
+        function done(labels) {
+            otfLabelState.saves--;
+            if (labels && !otfLabelState.saves) otfLabelState.map = labels;
+            otfRenderLabels();
+            // The order of a table sorted by label changes with them; and
+            // after an error the content brings back what is stored
+            if (!labels || (window.otfSort || '').replace('-', '') === 'label') otfRefresh();
+        }
+        send_ajax_json(Api.urls.tomo_otf_save_label,
+                       $.extend({}, OTF_SOURCE, {job_id: otfJobs.job_id, name: name,
+                                                 label: label, description: description}),
+                       function(data) {
+                           if (data.error) showError(data.error);
+                           done(data.error ? null : data.labels);
+                       },
+                       function() { done(null); ajax_request_failed.apply(this, arguments); });
+    }
+    function otfCloseLabelEditor() {
+        if (!$('.otf-label-editor').length) return;
+        $('.otf-label-editor').remove();
+        $(document).off('mousedown.otfLabel');
+        // Back to the window under it, so its keys and Escape keep working
+        if ($(OTF_MODAL).hasClass('show')) $(OTF_MODAL).trigger('focus');
+    }
+    window.otfCloseLabelEditor = otfCloseLabelEditor;
+    function otfEditLabel(name, anchor) {
+        otfCloseLabelEditor();
+        var l = otfLabelState.map[name] || null, canEdit = otfConfigState().canEdit;
+        var $ed = $('<div class="otf-label-editor" role="dialog" aria-label="Label"></div>');
+        $ed.append($('<h6></h6>').text('Label of ').append($('<span class="otf-name"></span>').text(name)));
+        if (canEdit) $ed.append('<div class="otf-label-meta mb-2">One label per tomogram, kept in the project.</div>');
+        var $input = null, $desc = null;
+        if (canEdit) {
+            // The labels already in use, to pick the same one again
+            var used = Object.keys(otfLabelState.map).map(function(n) { return otfLabelState.map[n].label; })
+                .filter(function(v, i, all) { return all.indexOf(v) === i; }).sort();
+            $input = $('<input type="text" class="form-control form-control-sm" placeholder="Label" list="otf-label-list">')
+                .attr('maxlength', OTF_LABEL_LIMITS.label).val(l ? l.label : '');
+            $desc = $('<textarea class="form-control form-control-sm mt-2" rows="3" placeholder="Description (optional)"></textarea>')
+                .attr('maxlength', OTF_LABEL_LIMITS.description).val(l ? l.description : '');
+            $ed.append($input)
+               .append($('<datalist id="otf-label-list"></datalist>')
+                       .append(used.map(function(u) { return $('<option></option>').attr('value', u); })))
+               .append($desc);
+        } else {
+            $ed.append($('<div class="font-weight-bold"></div>').text(l.label))
+               .append($('<div class="otf-label-read mt-1"></div>').text(l.description || 'No description.'));
+        }
+        var when = l && l.at ? new Date(l.at) : null;
+        if (l && (l.by || when))
+            $ed.append($('<div class="otf-label-meta mt-1"></div>').text(
+                (l.by || '') + (when && !isNaN(when) ? (l.by ? ', ' : '') + when.toLocaleString(
+                    [], {day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : '')));
+        function save() {
+            var label = $input.val().replace(/\s+/g, ' ').trim(), description = $desc.val().trim();
+            otfCloseLabelEditor();
+            if ((label || l) && (!l || label !== l.label || description !== l.description))
+                otfSaveLabel(name, label, label ? description : '');
+        }
+        var $buttons = $('<div class="d-flex align-items-center mt-2"></div>').appendTo($ed);
+        if (canEdit) {
+            if (l) $('<button type="button" class="btn btn-sm btn-outline-light mr-auto">Remove</button>')
+                .attr('title', 'Leave this tomogram without a label')
+                .on('click', function() { otfCloseLabelEditor(); otfSaveLabel(name, '', ''); }).appendTo($buttons);
+            $('<button type="button" class="btn btn-sm btn-outline-light ml-auto mr-2">Cancel</button>')
+                .on('click', otfCloseLabelEditor).appendTo($buttons);
+            $('<button type="button" class="btn btn-sm btn-primary">Save</button>').on('click', save).appendTo($buttons);
+        } else {
+            $('<button type="button" class="btn btn-sm btn-outline-light ml-auto">Close</button>')
+                .on('click', otfCloseLabelEditor).appendTo($buttons);
+        }
+        // Escape closes the editor, not the window under it; Enter in the
+        // label (Ctrl+Enter in the description) saves
+        $ed.on('keydown', function(e) {
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); otfCloseLabelEditor(); }
+            else if (canEdit && e.key === 'Enter' && (e.target === $input[0] || e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                save();
+            }
+        });
+        // In the tilt series window when it is open, which keeps the focus
+        // of the page within itself
+        $ed.appendTo($(OTF_MODAL).hasClass('show') ? OTF_MODAL : OTF_PAGE);
+        var r = anchor.getBoundingClientRect(), w = $ed.outerWidth(), h = $ed.outerHeight();
+        var top = r.bottom + 6;
+        if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+        $ed.css({left: Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px', top: top + 'px'});
+        (canEdit ? $input : $buttons.find('button').last()).trigger('focus');
+        // A click anywhere else closes it (after this one)
+        window.setTimeout(function() {
+            $(document).on('mousedown.otfLabel', function(e) {
+                if (!$(e.target).closest('.otf-label-editor').length) otfCloseLabelEditor();
+            });
+        }, 0);
+    }
+    window.otfEditLabel = otfEditLabel;
+
     /* Create subset: launch an EMwrap subset job (create_tomo_subset, as
        the table viewer) from the tilt series the analysis is of, with the
        selected ones in it and without their excluded tilts, then store the
-       selection with the export.  The result stays above the content. */
+       selection with the export.  A selected tilt series left with no
+       tilts (all unticked) is left out: the job cannot make one without
+       tilts.  The result stays above the content. */
     var otfSubsetBusy = false;    // the refreshed content asks, see otfIsSubsetBusy
     window.otfIsSubsetBusy = function() { return otfSubsetBusy; };
     window.otfCreateSubset = function() {
         var sel = otfSelection();
         if (!sel || otfSubsetBusy) return;
+        // The selected tilt series whose tilts are all unticked
+        var used = {};
+        ((window.otfProposalInputs || {}).series || []).forEach(function(t) { used[t.name] = t.used; });
+        function emptied(name) {
+            var ex = new Set(sel.excludedTilts[name] || []);
+            return !sel.deselected.has(name) && !!used[name] && used[name].length > 0 &&
+                   used[name].every(function(m) { return ex.has(m); });
+        }
+        var empty = Object.keys(used).filter(emptied).sort();
         var question = $('<div></div>')
             .append($('<p></p>').text('Launch an EMwrap subset job from the tilt series of ' +
                                       'this analysis with this selection:'))
-            .append($('<p class="font-weight-bold"></p>').text($('#otf-select-summary').text()))
+            .append($('<p class="font-weight-bold"></p>').text($('#otf-select-summary').text()));
+        if (empty.length)
+            question.append($('<p></p>').text(
+                (empty.length === 1 ? 'One selected tilt series has' : empty.length + ' selected tilt series have') +
+                ' every tilt unticked and ' + (empty.length === 1 ? 'is' : 'are') + ' left out: ' +
+                empty.slice(0, 8).join(', ') + (empty.length > 8 ? ' and ' + (empty.length - 8) + ' more' : '') + '.'));
+        question
             .append($('<p class="mb-0"></p>').text('Tilt series not motion corrected yet are left ' +
                                                    'out. The selection and this export are recorded ' +
                                                    'in ' + otfJobs.job_id + '/otf_selection.json.'));
@@ -923,7 +1218,8 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
             var inStar = new Set(input.names);
             var selected = {};      // name -> excluded movie indices
             input.names.forEach(function(name) {
-                if (!sel.deselected.has(name)) selected[name] = sel.excludedTilts[name] || [];
+                if (!sel.deselected.has(name) && empty.indexOf(name) < 0)
+                    selected[name] = sel.excludedTilts[name] || [];
             });
             var names = Object.keys(selected);
             if (!names.length) {
@@ -942,10 +1238,12 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
                                if (!r) { showError(data.error || 'Could not create the subset.'); return; }
                                otfSaveSelectionNow({inputSet: input.star, selected: selected,
                                                     deselected: Array.from(sel.deselected).sort(),
-                                                    skipped: skipped, jobId: r.jobId});
+                                                    skipped: skipped, emptied: empty, jobId: r.jobId});
                                var text = r.message + ' from ' + r.sourceFile + '.' +
                                    (skipped.length ? ' Not motion corrected yet, left out: ' +
-                                    skipped.join(', ') + '.' : '');
+                                    skipped.join(', ') + '.' : '') +
+                                   (empty.length ? ' With every tilt unticked, left out: ' +
+                                    empty.join(', ') + '.' : '');
                                $('<div class="alert alert-success alert-dismissible py-2 mb-3"></div>')
                                    .append($('<small></small>').text(text))
                                    .append('<button type="button" class="close py-1" data-dismiss="alert">&times;</button>')
@@ -1350,56 +1648,5 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
 
 })(window, document, window.jQuery);
 </script>
-
-<div class="modal fade" id="otf-tiltseries-modal" tabindex="-1" role="dialog" aria-hidden="true"></div>
-
-{# The Thresholds window (otfOpenThresholds), filled from the content's config #}
-<div class="modal fade" id="otf-config-modal" tabindex="-1" role="dialog" aria-hidden="true">
-<div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">
-<div class="modal-content">
-    <div class="modal-header align-items-baseline">
-        <h5 class="modal-title mr-3">Thresholds</h5>
-        <small class="text-muted otf-config-info"></small>
-        <button type="button" class="close ml-auto" data-dismiss="modal" aria-label="Close">
-            <span aria-hidden="true">&times;</span></button>
-    </div>
-    <div class="modal-body pt-1">
-        <small class="d-block">Tilts and tilt series are judged with these thresholds, in the page
-            and the tilt series windows, the dashed lines can also be dragged. They are kept in the
-            tilt analysis job's configuration file only when saved; a tilt analyze and tilt curation
-            job (emw-tilt-curation) can load that file.</small>
-        <small class="d-block mt-1 otf-th-legend">Values:
-            <span class="otf-th-role-target font-weight-bold">target</span>,
-            <span class="otf-th-role-reject font-weight-bold">reject limit</span>.
-            <i class="far fa-check-square ml-1"></i> plot shown in the tilt series window.
-            Boxes: <span class="otf-th-badge otf-th-state-default">default</span>
-            <span class="otf-th-badge otf-th-state-draft">changed, not saved</span>
-            <span class="otf-th-badge otf-th-state-saved">changed and saved</span>.
-            An empty box is off: not used to judge or curate, and no dashed line.</small>
-        {# Thresholds changed and not saved yet (otfRenderDraft) #}
-        <div class="otf-draft-bar otf-th-state-draft py-1 px-2 mt-2" hidden></div>
-        <small class="d-block font-weight-bold mt-1 otf-config-few"></small>
-        <div class="otf-config-notice small py-1 px-2 mt-2" role="status" hidden></div>
-        <div class="otf-config-groups"></div>
-    </div>
-    <div class="modal-footer">
-        <select class="custom-select custom-select-sm w-auto mr-auto otf-config-files"></select>
-        <button type="button" class="btn btn-sm btn-outline-light otf-config-defaults"
-                title="Set every threshold to its default (not saved until Save configuration file)">Defaults</button>
-        <button type="button" class="btn btn-sm btn-outline-light otf-config-discard"
-                title="Back to the saved thresholds">Discard changes</button>
-        <small class="text-muted otf-config-readonly" hidden>read only: only the project owner,
-            its collaborators and managers can save</small>
-        <button type="button" class="btn btn-sm btn-primary otf-config-save"
-                title="Overwrite the configuration file of the tilt analysis job with these thresholds">
-            <i class="fas fa-save mr-1"></i>Save configuration file</button>
-    </div>
-</div>
-</div>
-</div>
-
-<div class="otf-lightbox" id="otf-lightbox" role="dialog" aria-label="Larger view">
-    <figure><img alt=""><figcaption></figcaption></figure>
-</div>
 
 </div>

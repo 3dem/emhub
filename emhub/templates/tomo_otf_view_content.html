@@ -17,13 +17,16 @@
 <!-- Session trends.  One point per tilt series in acquisition order, all
      four plots on the same x axis so a common step points at the
      instrument and a single moving trace points at the sample. -->
-<div class="card mb-3">
+<div class="card mb-3 otf-section" data-section="trends">
     <div class="card-header">
         {# The title and what the plots are (its help), and at the right the
            jobs shown (the tilt series of a tilt analysis, its alignment and
-           reconstruction) and when the view was refreshed #}
+           reconstruction) and when the view was refreshed.  The triangle
+           folds the plots away: the header stays, to pick the jobs #}
         <div class="d-flex flex-wrap align-items-baseline">
-            <h5 class="mb-0">Session trends</h5>
+            <h5 class="mb-0"><button type="button" class="otf-section-toggle" aria-expanded="true"
+                    title="Fold or unfold the plots"><span class="otf-strip-caret">&#9662;</span>
+                <span class="otf-section-title">Session trends</span></button></h5>
             <i class="far fa-question-circle otf-help ml-2" data-toggle="tooltip" data-html="true"
                title="One point per tilt series, in acquisition order. Click a point to open that tilt series; hover a plot title for what it measures.<br>The line is the rolling median over 7 tilt series, so a sustained shift stands out from a single outlier."></i>
             <div class="ml-auto d-flex flex-wrap align-items-baseline otf-jobs">
@@ -111,9 +114,13 @@
 </div>
 
 <!-- Tilt series table -->
-<div class="card mb-3">
+<div class="card mb-3 otf-section" data-section="table">
+    {# The triangle folds the table and its selection bar away: how many
+       tilt series there are, the filter and the order stay #}
     <div class="card-header d-flex align-items-baseline">
-        <h5 class="mb-0">Tilt series</h5>
+        <h5 class="mb-0"><button type="button" class="otf-section-toggle" aria-expanded="true"
+                title="Fold or unfold the table"><span class="otf-strip-caret">&#9662;</span>
+            <span class="otf-section-title">Tilt series</span></button></h5>
         {# Sorted and filtered over all the tilt series, then sent a page
            at a time #}
         {% macro pager() -%}
@@ -175,6 +182,9 @@
                 <span class="otf-dot otf-shape-{{ s.shape }}" style="background: {{ s.color }}; color: {{ s.color }}"></span>
                 {{ s.label }} <span class="otf-count" data-count="{{ s.key }}"></span></label>
         {% endfor %}
+        {# And every tilt series of a label, one box per label in use
+           (otfRenderLabelSelect: the labels change without a refresh) #}
+        <span id="otf-select-labels" class="otf-select-bar"></span>
         <span class="otf-select-summary">
             <span id="otf-select-summary"></span>
             <small class="otf-save-state ml-2"></small>
@@ -214,6 +224,8 @@
                         </span></th>
                     {%- endmacro %}
                     {{ sortable('name', 'Tilt series') }}
+                    {{ sortable('label', 'Label', '',
+                                'The label of the tomogram, one at most, kept in the project. Click it for its description' ~ (', or to change it' if canEdit else '') ~ '.') }}
                     {{ sortable('status', 'Status') }}
                     {{ sortable('tilts', 'Tilts used', 'otf-num',
                                 'Left after curation / used by the latest stage / collected. The first is green once the tilt series is marked reviewed, grey while not (tilts unticked, by hand or by an accepted proposal), a dash when nothing was unticked and it is not reviewed. Processing can drop tilts (deselected or disabled in Warp).') }}
@@ -240,6 +252,9 @@
                                {% if not canEdit %}disabled{% endif %}></td>
 
                     <td><span class="otf-name">{{ r.tomoName }}</span></td>
+
+                    {# Drawn by the page from its labels (otfRenderLabels) #}
+                    <td><span class="otf-label-slot" data-name="{{ r.tomoName }}"></span></td>
 
                     {# The reasons belong to the state, not to the whole row #}
                     <td class="text-nowrap">
@@ -357,9 +372,27 @@
     otfSetConfig({{ config|tojson }}, {{ canEdit|tojson }});
     window.otfSubsetInput = {{ subsetInput|tojson }};
     window.otfAllSeries = allSeries;
+    // Every row of the table in its order, whatever the page: the tilt
+    // series window goes to the previous and next one by it
+    window.otfOrder = {{ orderedNames|tojson }};
+    if (window.otfRenderTsNav) otfRenderTsNav();
     function namesOf(key) {
         return allSeries.filter(function(t) { return key === 'all' || t.status === key; })
                         .map(function(t) { return t.name; });
+    }
+    // The tilt series of a label
+    function namesOfLabel(label) {
+        var labels = otfLabels();
+        return allSeries.filter(function(t) { return (labels[t.name] || {}).label === label; })
+                        .map(function(t) { return t.name; });
+    }
+    // A box that selects a group: ticked when all of it is selected, a
+    // dash when only some, with how many
+    function otfRenderSelectBox(box, names, $count) {
+        var n = names.filter(function(n) { return !sel.deselected.has(n); }).length;
+        box.checked = names.length > 0 && n === names.length;
+        box.indeterminate = n > 0 && n < names.length;
+        $count.text('(' + n + '/' + names.length + ')');
     }
     function otfRenderSelection() {
         if (!sel) return;
@@ -383,11 +416,11 @@
                 .toggleClass('otf-final-pending', !reviewed && cut);
         });
         $('#otf-select-bar input[data-select]').each(function() {
-            var names = namesOf(this.dataset.select);
-            var n = names.filter(function(n) { return !sel.deselected.has(n); }).length;
-            this.checked = names.length > 0 && n === names.length;
-            this.indeterminate = n > 0 && n < names.length;
-            $('#otf-select-bar [data-count="' + this.dataset.select + '"]').text('(' + n + '/' + names.length + ')');
+            otfRenderSelectBox(this, namesOf(this.dataset.select),
+                               $('#otf-select-bar [data-count="' + this.dataset.select + '"]'));
+        });
+        $('#otf-select-labels input[data-label]').each(function() {
+            otfRenderSelectBox(this, namesOfLabel(this.dataset.label), $(this).parent().find('.otf-count'));
         });
         var selected = namesOf('all').filter(function(n) { return !sel.deselected.has(n); });
         var tilts = selected.reduce(function(sum, n) { return sum + (sel.excludedTilts[n] || []).length; }, 0);
@@ -408,14 +441,33 @@
         else sel.deselected.add(this.dataset.name);
         otfSelectionChanged();
     });
-    // A status box selects all of that status, or unselects them if all were
-    $('#otf-select-bar').on('click', 'input[data-select]', function(e) {
-        var names = namesOf(this.dataset.select);
+    // A status box selects all of that status, or unselects them if all
+    // were; a label box, all of that label
+    $('#otf-select-bar').on('click', 'input[data-select], input[data-label]', function(e) {
+        var names = this.dataset.label !== undefined ? namesOfLabel(this.dataset.label)
+                                                     : namesOf(this.dataset.select);
         var all = names.every(function(n) { return !sel.deselected.has(n); });
         names.forEach(function(n) { if (all) sel.deselected.add(n); else sel.deselected.delete(n); });
         otfSelectionChanged();
     });
-    otfRenderSelection();
+    /* The boxes that select by label: one per label the tilt series shown
+       have, made again whenever the labels change (otfRenderLabels) */
+    var canEdit = {{ canEdit|tojson }};
+    window.otfRenderLabelSelect = function() {
+        var labels = otfLabels(), seen = {};
+        allSeries.forEach(function(t) { if (labels[t.name]) seen[labels[t.name].label] = true; });
+        var $bar = $('#otf-select-labels').empty();
+        Object.keys(seen).sort().forEach(function(label) {
+            $('<label></label>').attr('title', 'Select the tilt series labelled ' + label + ', or unselect them if all are')
+                .append($('<input type="checkbox">').attr('data-label', label).prop('disabled', !canEdit))
+                .append(' <i class="fas fa-tag"></i> ').append(document.createTextNode(label + ' '))
+                .append('<span class="otf-count"></span>').appendTo($bar);
+        });
+        otfRenderSelection();
+    };
+    // The labels as stored in the project, drawn on the rows and the boxes
+    // (which draws the selection too)
+    otfSetLabels({{ labels|tojson }});
 
     /* The tilt series opened last: its row highlighted (and brought into
        view on closing its window) and a line at it in the trends */
@@ -472,7 +524,19 @@
     var PANEL = 70, GAP = 30, TOP = 22, BOTTOM = 26;
     var div = document.getElementById('otf-trends');
     var n = trends.plots.length;
-    if (div && n) {
+    // Drawn only while its section is open (now, or when it is unfolded),
+    // and removed when folded: Plotly resizes a hidden plot with the page
+    // to no height, and it would come back like that
+    function otfDrawTrends() {
+        if (!div || !n) return;
+        if (otfSections.folded.trends) {
+            if (div.otfDraw) {
+                Plotly.purge(div);
+                div.otfDraw = null;
+            }
+            return;
+        }
+        if (div.otfDraw) return;
         var area = n * PANEL + (n - 1) * GAP;
         // Plotly keeps a hover label to its own panel, so each point carries
         // the whole tilt series
@@ -529,9 +593,33 @@
 
         div.on('plotly_click', function(ev) {
             var p = ev.points.filter(function(q) { return q.text; })[0];
-            if (p) window.otfShowTiltSeries(p.text);
+            // From a plot: closing the window leaves the page at the plot
+            if (p) window.otfShowTiltSeries(p.text, null, 'plot');
         });
     }
+
+    /* The sections fold to their header (the page's otfSections, so they
+       stay as they are across refreshes) */
+    function otfRenderSections() {
+        $('#otf-dashboard-content .otf-section').each(function() {
+            var folded = !!otfSections.folded[this.dataset.section];
+            $(this).toggleClass('otf-section-folded', folded)
+                   .find('.otf-section-toggle').attr('aria-expanded', String(!folded))
+                   .find('.otf-strip-caret').html(folded ? '&#9656;' : '&#9662;');
+        });
+    }
+    $('#otf-dashboard-content .otf-section-toggle').on('click', function() {
+        var key = $(this).closest('.otf-section')[0].dataset.section;
+        var folded = !otfSections.folded[key];
+        // Before it is hidden, and once it is shown again
+        var scroll = otfTableScroll();
+        otfSections.folded[key] = folded;
+        otfRenderSections();
+        if (key === 'table') otfTableScroll(scroll);
+        if (key === 'trends') otfDrawTrends();
+    });
+    otfRenderSections();
+    otfDrawTrends();
 
     otfMarkLastOpened(false);
 })(window, document, window.jQuery);
