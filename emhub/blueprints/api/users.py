@@ -38,7 +38,7 @@ import flask_login
 from flask import current_app as app, request
 
 from emhub.utils import send_error, send_json_data
-from emhub.data.data_manager import RegistrationError
+from emhub.data import RegistrationError
 
 from .common import (_handle_item, api_bp, filter_request, handle_user,
                      manager_required)
@@ -133,10 +133,10 @@ def register_user():
         return send_error(str(e))
 
 
-def _register_user(attrs, extra=None):
+def _register_user(attrs, extra=None, notify=True):
     """ Create the user of register_user (see there) and send the
-    'account.registered' notification. 'extra' is the initial user.extra
-    (e.g. from an approved registration request). """
+    'account.registered' notification (only with 'notify'). 'extra' is the
+    initial user.extra (e.g. from an approved registration request). """
     email = attrs['email'].strip()
     username = (attrs.get('username') or '').strip()
     auth_local = bool(attrs.get('auth_local')) or not app.use_ldap
@@ -185,8 +185,9 @@ def _register_user(attrs, extra=None):
         extra=extra
     )
 
-    app.notify('account.registered', user=user,
-               password_set=bool(password))
+    if notify:
+        app.notify('account.registered', user=user,
+                   password_set=bool(password))
     return user
 
 
@@ -236,16 +237,23 @@ def approve_registration_request():
             if pi is None or not pi.is_pi:
                 raise Exception(f"Invalid PI: {pi_id}")
         # Only one approval: the users' unique email (from this request)
-        # refuses a second account, so no second mail either
+        # refuses a second account. The mail is sent only after the request
+        # is marked approved: if another manager denied it meanwhile, the
+        # new user is deleted again and nobody gets a mail.
         user = _register_user({'name': data['name'],
                                'email': data['email'],
                                'phone': str(data.get('phone', '')),
                                'auth_local': True,
                                'roles': roles,
                                'pi_id': pi_id},
-                              extra=extra)
-        app.dm.approve_registration_request(id=attrs['id'], user_id=user.id,
-                                            data=data)
+                              extra=extra, notify=False)
+        try:
+            app.dm.approve_registration_request(id=attrs['id'],
+                                                user_id=user.id, data=data)
+        except Exception:
+            app.dm.delete_user(id=user.id)
+            raise
+        app.notify('account.registered', user=user, password_set=False)
         return user.json()
 
     return _handle_item(approve, 'user')

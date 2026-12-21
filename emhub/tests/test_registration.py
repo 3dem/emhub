@@ -10,11 +10,11 @@ import shutil
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 from flask_login import AnonymousUserMixin
 
-from emhub.data import DataManager
-from emhub.data.data_manager import RegistrationError
+from emhub.data import DataManager, RegistrationError
 from emhub.data.imports.test import TestData
 from emhub.notifications import MemoryBackend
 
@@ -500,6 +500,29 @@ class TestRegistrationApi(unittest.TestCase):
         self.assertEqual(len(accounts), 1)
         # One 'account registered' mail
         self.assertEqual(len(self.app.nm.backend.messages), 1)
+
+    def test_approve_while_other_manager_denies(self):
+        # Another manager denies the request after the approve dialog read
+        # it, before it is marked approved: no account and no mail
+        self.send_request('raced.user@example.org')
+        rid = self.request_id('raced.user@example.org')
+        self.app.nm.backend = MemoryBackend()
+        original = DataManager.get_registration_approval
+
+        def approval_then_deny(dm, entry_id, changes=None):
+            result = original(dm, entry_id, changes)
+            dm.deny_registration_request(id=entry_id)
+            return result
+
+        with mock.patch.object(DataManager, 'get_registration_approval',
+                               approval_then_deny):
+            result = self.call('manager_id', 'approve_registration_request',
+                               {'attrs': {'id': rid}})
+        self.assertIn('already denied', result['error'])
+        with self.app.app_context():
+            self.assertIsNone(self.app.dm.get_user_by(
+                email='raced.user@example.org'))
+        self.assertEqual(self.app.nm.backend.messages, [])
 
     def test_request_error_has_no_traceback(self):
         result = self.send_request('not-an-email')

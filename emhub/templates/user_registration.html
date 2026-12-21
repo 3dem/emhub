@@ -4,33 +4,6 @@
    registration_requests.html. Same compact look as the login page; the
    params are laid out as in entry_form.html (labels above, two columns). #}
 <div class="container-fluid dashboard-content dl-page ur-page">
-<style>
-.ur-page { display: flex; justify-content: center; padding-top: 6vh; }
-.ur-page .ur-card { width: 100%; max-width: 720px; border: 1px solid #e6e6f2; border-radius: 8px; background: #fff; }
-.ur-page .ur-head { padding: 18px 22px 12px; border-bottom: 1px solid #e6e6f2; }
-.ur-page .ur-head h3 { margin: 0; font-size: 20px; }
-.ur-page .ur-body { padding: 16px 22px 20px; }
-.ur-page .ur-desc { font-size: 13px; color: #3d405c; line-height: 1.55; margin-bottom: 14px; }
-.ur-page .ur-params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
-.ur-page .dp-param { margin: 0; display: block; }
-.ur-page .dp-param > [class*="col-"] { max-width: 100%; padding: 0; text-align: left !important; }
-.ur-page .dp-param > label { font-size: 12px; font-weight: 600; color: #3d405c; margin-bottom: 4px; }
-.ur-page .dp-wide, .ur-page .dp-full, .ur-page .dp-text, .ur-page .dp-table, .ur-page .dp-label { grid-column: span 2; }
-.ur-page .dp-nolabel > label { display: none; }
-.ur-page .dp-label > label { margin: 6px 0 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
-.ur-page .dp-param .custom-control-inline { margin-right: 14px; font-size: 13px; }
-.ur-page .dp-param .custom-control { font-size: 13px; }
-.ur-page .bootstrap-select { width: 100% !important; }
-.ur-page .bootstrap-select .dropdown-toggle { background: #fff; border: 1px solid #ced4da; height: 32px; padding-top: 4px; font-size: 13px; }
-.ur-page textarea { min-width: 0 !important; }
-.ur-page .ur-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 18px; font-size: 12px; }
-/* Small screens: one column */
-@media (max-width: 575.98px) {
-    .ur-page .ur-params { grid-template-columns: minmax(0, 1fr); }
-    .ur-page .ur-params > * { grid-column: auto; }
-}
-</style>
-
 <div class="ur-card">
     <div class="ur-head">
         <h3>{{ title }}</h3>

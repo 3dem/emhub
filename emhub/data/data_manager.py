@@ -679,16 +679,33 @@ class DataManager(DbManager):
         (args: id of the entry, user_id of its new user and, optional, the
         data from get_registration_approval with the manager's changes). """
         self.__check_registration_manager()
-        entry, data = self.__pending_registration(attrs['id'])
-        data = dict(attrs.get('data') or data)
-        data.update({'status': 'approved', 'user_id': int(attrs['user_id'])})
-        return self.__update_registration(entry, data)
+
+        def _approve(data):
+            data = dict(attrs.get('data') or data)
+            data.update({'status': 'approved', 'user_id': int(attrs['user_id'])})
+            return data
+
+        return self.__decide_registration(attrs['id'], _approve)
 
     def deny_registration_request(self, **attrs):
         """ Deny a pending registration request (args: id of the entry). """
         self.__check_registration_manager()
-        entry, data = self.__pending_registration(attrs['id'])
-        data['status'] = 'denied'
+        return self.__decide_registration(
+            attrs['id'], lambda data: dict(data, status='denied'))
+
+    def __decide_registration(self, entry_id, decide):
+        """ Check that the request is still pending and store the data that
+        'decide' returns, in one SQLite write transaction (BEGIN IMMEDIATE,
+        as in create_registration_request): of a parallel approve and deny,
+        only the first one changes the request. """
+        self.commit()  # end the session's transaction, if one is open
+        self._db_session.execute(sqlalchemy.text('BEGIN IMMEDIATE'))
+        try:
+            entry, data = self.__pending_registration(entry_id)
+            data = decide(data)
+        except Exception:
+            self.commit()  # release the write lock
+            raise
         return self.__update_registration(entry, data)
 
     # ---------------------------- FORMS ---------------------------------

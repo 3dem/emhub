@@ -35,11 +35,14 @@ staff by default, see the Notifications page). An existing form or project is ke
 EMHUB_PASSWORD (see emhub.client.config).
 """
 
+import sys
 from pprint import pprint
 
 from emhub.client import open_client, config
 
 REGISTRATION_STATUS = 'special:registration'
+# Roles of a manager (User.is_manager)
+MANAGER_ROLES = {'manager', 'admin', 'head'}
 
 EXAMPLE_CONFIG = {
     "title": "Request an account",
@@ -78,6 +81,13 @@ def main():
         else:
             users = dc.request('get_users', {
                 'condition': f'username="{config.EMHUB_USER}"'}).json()
+            # The owner and the owner's PI can read the requests: only a
+            # manager may own the project
+            if not users:
+                sys.exit(f"User '{config.EMHUB_USER}' (EMHUB_USER) not found.")
+            if not set(users[0].get('roles') or []) & MANAGER_ROLES:
+                sys.exit(f"User '{config.EMHUB_USER}' (EMHUB_USER) is not a "
+                         "manager, so it can not own the requests project.")
             r = dc.request('create_project', {'attrs': {
                 'status': REGISTRATION_STATUS,
                 'title': 'Registration Requests',

@@ -4,24 +4,6 @@
 {# Params laid out as on the public page (user_registration.html).            #}
 <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg dl-form ra-form" role="document">
     <div class="modal-content">
-        <style>
-        .ra-form .ra-params { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; }
-        .ra-form .dp-param { margin: 0; display: block; }
-        .ra-form .dp-param > [class*="col-"] { max-width: 100%; padding: 0; text-align: left !important; }
-        .ra-form .dp-param > label { font-size: 12px; font-weight: 600; color: #3d405c; margin-bottom: 4px; }
-        .ra-form .dp-wide, .ra-form .dp-full, .ra-form .dp-text, .ra-form .dp-table, .ra-form .dp-label { grid-column: span 2; }
-        .ra-form .dp-nolabel > label { display: none; }
-        .ra-form .dp-label > label { margin: 6px 0 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
-        .ra-form .dp-param .custom-control-inline { margin-right: 14px; font-size: 13px; }
-        .ra-form .bootstrap-select { width: 100% !important; }
-        .ra-form textarea { min-width: 0 !important; }
-        .ra-form .ra-section { margin-bottom: 18px; }
-        @media (max-width: 575.98px) {
-            .ra-form .ra-params { grid-template-columns: minmax(0, 1fr); }
-            .ra-form .ra-params > * { grid-column: auto; }
-        }
-        </style>
-
         <div class="modal-header">
             <h3 class="modal-title">
                 <i class="fas fa-user-plus dl-icon dl-icon-success"></i>

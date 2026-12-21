@@ -1336,3 +1336,15 @@ html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
     .tab-outline .nav-tabs .nav-link.active { background-color: var(--dk-panel) !important; border-color: var(--dk-border) var(--dk-border) var(--dk-panel) !important; color: var(--dk-accent) !important; }
     .tab-outline .tab-content { border-color: var(--dk-border); }
 }
+
+/* ---------- User registration (emhub.css): public page, approve dialog, requests list ---------- */
+html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
+    .ur-page .ur-card { background: var(--dk-panel); border-color: var(--dk-border); }
+    .ur-page .ur-head { border-bottom-color: var(--dk-border); }
+    .ur-page .ur-desc, :is(.ur-page, .ra-form) .dp-param > label { color: var(--dk-text); }
+    .ur-page .bootstrap-select .dropdown-toggle { background: var(--dk-input); border-color: var(--dk-border-2); }
+    .rg-table th { color: var(--dk-muted); }
+    .rg-table td, .rg-table th { border-bottom-color: var(--dk-border); }
+    .rg-denied { background: var(--dk-raised); color: var(--dk-muted); }
+    .rg-empty { color: var(--dk-muted); }
+}
