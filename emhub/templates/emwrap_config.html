@@ -130,6 +130,10 @@
     .cf-qt-inputs .form-control { width: 64px; }
     .cf-qt-inputs select.form-control, .cf-qt-inputs .form-control.mp-mono { width: 96px; }
     .cf-qt-step { padding: 4px 0; border-bottom: 1px solid rgba(128, 128, 128, .2); min-width: 0; }
+    .cf-qt-run { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
+    .cf-qt-run:hover { background: rgba(128, 128, 128, .08); }
+    .cf-qt-run.cf-sel { background: #eef0ff; }
+    html.emh-theme-dark .cf-qt-run.cf-sel { background: rgba(89, 105, 255, .18); }
     .cf-qt-step-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; }
     .cf-qt-step-head .mp-strong { white-space: nowrap; }
     #cf-qtest { overflow-x: hidden; }
@@ -849,11 +853,12 @@
     // The job script and submit command of a test job for the queue as it
     // is in the form (saved or not), checked with bash -n. Nothing is
     // written or submitted (emwrap.base.queue_test.dry_run).
-    var QT_BADGES = {ok: ['mp-ok', 'OK'], warning: ['mp-warning', 'Warning'],
+    var QT_BADGES = {ok: ['mp-ok', 'OK'], warning: ['mp-warning', 'Warning'], pending: ['mp-accent', 'Pending'],
                      error: ['mp-danger', 'Error'], skipped: ['mp-neutral', 'Skipped']};
 
     function toggleQueueTest() {
         if (cfgQ.test) {
+            clearTimeout(cfgQ.test.timer);
             cfgQ.test = null;
             cfgShowPane(cfgQ.json ? 'ace' : 'form');
         } else {
@@ -863,17 +868,19 @@
                 if (!e || typeof e !== 'object') return cfgFlash('danger', 'The JSON of the queue is not valid.');
                 cfgQ.entry = e;
             }
-            cfgQ.test = {cpus: 1, gpus: cfgQ.entry.cpu_only ? 0 : 1, params: {}, result: null};
+            cfgQ.test = {cpus: 1, gpus: cfgQ.entry.cpu_only ? 0 : 1, params: {}, result: null,
+                         jobs: null, job: null, timer: null};
             renderQueueTest();
             cfgShowPane('test');
+            loadQueueTests();
         }
         renderQueueHead();
     }
 
     function renderQueueTest() {
         var t = cfgQ.test, e = cfgQ.entry, h = '';
-        h += '<div class="cf-qsec">Dry run of a test job <span class="mp-small mp-muted">(the queue as in the form, ' +
-             'saved or not: nothing is written or submitted)</span></div><div class="cf-qt-inputs">' +
+        h += '<div class="cf-qsec">Test job <span class="mp-small mp-muted">(the queue as in the form, saved or not)' +
+             '</span></div><div class="cf-qt-inputs">' +
              '<label class="mp-small">CPUs <input type="number" min="0" class="form-control form-control-sm" data-t="cpus" value="' +
              t.cpus + '"></label>' +
              '<label class="mp-small">GPUs <input type="number" min="0" class="form-control form-control-sm" data-t="gpus" value="' +
@@ -890,13 +897,19 @@
                 '" value="' + escapeHtml(v) + '">';
             h += '<label class="mp-small" title="' + escapeHtml(p.help || '') + '">' + escapeHtml(p.label || p.name) + ' ' + ctl + '</label>';
         });
-        h += '<button type="button" class="btn btn-sm btn-primary" onclick="runQueueTest()">' +
-             '<i class="fas fa-play mr-1"></i>Run</button></div><div id="cf-qt-result"></div>';
+        h += '<button type="button" class="btn btn-sm btn-primary" onclick="runQueueTest()" title="Render the job script ' +
+             'and the submit command, and check the script with bash -n: nothing is written or submitted">' +
+             '<i class="fas fa-play mr-1"></i>Dry run</button>' +
+             (cfgCanEdit && !cfgQ.isNew ? '<button type="button" class="btn btn-sm btn-light" onclick="submitQueueTest()" ' +
+              'title="Submit the test job to the cluster with this queue: it reports what the node sees">' +
+              '<i class="fas fa-paper-plane mr-1"></i>Submit test</button>' : '') +
+             '</div><div id="cf-qt-result"></div><div id="cf-qt-jobs"></div>';
         $('#cf-qtest').html(h);
         renderQueueTestResult();
+        renderQueueJobs();
     }
 
-    function runQueueTest() {
+    function readQueueTestInputs() {
         var t = cfgQ.test;
         $('#cf-qtest [data-t]').each(function () { t[this.dataset.t] = parseInt(this.value, 10) || 0; });
         $('#cf-qtest [data-tp]').each(function () { t.params[this.dataset.tp] = this.value; });
@@ -906,10 +919,117 @@
                     !isNaN(+t.params[p.name]))
                 t.params[p.name] = +t.params[p.name];
         });
+        return {name: cfgQ.entry.name || '', text: JSON.stringify(queueCandidate(), null, 4),
+                cpus: t.cpus, gpus: t.gpus, params: t.params};
+    }
+
+    function qtSteps(steps, hideOutput) {
+        return steps.map(function (s) {
+            var b = QT_BADGES[s.status] || ['mp-neutral', s.status];
+            return '<div class="cf-qt-step"><div class="cf-qt-step-head"><span class="mp-small mp-strong">' +
+                   escapeHtml(s.label) + '</span>' + cfgBadge(b[0], b[1]) + '<span class="mp-small">' +
+                   escapeHtml(s.message) + '</span></div><div class="mp-small">' +
+                   (s.output && hideOutput.indexOf(s.id) < 0 ? '<pre class="cf-qt-pre mp-mono">' + escapeHtml(s.output) + '</pre>' : '') +
+                   '</div></div>';
+        }).join('');
+    }
+
+    // ------------------------- Queue test jobs -------------------------
+    var QT_STATES = {done: ['mp-ok', 'Done'], failed: ['mp-danger', 'Not submitted'],
+                     waiting: ['mp-accent', 'Waiting'], running: ['mp-accent', 'Running']};
+
+    function loadQueueTests(testId) {
+        var t = cfgQ.test;
+        if (!t || cfgQ.isNew) return;
+        clearTimeout(t.timer);
+        cfgApi("{{ url_for('api.get_emwrap_queue_tests') }}", {name: cfgQ.entry.name || '', test_id: testId || ''},
+               function (r) {
+            if (!cfgQ || cfgQ.test !== t) return;
+            t.jobs = r.tests;
+            if (r.status) t.job = r.status;
+            else if (t.job && !r.tests.some(function (j) { return j.id === t.job.id; })) t.job = null;
+            renderQueueJobs();
+            // Until the job ran: ask again every 10 s while the pane is open
+            if (t.job && (t.job.state === 'waiting' || t.job.state === 'running'))
+                t.timer = setTimeout(function () { loadQueueTests(t.job.id); }, 10000);
+        });
+    }
+
+    function submitQueueTest() {
+        var t = cfgQ.test, attrs = readQueueTestInputs();
+        t.job = 'submitting';
+        renderQueueJobs();
+        cfgApi("{{ url_for('api.submit_emwrap_queue_test') }}", attrs, function (r) {
+            if (!cfgQ || cfgQ.test !== t) return;
+            t.job = r;
+            loadQueueTests(r.id);
+        }, function () {
+            if (cfgQ && cfgQ.test === t) { t.job = null; renderQueueJobs(); }
+        });
+    }
+
+    function deleteQueueTests(testId) {
+        var t = cfgQ.test, name = cfgQ.entry.name || '';
+        cfgAsk('Delete test runs', testId ? 'Delete the test run ' + testId + '?' :
+               'Delete all the test runs of the queue ' + name + '? Jobs that did not run are cancelled.', 'Delete',
+               function () {
+            cfgApi("{{ url_for('api.delete_emwrap_queue_tests') }}", testId ? {test_id: testId} : {name: name},
+                   function () {
+                if (!cfgQ || cfgQ.test !== t) return;
+                if (!testId || (t.job && t.job.id === testId)) t.job = null;
+                loadQueueTests();
+            });
+        });
+    }
+
+    function renderQueueJobs() {
+        var t = cfgQ.test, h = '';
+        if (!t || cfgQ.isNew) return;
+        var jobs = t.jobs || [];
+        h += '<div class="cf-qsec">Test runs' + (jobs.length && cfgCanEdit ?
+             ' <button type="button" class="btn btn-sm btn-light ml-2" onclick="deleteQueueTests()">' +
+             '<i class="fas fa-trash-alt mr-1"></i>Delete test runs</button>' : '') + '</div>';
+        if (t.job === 'submitting')
+            h += '<div class="mp-small mp-muted"><i class="fas fa-spinner fa-spin mr-1"></i>Submitting…</div>';
+        if (!jobs.length && t.jobs)
+            h += '<div class="mp-small mp-muted">No test runs of this queue. <b>Submit test</b> runs one on the ' +
+                 'cluster, in the queue tests folder of the site.</div>';
+        jobs.forEach(function (j) {
+            var b = QT_STATES[j.state] || ['mp-neutral', j.state], sel = t.job && t.job.id === j.id;
+            h += '<div class="cf-qt-run' + (sel ? ' cf-sel' : '') + '" data-test="' + escapeHtml(j.id) + '">' +
+                 '<span class="mp-mono mp-small">' + escapeHtml(j.id) + '</span>' + cfgBadge(b[0], b[1]) +
+                 '<span class="mp-small mp-muted">' + (j.job_id ? 'job ' + escapeHtml(j.job_id) : '') + '</span>' +
+                 '<span class="mp-spacer"></span>' + (cfgCanEdit ? '<button type="button" class="mp-ib cf-qt-del" ' +
+                 'title="Delete this test run" aria-label="Delete ' + escapeHtml(j.id) + '"><i class="fas fa-times"></i></button>' : '') +
+                 '</div>';
+        });
+        var s = t.job && t.job !== 'submitting' ? t.job : null;
+        if (s && s.steps) {
+            h += '<div class="cf-qsec">' + escapeHtml(s.id) + ' ' + cfgBadge.apply(null, QT_STATES[s.state] || ['mp-neutral', s.state]) +
+                 (s.state === 'waiting' || s.state === 'running' ?
+                  ' <span class="mp-small mp-muted"><i class="fas fa-sync-alt fa-spin mr-1"></i>checked every 10 s</span>' : '') +
+                 '</div>' + qtSteps(s.steps, []);
+            if (s.submit_cmd)
+                h += '<div class="cf-qsec">Submit command</div><pre class="cf-qt-pre mp-mono">' + escapeHtml(s.submit_cmd) + '</pre>';
+            if (s.run_out)
+                h += '<div class="cf-qsec">run.out</div><pre class="cf-qt-pre mp-mono">' + escapeHtml(s.run_out) + '</pre>';
+            if (s.run_err && s.run_err.trim())
+                h += '<div class="cf-qsec">run.err</div><pre class="cf-qt-pre mp-mono">' + escapeHtml(s.run_err) + '</pre>';
+            h += '<div class="mp-small mp-muted mp-mono mt-1">' + escapeHtml(s.folder || '') + '</div>';
+        }
+        $('#cf-qt-jobs').html(h);
+    }
+
+    $(document).on('click', '#cf-qt-jobs .cf-qt-run', function () { loadQueueTests(this.dataset.test); });
+    $(document).on('click', '#cf-qt-jobs .cf-qt-del', function (e) {
+        e.stopPropagation();
+        deleteQueueTests($(this).closest('.cf-qt-run').data('test'));
+    });
+
+    function runQueueTest() {
+        var t = cfgQ.test, attrs = readQueueTestInputs();
         t.result = 'running';
         renderQueueTestResult();
-        var attrs = {name: cfgQ.entry.name || '', text: JSON.stringify(queueCandidate(), null, 4),
-                     cpus: t.cpus, gpus: t.gpus, params: t.params};
         cfgApi("{{ url_for('api.dry_run_emwrap_queue') }}", attrs, function (r) {
             if (cfgQ && cfgQ.test === t) { t.result = r; renderQueueTestResult(); }
         }, function () {
@@ -922,15 +1042,8 @@
         if (r === 'running')
             h = '<div class="mp-small mp-muted mt-2"><i class="fas fa-spinner fa-spin mr-1"></i>Running…</div>';
         else if (r) {
-            h += '<div class="cf-qsec">Result ' + cfgBadge(r.ok ? 'mp-ok' : 'mp-danger', r.ok ? 'Passed' : 'Failed') + '</div>';
-            r.steps.forEach(function (s) {
-                var b = QT_BADGES[s.status] || ['mp-neutral', s.status];
-                h += '<div class="cf-qt-step"><div class="cf-qt-step-head"><span class="mp-small mp-strong">' +
-                     escapeHtml(s.label) + '</span>' + cfgBadge(b[0], b[1]) + '<span class="mp-small">' +
-                     escapeHtml(s.message) + '</span></div><div class="mp-small">' +
-                     (s.output && s.id !== 'render' ? '<pre class="cf-qt-pre mp-mono">' + escapeHtml(s.output) + '</pre>' : '') +
-                     '</div></div>';
-            });
+            h += '<div class="cf-qsec">Dry run ' + cfgBadge(r.ok ? 'mp-ok' : 'mp-danger', r.ok ? 'Passed' : 'Failed') + '</div>' +
+                 qtSteps(r.steps, ['render']);
             if (r.submit_cmd)
                 h += '<div class="cf-qsec">Submit command</div><pre class="cf-qt-pre mp-mono">' + escapeHtml(r.submit_cmd) + '</pre>';
             if (r.script !== null && r.script !== undefined)
@@ -949,9 +1062,9 @@
         if (cfgCanEdit) btn('saveQueue()', 'fa-save', 'Save', 'btn-primary', 'Save the queue in the site config');
         if (!cfgQ.test)
             btn('toggleQueueJson()', cfgQ.json ? 'fa-list-alt' : 'fa-code', cfgQ.json ? 'Form' : 'JSON');
-        btn('toggleQueueTest()', cfgQ.test ? 'fa-arrow-left' : 'fa-vial', cfgQ.test ? 'Back' : 'Dry run', 'btn-light',
+        btn('toggleQueueTest()', cfgQ.test ? 'fa-arrow-left' : 'fa-vial', cfgQ.test ? 'Back' : 'Test', 'btn-light',
             cfgQ.test ? 'Back to the queue settings' :
-                        'Render the job script and submit command of a test job (nothing submitted)');
+                        'Dry run or submit a test job with this queue');
         if (cfgCanEdit && !cfgQ.isNew) {
             btn('newQueue(cfgQ.entry)', 'fa-copy', 'Duplicate');
             btn('removeQueue()', 'fa-trash-alt', 'Remove');

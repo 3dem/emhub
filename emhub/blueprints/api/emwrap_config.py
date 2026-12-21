@@ -73,6 +73,60 @@ def dry_run_emwrap_queue():
     return _handle_item(_handle, 'result')
 
 
+@api_bp.route('/submit_emwrap_queue_test', methods=['POST'])
+@flask_login.login_required
+def submit_emwrap_queue_test():
+    """ Submit the test job of a queue (emwrap.base.queue_test.submit_test)
+    to the cluster, in the queue tests folder of the site: 'name', 'text'
+    (the site config, saved or not), 'cpus', 'gpus' and the queue 'params'.
+    Admins only. Returns its status. """
+    def _handle(**attrs):
+        if not app.user.is_admin:
+            raise Exception("Only admins can submit queue test jobs")
+        from emwrap.base.queue_test import find_queue, submit_test
+        queue = find_queue(attrs.get('name'), attrs.get('text'))
+        status = submit_test(queue, cpus=int(attrs.get('cpus') or 0),
+                             gpus=int(attrs.get('gpus') or 0),
+                             qparams=attrs.get('params') or {})
+        app.logger.info(f"Queue test job {status['id']} submitted by {app.user.email}")
+        return status
+
+    return _handle_item(_handle, 'result')
+
+
+@api_bp.route('/get_emwrap_queue_tests', methods=['POST'])
+@flask_login.login_required
+def get_emwrap_queue_tests():
+    """ The test runs of a queue ('name', or all): {tests: [...]}, and with
+    'test_id' its status (asking the scheduler with the queue 'inspect'
+    command). Managers only. """
+    def _handle(**attrs):
+        if not app.user.is_manager:
+            raise Exception("Only managers can see the queue tests")
+        from emwrap.base.queue_test import list_tests, test_status
+        result = {'tests': list_tests(attrs.get('name') or None)}
+        if attrs.get('test_id'):
+            result['status'] = test_status(attrs['test_id'])
+        return result
+
+    return _handle_item(_handle, 'result')
+
+
+@api_bp.route('/delete_emwrap_queue_tests', methods=['POST'])
+@flask_login.login_required
+def delete_emwrap_queue_tests():
+    """ Delete a test run ('test_id') or all of a queue ('name'), cancelling
+    their jobs that did not run. Admins only. """
+    def _handle(**attrs):
+        if not app.user.is_admin:
+            raise Exception("Only admins can delete queue test runs")
+        from emwrap.base.queue_test import delete_tests
+        return {'deleted': delete_tests(queue=attrs.get('name') or None,
+                                        test_id=attrs.get('test_id') or None)}
+
+    return _handle_item(_handle, 'result')
+
+
 def _emwrap_config_edit(edit_func):
     """ Run an edit of the site emwrap config (SiteConfigEditor), admins
     only: the site config and its scripts run on the cluster. """
