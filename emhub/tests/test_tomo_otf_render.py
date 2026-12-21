@@ -267,6 +267,41 @@ def check_labels(otf, env, dc, project_path):
     return failures
 
 
+def check_trends_filter(env, dc):
+    """ The filter of the table (all, needing review, too few tilts kept)
+    is also that of the session trends. """
+    failures = 0
+
+    def check(what, ok, got=None):
+        nonlocal failures
+        print(f'  {"ok  " if ok else "FAIL"} {what}' + ('' if ok else f': {got!r}'))
+        failures += 0 if ok else 1
+
+    print('\nthe filter of the table, in the trends:')
+    full = dc.funcs['tomo_otf_dashboard'](entry_id=6)
+    d = dc.funcs['tomo_otf_dashboard'](entry_id=6, filter='attn')
+    shown = set(d['orderedNames'])
+    tr, tr0 = d['trends'], full['trends']
+    check('some tilt series need review, not all (to test with)',
+          0 < len(shown) < len(tr0['names']), (len(shown), len(tr0['names'])))
+    check('every tilt series keeps its place in the session',
+          tr['names'] == tr0['names'] and tr['x'] == tr0['x'])
+    check('only the points of the tilt series of the table',
+          [p['key'] for p in tr['plots']] == [p['key'] for p in tr0['plots']] and all(
+              y == (y0 if name in shown else None)
+              for p, p0 in zip(tr['plots'], tr0['plots'])
+              for name, y, y0 in zip(tr['names'], p['y'], p0['y'])))
+    check('the rolling median stays that of the whole session',
+          all(p['median'] == p0['median'] for p, p0 in zip(tr['plots'], tr0['plots'])))
+    try:
+        check('said beside the title',
+              'only the tilt series needing review' in render(env, 'tomo_otf_view_content.html', d)
+              and 'otf-trends-filter' not in render(env, 'tomo_otf_view_content.html', full))
+    except Exception:
+        failures += 1
+    return failures
+
+
 def render(env, name, context):
     try:
         return env.get_template(name).render(**context)
@@ -435,6 +470,9 @@ def main():
 
     # ---- the alignment and reconstruction shown: only derived jobs ----
     failures += check_downstream(otf, env, dc, project_path)
+
+    # ---- the filter of the table, in the trends ----
+    failures += check_trends_filter(env, dc)
 
     # ---- the labels of the tomograms ----
     failures += check_labels(otf, env, dc, project_path)

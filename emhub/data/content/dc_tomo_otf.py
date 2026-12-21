@@ -641,8 +641,21 @@ def register_content(dc):
         return {'key': key, 'label': label, 'since': since,
                 'sinceStr': _elapsed_str(since), 'help': help_text}
 
-    def _trend_series(ts_list):
-        """ Build the shared-x data for the four stacked trend plots. """
+    def _filter_series(ts_list, filter='all', few_kept=None):
+        """ The tilt series the dashboard shows, in its table and its
+        trends: all, those that need review or those that would keep too
+        few tilts (few_kept, their names). """
+        if filter == 'attn':
+            return [t for t in ts_list if t.status in STATUSES_NEED_REVIEW]
+        if filter == 'fewkept':
+            return [t for t in ts_list if t.tomoName in (few_kept or {})]
+        return ts_list
+
+    def _trend_series(ts_list, shown=None):
+        """ Build the shared-x data for the four stacked trend plots.
+        With shown (names, the filter of the dashboard), only the points of
+        those tilt series: at their place in the session, and with the
+        rolling median of the whole session, which they are read against. """
         x = list(range(1, len(ts_list) + 1))
         names = [t.tomoName for t in ts_list]
         colors = [STATUS_STYLE[t.status]['color'] for t in ts_list]
@@ -667,7 +680,9 @@ def register_content(dc):
                 'label': label,
                 'unit': unit,
                 'help': help_text,
-                'y': values,
+                'y': (values if shown is None else
+                      [v if t.tomoName in shown else None
+                       for v, t in zip(values, ts_list)]),
                 'median': _rolling_median(values),
             })
         # x, markers and names are identical for all four plots, so they are
@@ -675,20 +690,16 @@ def register_content(dc):
         return {'x': x, 'colors': colors, 'symbols': symbols, 'names': names,
                 'statuses': statuses, 'plots': series}
 
-    def _table_rows(ts_list, sort='worst', filter='all', page=1, page_size=TABLE_PAGE_SIZE,
-                    few_kept=None, labels=None):
-        """ One page of the table, sorted and filtered over all the tilt
-        series first, so every row can be reached in order.  Rows are sent
+    def _table_rows(ts_list, sort='worst', page=1, page_size=TABLE_PAGE_SIZE, labels=None):
+        """ One page of the table of the tilt series given (those of the
+        filter, see _filter_series), sorted over all of them first, so
+        every row can be reached in order.  Rows are sent
         a page at a time because each carries its fingerprint svg and the
         content is re-sent on every refresh.  Returns the rows, the names
         of all the rows in the table's order (the tilt series window goes
         to the previous and next one by it), the page (kept within range)
         and the number of pages. """
         labels = labels or {}
-        if filter == 'attn':
-            ts_list = [t for t in ts_list if t.status in STATUSES_NEED_REVIEW]
-        elif filter == 'fewkept':
-            ts_list = [t for t in ts_list if t.tomoName in (few_kept or {})]
         n_pages = max(1, -(-len(ts_list) // page_size))
         page = min(max(1, page), n_pages)
         rows = []
@@ -975,10 +986,11 @@ def register_content(dc):
         proposals = session.proposal_inputs()
         few_kept = session.few_tilts_kept(inputs=proposals)
         labels = session.labels()
+        # The filter of the page: of its table and of its trends
+        shown = _filter_series(ts_list, kwargs.get('filter', 'all'), few_kept)
         rows, ordered_names, page, n_pages = _table_rows(
-            ts_list, sort=kwargs.get('sort', 'worst'),
-            filter=kwargs.get('filter', 'all'),
-            page=_int(kwargs, 'page', 1), few_kept=few_kept, labels=labels)
+            shown, sort=kwargs.get('sort', 'worst'),
+            page=_int(kwargs, 'page', 1), labels=labels)
         # The column header names what the fingerprints show, the same on
         # every page
         fingerprint_label = next(
@@ -1003,7 +1015,8 @@ def register_content(dc):
             'state': _session_state(summary),
             'counters': counters,
             'stages': stages,
-            'trends': _trend_series(ts_list),
+            'trends': _trend_series(
+                ts_list, shown=None if shown is ts_list else {t.tomoName for t in shown}),
             'rows': rows,
             'nRowsTotal': len(ordered_names),
             # Every row of the table in its order, whatever the page: the

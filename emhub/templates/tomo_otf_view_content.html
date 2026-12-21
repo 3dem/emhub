@@ -28,7 +28,10 @@
                     title="Fold or unfold the plots"><span class="otf-strip-caret">&#9662;</span>
                 <span class="otf-section-title">Session trends</span></button></h5>
             <i class="far fa-question-circle otf-help ml-2" data-toggle="tooltip" data-html="true"
-               title="One point per tilt series, in acquisition order. Click a point to open that tilt series; hover a plot title for what it measures.<br>The line is the rolling median over 7 tilt series, so a sustained shift stands out from a single outlier."></i>
+               title="One point per tilt series, in acquisition order. Click a point to open that tilt series; hover a plot title for what it measures.<br>The line is the rolling median over 7 tilt series, so a sustained shift stands out from a single outlier.<br>With Needs review or Too few tilts kept (the buttons of the table), only the points of those tilt series are drawn, at their place in the session; the line stays the median of all."></i>
+            {# The filter of the table, which is also the plots' #}
+            {% if filter == 'attn' %}<small class="text-muted ml-3 otf-trends-filter">only the tilt series needing review</small>
+            {% elif filter == 'fewkept' %}<small class="text-muted ml-3 otf-trends-filter">only the tilt series that would keep too few tilts</small>{% endif %}
             <div class="ml-auto d-flex flex-wrap align-items-baseline otf-jobs">
                 {# The tilt series shown, those of the tilt analysis job; picking
                    another analysis job (a project may have several) shows it in
