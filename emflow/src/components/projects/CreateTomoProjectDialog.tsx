@@ -1,10 +1,15 @@
-// Create a tomography processing project. One dialog for two cases:
+// Create or edit a tomography processing project. One dialog for three cases:
 //   - a new project (EMhub tomo list page, EMFlow.mount("CreateTomoProjectDialog")):
 //     a new processing folder with a 'data' link to the raw data, or an existing
 //     project folder registered as it is;
 //   - a new project from some jobs of the current one (node menu "Workflow >
 //     New Project from Selection", props.jobs): links to the jobs (same ids,
 //     read-only there) and the same 'data' link as the current project.
+//   - an existing project (props.edit, EMFlow.mount("EditTomoProjectDialog")
+//     from the EMhub tomo list and project pages): its title, description,
+//     acquisition and the users it is shared with; the processing folder can
+//     be changed to another existing project folder (the project is linked
+//     to it), the data folder is only shown.
 // The host gives the transport as functions (browseRoot, listDir,
 // previewEntry, check, create), as for JobInspector, so the dialog works
 // inside ProjectPage (through the ProjectService) and mounted on its own.
@@ -14,7 +19,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Alert,
-  Autocomplete,
   Box,
   Button,
   CircularProgress,
@@ -24,7 +28,6 @@ import {
   DialogTitle,
   IconButton,
   Link,
-  MenuItem,
   TextField,
   Tooltip,
   Typography,
@@ -34,8 +37,8 @@ import RemoteFileDialog, { type RemoteEntry, type RemotePreview } from "@/compon
 import { FolderOpen as FolderOpenIcon } from "lucide-react";
 import LinkIcon from "@mui/icons-material/Link";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
-import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
+import ShareUsersField, { type ShareUser, type TomoShareRow } from "./ShareUsersField";
 
 // ----------------------------- Contract ------------------------------------
 export type TomoAcquisition = {
@@ -46,7 +49,7 @@ export type TomoAcquisition = {
   total_dose?: string;
 };
 
-export type TomoShareRow = { user_email: string; user_perms: "view-only" | "editor" };
+export type { TomoShareRow, ShareUser };
 
 export type TomoProjectValues = {
   title: string;
@@ -73,8 +76,6 @@ export type TomoLinkedJobsCheck = {
 
 export type ProjectBrowserRoot = { root: string; label?: string };
 
-export type ShareUser = { id?: string | number; name: string; email: string };
-
 export type CreateTomoProjectResult = { title?: string; url?: string | null };
 
 export type CreateTomoProjectDialogProps = {
@@ -92,8 +93,20 @@ export type CreateTomoProjectDialogProps = {
   /** Users to share the project with (searched by name or email); without
    *  it the email is typed. */
   listUsers?: () => Promise<ShareUser[]>;
-  /** Create the project; protocolIds only in jobs mode. Throws the error. */
-  create: (values: TomoProjectValues, protocolIds?: string[]) => Promise<CreateTomoProjectResult>;
+  /** Create the project; protocolIds only in jobs mode. Throws the error.
+   *  Not needed with edit. */
+  create?: (values: TomoProjectValues, protocolIds?: string[]) => Promise<CreateTomoProjectResult>;
+  /** Edit an existing project instead of creating one: load gives its
+   *  values when the dialog opens (again when key changes) and save stores
+   *  them (a changed processingPath must be an existing project folder; the
+   *  data folder is not changed). Both throw the error. */
+  edit?: {
+    key?: string | number;
+    load: () => Promise<Partial<TomoProjectValues>>;
+    save: (values: TomoProjectValues) => Promise<unknown>;
+  };
+  /** Called after the project was saved (edit); the dialog then closes. */
+  onSaved?: (values: TomoProjectValues) => void;
   /** Jobs mode: the selected jobs of the current project and their check. */
   jobs?: {
     protocolIds: string[];
@@ -184,8 +197,12 @@ export default function CreateTomoProjectDialog({
   jobs,
   defaults,
   onCreated,
+  edit,
+  onSaved,
 }: CreateTomoProjectDialogProps) {
-  const jobsMode = !!jobs;
+  const editMode = !!edit;
+  const jobsMode = !!jobs && !editMode;
+  const [loading, setLoading] = useState(false);
   const canBrowse = !!browseRoot && !!listDir;
   const [ids, setIds] = useState<string[]>(jobs?.protocolIds ?? []);
   const [check, setCheck] = useState<TomoLinkedJobsCheck | null>(null);
@@ -198,10 +215,8 @@ export default function CreateTomoProjectDialog({
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<CreateTomoProjectResult | null>(null);
-  const [shareEmail, setShareEmail] = useState("");
   const [users, setUsers] = useState<ShareUser[] | null>(null);
   const [usersError, setUsersError] = useState("");
-  const [sharePerms, setSharePerms] = useState<TomoShareRow["user_perms"]>("view-only");
 
   const set = useCallback(<K extends keyof TomoProjectValues>(key: K, value: TomoProjectValues[K]) => {
     setValues((v) => ({ ...v, [key]: value }));
@@ -224,8 +239,24 @@ export default function CreateTomoProjectDialog({
       acquisition: { ...defaultAcquisition(), ...(defaults?.acquisition ?? {}) },
       shareTable: defaults?.shareTable ?? [],
     });
+    if (!edit) return;
+    // Edit: the values of the project (no defaults for the missing ones)
+    let alive = true;
+    setLoading(true);
+    edit.load()
+      .then((v) => {
+        if (!alive) return;
+        setValues({
+          title: v.title ?? "", description: v.description ?? "",
+          processingPath: v.processingPath ?? "", dataPath: v.dataPath ?? "",
+          acquisition: v.acquisition ?? {}, shareTable: v.shareTable ?? [],
+        });
+      })
+      .catch((err) => { if (alive) setError(errorMessage(err)); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, protocolIdsKey]);
+  }, [open, protocolIdsKey, edit?.key]);
 
   // Jobs mode: check the selection (again when jobs are added)
   const jobsCheck = jobs?.check;
@@ -254,12 +285,20 @@ export default function CreateTomoProjectDialog({
   const missing = check?.missing ?? [];
   const notSucceeded = check?.notSucceeded ?? [];
   const blocked = jobsMode && (!check || checking || missing.length > 0 || notSucceeded.length > 0);
-  const canCreate = !creating && !result && !blocked && values.processingPath.trim() !== "";
+  const canCreate = !creating && !loading && !result && !blocked && values.processingPath.trim() !== "";
 
   const handleCreate = useCallback(async () => {
     setCreating(true);
     setError("");
     try {
+      if (edit) {
+        const saved = { ...values, title: values.title.trim(), processingPath: values.processingPath.trim() };
+        await edit.save(saved);
+        onSaved?.(saved);
+        onClose();
+        return;
+      }
+      if (!create) return;
       const r = await create(
         { ...values, title: values.title.trim(), processingPath: values.processingPath.trim(),
           dataPath: jobsMode ? "" : values.dataPath.trim() },
@@ -272,7 +311,7 @@ export default function CreateTomoProjectDialog({
     } finally {
       setCreating(false);
     }
-  }, [create, values, jobsMode, ids, onCreated]);
+  }, [create, edit, values, jobsMode, ids, onCreated, onSaved, onClose]);
 
   // Users to share with, loaded once when the dialog opens
   useEffect(() => {
@@ -284,24 +323,19 @@ export default function CreateTomoProjectDialog({
     return () => { alive = false; };
   }, [open, listUsers, users]);
 
-  const userByEmail = useMemo(
-    () => new Map((users ?? []).map((u) => [u.email.toLowerCase(), u])), [users]);
-  const shareOptions = useMemo(() => {
-    const taken = new Set(values.shareTable.map((r) => r.user_email.toLowerCase()));
-    return (users ?? []).filter((u) => !taken.has(u.email.toLowerCase()));
-  }, [users, values.shareTable]);
   const userSearch = !!listUsers && !usersError;
 
-  const addShare = (picked?: string) => {
-    const email = (picked ?? shareEmail).trim();
-    if (!email) return;
-    set("shareTable", [...values.shareTable.filter((r) => r.user_email !== email),
-                       { user_email: email, user_perms: sharePerms }]);
-    setShareEmail("");
-  };
-
   const sourceName = check?.sourceTitle || "this project";
-  const dialogTitle = jobsMode ? "New project from selection" : "New tomography project";
+  const dialogTitle = editMode ? "Edit tomography project"
+    : jobsMode ? "New project from selection" : "New tomography project";
+  // A folder that is only shown (jobs mode: the data link; edit: both)
+  const lockedPath = (text: string) => (
+    <Typography sx={{ fontFamily: "monospace", fontSize: 12, color: "text.secondary",
+                      display: "flex", alignItems: "center", gap: 0.75, wordBreak: "break-all" }}>
+      <LockOutlinedIcon sx={{ fontSize: 14 }} />
+      {text}
+    </Typography>
+  );
 
   // ------------------------- Folder browser ------------------------------
   // RemoteFileDialog (the browser of the protocol form, with file previews)
@@ -365,6 +399,18 @@ export default function CreateTomoProjectDialog({
     </FieldHelp>
   );
 
+  const editProcessingHelp = (
+    <FieldHelp title="Processing folder">
+      <p>Folder of the project. Change it to <b>link this project to another folder</b>, e.g. after the
+        project was moved or copied.</p>
+      <ul>
+        <li>The new folder must <b>exist</b> and be a project (has <code>default_pipeline.star</code>).
+          Nothing is created, moved or copied.</li>
+        <li>A folder another EMhub project uses is refused.</li>
+      </ul>
+    </FieldHelp>
+  );
+
   const dataHelp = (
     <FieldHelp title="Raw data folder">
       {jobsMode ? (
@@ -390,7 +436,7 @@ export default function CreateTomoProjectDialog({
   // ------------------------- Render --------------------------------------
   return (
     <>
-    <Dialog open={open && !browse} onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open={open && !browse} onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle sx={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 1, pr: 1 }}>
         <span style={{ flex: 1 }}>{dialogTitle}</span>
         <IconButton size="small" onClick={onClose} aria-label="Close"><CloseIcon fontSize="small" /></IconButton>
@@ -441,16 +487,22 @@ export default function CreateTomoProjectDialog({
               <Alert severity="error">Only succeeded jobs can be linked: {notSucceeded.join(", ")}</Alert>
             ) : null}
 
-            <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 1.5 }}>
-              <TextField size="small" label="Title" value={values.title}
-                         onChange={(e) => set("title", e.target.value)}
-                         placeholder="Name of the folder if empty" />
-              <TextField size="small" label="Description" value={values.description}
-                         onChange={(e) => set("description", e.target.value)} />
-            </Box>
+            <TextField size="small" fullWidth label="Title" value={values.title}
+                       onChange={(e) => set("title", e.target.value)}
+                       placeholder="Name of the folder if empty" />
+            <TextField size="small" fullWidth multiline minRows={2} maxRows={5}
+                       label="Description" value={values.description}
+                       onChange={(e) => set("description", e.target.value)} />
+
+            {loading ? (
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                <CircularProgress size={16} />
+                <Typography variant="body2">Loading the project...</Typography>
+              </Box>
+            ) : null}
 
             <Box>
-              <FieldLabel text="Processing folder *" help={processingHelp} />
+              <FieldLabel text="Processing folder *" help={editMode ? editProcessingHelp : processingHelp} />
               <Box sx={{ display: "flex", gap: 1 }}>
                 <TextField size="small" fullWidth value={values.processingPath}
                            onChange={(e) => set("processingPath", e.target.value)}
@@ -463,14 +515,16 @@ export default function CreateTomoProjectDialog({
               </Box>
             </Box>
 
+            {editMode ? (values.dataPath ? (
+              <Box>
+                <FieldLabel text="Raw data folder" />
+                {lockedPath(`data → ${values.dataPath}`)}
+              </Box>
+            ) : null) : (
             <Box>
               <FieldLabel text={jobsMode ? "Raw data folder" : "Raw data folder *"} help={dataHelp} />
               {jobsMode ? (
-                <Typography sx={{ fontFamily: "monospace", fontSize: 12, color: "text.secondary",
-                                  display: "flex", alignItems: "center", gap: 0.75, wordBreak: "break-all" }}>
-                  <LockOutlinedIcon sx={{ fontSize: 14 }} />
-                  data → {check?.sourceDataPath || "(same as the current project)"}
-                </Typography>
+                lockedPath(`data → ${check?.sourceDataPath || "(same as the current project)"}`)
               ) : (
                 <Box sx={{ display: "flex", gap: 1 }}>
                   <TextField size="small" fullWidth value={values.dataPath}
@@ -484,6 +538,7 @@ export default function CreateTomoProjectDialog({
                 </Box>
               )}
             </Box>
+            )}
 
             <Box>
               <FieldLabel text={check?.acquisition && Object.keys(check.acquisition).length
@@ -500,91 +555,8 @@ export default function CreateTomoProjectDialog({
 
             <Box>
               <FieldLabel text="Share with" />
-              <Box sx={{ display: "flex", gap: 1 }}>
-                {userSearch ? (
-                  <Autocomplete<ShareUser>
-                    size="small"
-                    fullWidth
-                    options={shareOptions}
-                    value={null}
-                    inputValue={shareEmail}
-                    onInputChange={(_e, v, reason) => { if (reason !== "reset") setShareEmail(v); }}
-                    onChange={(_e, u) => { if (u) addShare(u.email); }}
-                    loading={users === null}
-                    getOptionLabel={(u) => (u.name ? `${u.name} <${u.email}>` : u.email)}
-                    isOptionEqualToValue={(a, b) => a.email === b.email}
-                    filterOptions={(opts, { inputValue }) => {
-                      const q = inputValue.trim().toLowerCase();
-                      const hits = q
-                        ? opts.filter((u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
-                        : opts;
-                      return hits.slice(0, 50);
-                    }}
-                    noOptionsText={shareEmail.trim() ? "No user matches" : "No users"}
-                    renderOption={(props, u) => {
-                      const { key, ...rest } = props as typeof props & { key: string };
-                      return (
-                        <li key={key} {...rest}>
-                          <Box sx={{ minWidth: 0 }}>
-                            <Typography sx={{ fontSize: 13 }} noWrap>{u.name || u.email}</Typography>
-                            {u.name ? (
-                              <Typography sx={{ fontSize: 11, color: "text.secondary" }} noWrap>{u.email}</Typography>
-                            ) : null}
-                          </Box>
-                        </li>
-                      );
-                    }}
-                    renderInput={(params) => (
-                      <TextField {...params} placeholder="Search users by name or email"
-                                 inputProps={{ ...params.inputProps, "aria-label": "Search users" }} />
-                    )}
-                  />
-                ) : (
-                  <TextField size="small" fullWidth value={shareEmail} placeholder="name@stjude.org"
-                             onChange={(e) => setShareEmail(e.target.value)}
-                             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addShare(); } }}
-                             inputProps={{ "aria-label": "User email" }} />
-                )}
-                <TextField select size="small" value={sharePerms} sx={{ width: 130, flexShrink: 0 }}
-                           inputProps={{ "aria-label": "Permission" }}
-                           onChange={(e) => setSharePerms(e.target.value as TomoShareRow["user_perms"])}>
-                  <MenuItem value="view-only">view-only</MenuItem>
-                  <MenuItem value="editor">editor</MenuItem>
-                </TextField>
-                {userSearch ? null : (
-                  <IconButton onClick={() => addShare()} aria-label="Add user" disabled={!shareEmail.trim()}>
-                    <AddIcon fontSize="small" />
-                  </IconButton>
-                )}
-              </Box>
-              {values.shareTable.length > 0 ? (
-                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mt: 0.75 }}>
-                  {values.shareTable.map((r) => (
-                    <Box key={r.user_email} sx={{ display: "inline-flex", alignItems: "center", gap: 0.5,
-                                                   fontSize: 12, px: 1, py: 0.25, borderRadius: 1,
-                                                   bgcolor: "action.hover" }}>
-                      <Tooltip title={r.user_email}>
-                        <span>{userByEmail.get(r.user_email.toLowerCase())?.name || r.user_email}</span>
-                      </Tooltip>
-                      {" · "}
-                      <Box component="span"
-                           role="button"
-                           tabIndex={0}
-                           title="Click to switch view-only / editor"
-                           sx={{ cursor: "pointer", textDecoration: "underline dotted" }}
-                           onClick={() => set("shareTable", values.shareTable.map((x) => x.user_email === r.user_email
-                             ? { ...x, user_perms: x.user_perms === "editor" ? "view-only" : "editor" } : x))}>
-                        {r.user_perms}
-                      </Box>
-                      <IconButton size="small" sx={{ p: 0.25 }} aria-label={`Remove ${r.user_email}`}
-                                  onClick={() => set("shareTable",
-                                    values.shareTable.filter((x) => x.user_email !== r.user_email))}>
-                        <CloseIcon sx={{ fontSize: 14 }} />
-                      </IconButton>
-                    </Box>
-                  ))}
-                </Box>
-              ) : null}
+              <ShareUsersField rows={values.shareTable} users={userSearch ? users : undefined}
+                               onChange={(rows) => set("shareTable", rows)} />
             </Box>
           </Box>
         )}
@@ -600,7 +572,7 @@ export default function CreateTomoProjectDialog({
               disabled={!canCreate}
               startIcon={creating ? <CircularProgress size={16} color="inherit" /> : null}
             >
-              {jobsMode ? `Create and link ${pluralJobs(ids.length)}` : "Create project"}
+              {editMode ? "Save" : jobsMode ? `Create and link ${pluralJobs(ids.length)}` : "Create project"}
             </Button>
           ) : null}
         </DialogActions>

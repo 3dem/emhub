@@ -575,6 +575,42 @@ Results in EMhub
   log every minute.
 
 
+Assigning a tomography project to a session
+-------------------------------------------
+
+A tomography project (a ``tomo_processing`` entry, e.g. the data of the
+session processed again by hand) can be shown as the processing of a session,
+instead of an on-the-fly folder. In the Data card of the session details, the
+*OTF folder* row has **assign project…**: a dialog lists the tomography
+projects, searched by title, path or owner, and *Assign* sets the selected
+one. The row then shows the project folder with the status ``assigned``, a
+link to the project page and **change…**, to assign another project or to
+*Unassign* it.
+
+* **Who**: only the administrators (the link is not shown to managers nor
+  to the users of the session).
+* **When**: if the OTF of the session has the status ``created``,
+  ``launched``, ``running`` or ``continued`` the dialog warns and the button
+  is *Assign anyway* (``force``), for a status left by an OTF that is gone: an
+  OTF that is still running is not stopped. The folder of the project must
+  exist.
+* **What is stored**: ``data_path`` and ``extra.otf.path`` are the processing
+  path of the project, ``extra.otf.status`` is ``assigned`` and
+  ``extra.otf.assigned`` is ``{entry_id, title, user, date, previous}``.
+  ``previous`` is the ``path`` and ``status`` the session had, restored by
+  *Unassign* (assigning another project keeps the first one).
+* **What is shown**: the session opens the on-the-fly CryoET dashboard of that
+  project (it has no ``session.json``), with the permissions of the session:
+  the users who can see the session see the dashboard of the project.
+* **The OTF worker leaves it alone**: the ``otf`` task of an assigned session
+  ends at once, and it is not restarted, stopped nor deleted from EMhub (the
+  relaunch buttons are hidden). Unassign it to run the OTF again.
+
+The API is in the extension (``api.py``): ``/api/list_session_tomo_projects``
+(``session_id``) and ``/api/assign_session_tomo_project`` (``session_id``,
+``entry_id``, ``force``; no ``entry_id`` to unassign).
+
+
 Current limitations
 -------------------
 

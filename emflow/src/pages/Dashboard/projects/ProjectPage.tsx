@@ -106,6 +106,7 @@ import TagManager from "@/components/tags/TagManager";
 import type { ProtocolTag } from "@/components/tags/tagTypes";
 import TagsDialog from "@/components/tags/TagsDialog";
 import ClusterJobDialog from "@/components/protocol/ClusterJobDialog";
+import SetStatusDialog from "@/components/protocol/SetStatusDialog";
 import DnsOutlinedIcon from "@mui/icons-material/DnsOutlined";
 import DesktopWindowsOutlinedIcon from "@mui/icons-material/DesktopWindowsOutlined";
 import PendingActionsOutlinedIcon from "@mui/icons-material/PendingActionsOutlined";
@@ -461,6 +462,7 @@ type NodeActions = {
   onCollapse?: (id: string) => void;
   onExpand?: (id: string) => void;
   onStop?: (id: string) => void;
+  onSetStatus?: (id: string) => void;
   onManageTags?: () => void;
   onOpenProtocolClass?: (protocolClass: string) => void;
   onToggleOutputsCard?: (id: string) => void;
@@ -1218,6 +1220,19 @@ export default function ProjectPage({ projectName, header, view, onViewChange, s
   const inspectClusterJob = useMemo(
     () => (svc.inspectClusterJob
       ? (protocolId: string) => svc.inspectClusterJob!(projectName, protocolId)
+      : undefined),
+    [svc, projectName],
+  );
+  // Protocol whose status is being set by hand ("Set status…" of its menus)
+  const [statusDialogId, setStatusDialogId] = useState<string | null>(null);
+  const setProtocolStatus = useMemo(
+    () => (svc.setProtocolStatus
+      ? async (protocolId: string, status: string, force: boolean) => {
+        const res: any = await svc.setProtocolStatus!(projectName, protocolId, status, force);
+        if (res && Number(res.status) !== 0 && Array.isArray(res.errors) && res.errors.length > 0) {
+          throw new Error(res.errors.join("\n"));
+        }
+      }
       : undefined),
     [svc, projectName],
   );
@@ -3401,9 +3416,10 @@ export default function ProjectPage({ projectName, header, view, onViewChange, s
         setOutputsCardIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
       },
       onInspectClusterJob: (id) => setClusterJobDialogId(String(id)),
+      onSetStatus: setProtocolStatus ? (id) => setStatusDialogId(String(id)) : undefined,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handleSelectFrom, handleSelectTo, handleNodeDoubleClick, openFormForProtocolClass, workflowClipboard?.workflow,]);
+  }, [handleSelectFrom, handleSelectTo, handleNodeDoubleClick, openFormForProtocolClass, workflowClipboard?.workflow, setProtocolStatus,]);
 
 
   /** State and handler for RemoteFileDialog */
@@ -10438,6 +10454,22 @@ export default function ProjectPage({ projectName, header, view, onViewChange, s
           protocolId={clusterJobDialogId}
           onClose={() => setClusterJobDialogId(null)}
           inspect={inspectClusterJob}
+        />
+
+        {/* Status of a protocol set by hand ("Set status…" of its menus) */}
+        <SetStatusDialog
+          open={statusDialogId != null}
+          protocolId={statusDialogId}
+          currentStatus={String(
+            (nodes.find((n) => String(n.id) === statusDialogId)?.data as any)?.status ?? "",
+          )}
+          onClose={() => setStatusDialogId(null)}
+          setStatus={setProtocolStatus}
+          onDone={(label) => {
+            toast.success(`Status of ${statusDialogId} set as ${label}.`);
+            setStatusDialogId(null);
+            void handleRefresh();
+          }}
         />
 
         {/* tagsManagerDialog */}

@@ -79,6 +79,7 @@ import {
   ClipboardPaste,
   ClipboardCopy,
   Cpu,
+  Flag,
 } from "lucide-react";
 
 import TableViewerDialog from "@/components/viewers/TableViewerDialog";
@@ -212,6 +213,8 @@ type StatusNodeProps = {
   onCollapse?: (id: string) => void;
   onSelectTo?: (id: string) => void;
   onStop?: (id: string) => void;
+  /** Set by hand the status of the protocol (hosts with setProtocolStatus) */
+  onSetStatus?: (id: string) => void;
   onBrowse?: (protocolId: string, projectId?: string | number, protocolLabel?: string) => void;
 
   // opens the tag manager (create/edit tag definitions)
@@ -720,6 +723,7 @@ export default function ProtocolNodeCard({
   onCollapse,
   onSelectTo,
   onStop,
+  onSetStatus,
   onBrowse,
   onManageTags,
   onOpenProtocolClass, // addThis
@@ -1459,6 +1463,10 @@ export default function ProtocolNodeCard({
     if (!isProjectNode) onStop?.(data.id);
   };
 
+  const handleSetStatus = () => {
+    if (!isProjectNode) onSetStatus?.(data.id);
+  };
+
   const handleBrowse = () => {
     if (!isProjectNode) onBrowse?.(data.id, data.projectId, headerDisplayName);
   };
@@ -1477,6 +1485,7 @@ export default function ProtocolNodeCard({
 
   // Duplicate (top level) and the items of the "Workflow" submenu (node menus)
   const showDuplicateItem = isMenuItemVisible("duplicate");
+  const showSetStatusItem = isMenuItemVisible("setStatus") && !!onSetStatus && !isProjectNode;
   const showCopyItem = isMenuItemVisible("copyWorkflow") && !!onCopyWorkflow && !isProjectNode;
   const showPasteItem = isMenuItemVisible("pasteWorkflow") && !!onPasteWorkflow && canPasteWorkflow;
   const showExportItem = isMenuItemVisible("export");
@@ -2690,6 +2699,17 @@ export default function ProtocolNodeCard({
                           </DropdownMenuItem>
                         )}
 
+                        {showSetStatusItem && (
+                          <DropdownMenuItem onSelect={() => handleSetStatus()}>
+                            <div className={styles.menuRow}>
+                              <span className={styles.menuLeft}>
+                                <Flag className={styles.menuItemIcon} />
+                                <span>Set status…</span>
+                              </span>
+                            </div>
+                          </DropdownMenuItem>
+                        )}
+
                         {isMenuItemVisible("restart") && (
                           <DropdownMenuItem onSelect={() => handleRestartAll()}>
                             <div className={styles.menuRow}>
@@ -2723,7 +2743,7 @@ export default function ProtocolNodeCard({
                             </div>
                           </DropdownMenuItem>)}
 
-                        {(isMenuItemVisible("reset") || isMenuItemVisible("continue") || isMenuItemVisible("restart") || isMenuItemVisible("stop")) && (
+                        {(isMenuItemVisible("reset") || isMenuItemVisible("continue") || isMenuItemVisible("restart") || isMenuItemVisible("stop") || showSetStatusItem) && (
                           <DropdownMenuSeparator />)}
                       </>
                     )}
@@ -3249,6 +3269,17 @@ export default function ProtocolNodeCard({
               </ContextMenuItem>
             )}
 
+            {showSetStatusItem && (
+              <ContextMenuItem onClick={handleSetStatus}>
+                <div className={styles.menuRow}>
+                  <span className={styles.menuLeft}>
+                    <Flag className={styles.menuItemIcon} />
+                    <span>Set status…</span>
+                  </span>
+                </div>
+              </ContextMenuItem>
+            )}
+
             {isMenuItemVisible("restart") && (
               <ContextMenuItem onClick={handleRestartAll}>
                 <div className={styles.menuRow}>
@@ -3282,7 +3313,7 @@ export default function ProtocolNodeCard({
                 </div>
               </ContextMenuItem>)}
 
-            {(isMenuItemVisible("reset") || isMenuItemVisible("continue")) && (
+            {(isMenuItemVisible("reset") || isMenuItemVisible("continue") || showSetStatusItem) && (
               <ContextMenuSeparator />)}
           </>
         )}

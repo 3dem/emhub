@@ -26,15 +26,61 @@ used by the API checks and to show the project page read-only.
 """
 
 
+SHARE_PERMS = ('view-only', 'editor')
+
+
+def share_perms(user, data):
+    """ Permissions ('view-only' or 'editor') the share_table of an entry's
+    data gives to the user, None if it is not shared with them. Rows are
+    matched by the user email, ignoring case and surrounding spaces. """
+    email = (getattr(user, 'email', '') or '').strip().lower()
+    if not email:
+        return None
+    perms = None
+    for r in (data or {}).get('share_table', None) or []:
+        if (isinstance(r, dict)
+                and str(r.get('user_email') or '').strip().lower() == email):
+            if r.get('user_perms') == 'editor':
+                return 'editor'
+            perms = 'view-only'
+    return perms
+
+
+def share_users(dm, exclude=None):
+    """ The users a project can be shared with, for the pickers: the active
+    ones with an email (but exclude, e.g. the logged user), each with only
+    id, name, email and lab (the name of its PI, the user itself for a PI),
+    sorted by name.
+
+    Sharing matches the emails ignoring the case (share_perms), so accounts
+    whose emails differ only in the case are one user to share with: only
+    one of them is listed, the one with the lower-case email if any, else
+    the oldest (lowest id). """
+    byEmail = {}
+    skip = (getattr(exclude, 'email', None) or '').strip().lower()
+    for u in dm.get_users():
+        if u.status != 'active' or not u.email or u == exclude:
+            continue
+        key = u.email.strip().lower()
+        if key == skip:
+            continue
+        other = byEmail.get(key)
+        if other is None or ((u.email != key, u.id) < (other.email != key, other.id)):
+            byEmail[key] = u
+    users = []
+    for u in byEmail.values():
+        pi = u.get_pi()
+        users.append({'id': u.id, 'name': u.name or '', 'email': u.email,
+                      'lab': (pi.name or '') if pi is not None else ''})
+    users.sort(key=lambda u: (u['name'] or u['email']).lower())
+    return users
+
+
 def entry_shared_editor(user, entry):
     """ True if the entry is shared with the user as 'editor' in its
     share_table ('view-only' sharing only allows to see it). """
     data = (entry.extra or {}).get('data', None) or {}
-    email = (getattr(user, 'email', '') or '').strip().lower()
-    return bool(email) and any(
-        isinstance(r, dict) and r.get('user_perms') == 'editor'
-        and str(r.get('user_email') or '').strip().lower() == email
-        for r in data.get('share_table', None) or [])
+    return share_perms(user, data) == 'editor'
 
 
 def can_edit_entry_processing(user, entry, project=None):

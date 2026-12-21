@@ -241,20 +241,215 @@ class TestProjectFromJobs(unittest.TestCase):
         self.assertEqual(check['source_data_path'],
                          os.path.realpath(self.root + '_raw'))
 
+    def test_share_users_same_email(self):
+        """ Accounts whose emails differ only in the case are one user to
+        share with: the one with the lower-case email is listed. """
+        from types import SimpleNamespace
+        from emhub.data.processing.permissions import share_users
+
+        def user(id, name, email, status='active'):
+            return SimpleNamespace(id=id, name=name, email=email, status=status,
+                                   get_pi=lambda: None)
+
+        accounts = [user(7, 'Ann Lee (OLD)', 'Ann.Lee@EMHUB.ORG'),
+                    user(9, 'Ann Lee', 'ann.lee@emhub.org'),
+                    user(4, 'Bo Diaz 2', 'Bo.Diaz@emhub.org'),
+                    user(3, 'Bo Diaz', 'BO.DIAZ@emhub.org'),
+                    user(5, 'Gone', 'gone@emhub.org', status='inactive')]
+        dm = SimpleNamespace(get_users=lambda: accounts)
+        self.assertEqual([(u['id'], u['name']) for u in share_users(dm)],
+                         [(9, 'Ann Lee'), (3, 'Bo Diaz')])
+        # The excluded user (the logged one) is left out with its other account
+        self.assertEqual([u['id'] for u in share_users(dm, exclude=accounts[1])],
+                         [3])
+
     def test_list_share_users(self):
-        """ Active users with only id, name and email, sorted by name,
+        """ Active users with only id, name, email and lab, sorted by name,
         without the logged user. """
         users = self.call_as('user_id', 'list_share_users', {'attrs': {}})['users']
         me = self.f['user_id']
         self.assertTrue(users)
         self.assertNotIn(me, [u['id'] for u in users])
         for u in users:
-            self.assertEqual(set(u), {'id', 'name', 'email'})
+            self.assertEqual(set(u), {'id', 'name', 'email', 'lab'})
             self.assertTrue(u['email'])
         names = [(u['name'] or u['email']).lower() for u in users]
         self.assertEqual(names, sorted(names))
-        inactive = {u.id for u in self.app.dm.get_users() if u.status != 'active'}
-        self.assertFalse(inactive & {u['id'] for u in users})
+        with self.app.app_context():
+            by_id = {u.id: u for u in self.app.dm.get_users()}
+            inactive = {i for i, u in by_id.items() if u.status != 'active'}
+            self.assertFalse(inactive & {u['id'] for u in users})
+            # The lab is the name of the user's PI (a PI is its own lab)
+            self.assertTrue(any(u['lab'] for u in users))
+            for u in users:
+                pi = by_id[u['id']].get_pi()
+                self.assertEqual(u['lab'], pi.name if pi is not None else '')
+        # Nobody without a login
+        r = self.app.test_client().post('/api/list_share_users', json={'attrs': {}})
+        self.assertNotEqual(r.status_code, 200)
+
+    def entry_data(self):
+        entry = self.call_as('manager_id', 'get_entries', {
+            'condition': f"id={self.entry_id}"})[0]
+        return entry['extra']['data']
+
+    def content(self, user_key, content_id, **params):
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(self.f[user_key])
+            sess['_fresh'] = True
+        r = client.post('/get_content', data=dict(params, content_id=content_id))
+        self.assertEqual(r.status_code, 200)
+        return r.data.decode()
+
+    def tomo_project(self, user_key, method='get_tomo_project', **attrs):
+        return self.wf(user_key, method, **attrs)
+
+    def test_edit_tomo_project(self):
+        """ The values of the Edit dialog of a tomo project (title,
+        description, acquisition and sharing, picked from the users) are
+        read and saved only by who can modify the entry; the paths and the
+        rest of the entry do not change. """
+        self.share('view-only')
+        other = self.other_email
+        before = self.entry_data()
+
+        project = self.tomo_project('user_id')['project']
+        self.assertEqual(project['title'], 'Source project')
+        self.assertEqual(project['processing_path'], self.root)
+        self.assertEqual(project['pixel_size'], '1.08')
+        self.assertEqual(project['share_table'],
+                         [{'user_email': other, 'user_perms': 'view-only'}])
+
+        # A user it is shared with (also as editor) can not read or change
+        # the sharing
+        for perms in ('view-only', 'editor'):
+            self.share(perms)
+            self.assertIn('error', self.tomo_project('other_id'))
+            result = self.tomo_project('other_id', 'update_tomo_project', share_table=[
+                {'user_email': other, 'user_perms': 'editor'}], title='Mine')
+            self.assertIn('error', result)
+            self.assertEqual(self.entry_data()['share_table'],
+                             [{'user_email': other, 'user_perms': perms}])
+        self.share('view-only')
+
+        # Several users picked from list_share_users; the same processing
+        # path is not a change and the data path is never changed
+        users = self.call_as('user_id', 'list_share_users', {'attrs': {}})['users']
+        picked = [u['email'] for u in users if u['email'] != other][:2]
+        self.assertEqual(len(picked), 2)
+        table = ([{'user_email': other, 'user_perms': 'editor'}]
+                 + [{'user_email': e, 'user_perms': 'view-only'} for e in picked]
+                 + [{'user_email': f' {picked[0].upper()} ', 'user_perms': 'editor'},
+                    {'user_email': '', 'user_perms': 'view-only'}])
+        result = self.tomo_project(
+            'user_id', 'update_tomo_project', share_table=table,
+            title='Renamed', description='Edited', voltage='200', pixel_size='',
+            processing_path=self.root, data_path='/tmp/raw')
+        self.assertNotIn('error', result, result)
+        self.assertEqual(result['project']['title'], 'Renamed')
+        data = self.entry_data()
+        self.assertEqual(data['share_table'], [
+            {'user_email': other, 'user_perms': 'editor'},
+            {'user_email': picked[0].upper(), 'user_perms': 'editor'},
+            {'user_email': picked[1], 'user_perms': 'view-only'}])
+        self.assertEqual(data['voltage'], '200')
+        self.assertNotIn('pixel_size', data)
+        for key in ('processing_path', 'data_path'):
+            self.assertEqual(data[key], before[key])
+        entry = self.call_as('manager_id', 'get_entries', {
+            'condition': f"id={self.entry_id}"})[0]
+        self.assertEqual((entry['title'], entry['description']),
+                         ('Renamed', 'Edited'))
+        # The new permission applies
+        result = self.wf('other_id', 'save_job_annotation',
+                         run_id='External/job003', runName='Edited')
+        self.assertNotIn('error', result, result)
+
+        # Only what is given changes; an empty title is the folder name
+        result = self.tomo_project('manager_id', 'update_tomo_project', title='')
+        self.assertEqual(result['project']['title'], 'Source')
+        self.assertEqual(self.entry_data(), data)
+
+        # Linked to another folder: only an existing project that no other
+        # entry has
+        linked = os.path.join(self.tmp, 'Linked')
+        plain = os.path.join(self.tmp, 'PlainFolder')
+        os.makedirs(plain, exist_ok=True)
+        used = os.path.join(self.tmp, 'UsedProject')
+        _source_project(used)
+        result = self.call_as('user_id', 'create_tomo_project', {'attrs': {
+            'processing_path': used, 'project_id': self.f['user_project_id']}})
+        self.assertNotIn('error', result, result)
+        for bad in (linked, plain, used, 'relative/path', ''):
+            result = self.tomo_project('user_id', 'update_tomo_project',
+                                       processing_path=bad)
+            self.assertIn('error', result, bad)
+            self.assertEqual(self.entry_data(), data)
+        _source_project(linked)
+        result = self.tomo_project('user_id', 'update_tomo_project',
+                                   processing_path=linked)
+        self.assertNotIn('error', result, result)
+        self.assertEqual(self.entry_data(), dict(data, processing_path=linked))
+        self.assertIn('External/job001', self.protocols('user_id'))
+        result = self.tomo_project('user_id', 'update_tomo_project',
+                                   processing_path=self.root)
+        self.assertNotIn('error', result, result)
+        self.assertEqual(self.entry_data(), data)
+
+        # Refused: wrong permissions, not a list, not a tomo project
+        for bad in ([{'user_email': other, 'user_perms': 'owner'}], 'x', ['x']):
+            result = self.tomo_project('user_id', 'update_tomo_project', share_table=bad)
+            self.assertIn('error', result, bad)
+            self.assertEqual(self.entry_data(), data)
+        self.assertIn('error', self.call_as('user_id', 'get_tomo_project',
+                                            {'attrs': {'entry_id': 999999}}))
+
+        # Back to the values of the other tests
+        result = self.call_as('user_id', 'update_entry', {'attrs': {
+            'id': self.entry_id, 'title': 'Source project', 'description': '',
+            'validate': False, 'extra': {'data': before}}})
+        self.assertNotIn('error', result, result)
+        self.assertEqual(self.entry_data(), before)
+
+    def test_edit_action(self):
+        """ Edit opens the tomo project dialog in the project page and the
+        projects list; there is no separate Share action. """
+        edit = f'editTomoProject({self.entry_id},'
+        for content, args in (('tomo_session', {'tomo_session_id': self.entry_id}),
+                              ('processing_tomo_list', {})):
+            page = self.content('user_id', content, **args)
+            self.assertIn('function editTomoProject(', page)
+            self.assertIn('function createTomoProject(', page)
+            self.assertIn(edit, page)
+            self.assertNotIn('shareTomoProject', page)
+
+    def test_share_table_values(self):
+        """ The share table saved by the form, as before: rows of
+        user_email and user_perms, matched ignoring case. """
+        other = self.other_email
+        before = self.entry_data()
+
+        def visible():  # entries the other user gets
+            return [e['id'] for e in self.call_as('other_id', 'get_entries', {
+                'condition': f"id={self.entry_id}"})]
+
+        result = self.call_as('user_id', 'update_entry_extra', {'attrs': {
+            'id': self.entry_id, 'extra': {'data': dict(
+                before, share_table=[
+                    {'user_email': other.upper(), 'user_perms': 'editor'}])}}})
+        self.assertNotIn('error', result, result)
+        self.assertEqual(visible(), [self.entry_id])
+        result = self.wf('other_id', 'save_job_annotation',
+                         run_id='External/job003', runName='Edited')
+        self.assertNotIn('error', result, result)
+
+        result = self.call_as('user_id', 'update_entry_extra', {'attrs': {
+            'id': self.entry_id, 'extra': {'data': dict(before, share_table=[])}}})
+        self.assertNotIn('error', result, result)
+        self.assertEqual(visible(), [])
+        self.share('view-only')
+        self.assertEqual(visible(), [self.entry_id])
 
     def test_project_browser(self):
         browse_root = os.path.join(self.tmp, 'BrowseRoot')
@@ -339,6 +534,47 @@ class TestProjectFromJobs(unittest.TestCase):
                          run_id='External/job003', runName='Edited')
         self.assertNotIn('error', result, result)
         self.share('view-only')
+
+    def test_set_job_status(self):
+        """ The status recorded for a job is set by hand (set_job_status),
+        only by the users that can change the project. """
+        jobId = 'External/job003'
+
+        def status():
+            return self.protocols('user_id')[jobId]['status']
+
+        initial = status()
+        self.share('view-only')
+        result = self.wf('other_id', 'set_job_status', run_id=jobId, status='Failed')
+        self.assertIn('error', result)
+        self.assertEqual(status(), initial)
+
+        # Refused: the job has no process alive, unless forced
+        result = self.wf('user_id', 'set_job_status', run_id=jobId, status='Running')
+        self.assertIn('no process alive', result['error'])
+        result = self.wf('user_id', 'set_job_status', run_id=jobId, status='bad')
+        self.assertIn('Invalid job status', result['error'])
+        result = self.wf('user_id', 'set_job_status', status='Failed')
+        self.assertIn('Missing run_id or status', result['error'])
+        self.assertEqual(status(), initial)
+
+        try:
+            for new, force in [('Failed', False), ('Running', True)]:
+                result = self.wf('user_id', 'set_job_status', run_id=jobId,
+                                 status=new, force=force, widget=True)
+                self.assertNotIn('error', result, result)
+                self.assertEqual(result['workflow'][jobId]['status'], new.lower())
+                self.assertEqual(status(), new.lower())
+            with open(os.path.join(self.root, jobId, 'job.log')) as f:
+                log = f.read()
+            self.assertRegex(log, r'set by hand: \w+ -> Failed, by \S')
+            self.assertIn('Failed -> Running', log)
+            self.assertIn('(forced)', log)
+        finally:
+            result = self.wf('user_id', 'set_job_status', run_id=jobId,
+                             status='finished')
+            self.assertNotIn('error', result, result)
+        self.assertEqual(status(), initial)
 
 
 if __name__ == '__main__':

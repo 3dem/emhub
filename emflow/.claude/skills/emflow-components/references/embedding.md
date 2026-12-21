@@ -4,8 +4,14 @@
 
 Any registered component (`EMFlow.components`: `ProjectPage`, `VolumeViewer`,
 `Plot`, `ImageSlider`, `TiltSeriesViewer`, `TableViewerContent`, `TableViewerGrid`, `JobInspector`,
-`CreateTomoProjectDialog`) is mounted the same way. `CreateTomoProjectDialog` is mounted by EMhub's tomo
-projects page on the first "New project" (`#tp-create-host`, opened again with `update({open: true, ...})`).
+`CreateTomoProjectDialog`, `EditTomoProjectDialog`) is mounted the same way. The tomography project dialog
+is mounted from one EMhub template, `templates/tomo_project_dialog.html`, included by the tomo projects
+list and the tomo project page (`tomo_session.html`): `createTomoProject(project_id)` mounts
+`CreateTomoProjectDialog` on the first "New project" (`#tp-create-host`, opened again with
+`update({open: true, ...})`) and `editTomoProject(entry_id, project_id)` mounts `EditTomoProjectDialog`
+(`#tp-edit-host`) for the "Edit" of the cards, rows and project page header, with `edit.load` /
+`edit.save` posting to `/api/get_tomo_project` / `/api/update_tomo_project` and the page reloaded after
+a save. Without the component in the bundle both open the entry form.
 `JobInspector` is the job dialog of the protocol cards (`ClusterJobDialog`), props `{open, protocolId,
 onClose, inspect}`: EMhub's Computing Summary page (`computing_summary.html`) mounts it on the first row
 click, `inspect` posting to `/api/inspect_cluster_job` with the page's project selector, and opens it

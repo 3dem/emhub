@@ -308,6 +308,59 @@ class TestSiteWorkflows(unittest.TestCase):
         self.assertTrue(r['result']['ok'])
         self.assertEqual(r['result']['queues']['q1']['issues'], [])
 
+    def test_queue_dry_run(self):
+        template = os.path.join(self.site, 'scripts', 'q.txt')
+        self.write(template, '#Q {queue_name} -n {cpus} mem={mem}\n{command}\n')
+        queue = {'name': 'q1', 'template': template, 'submit': '/bin/echo {job_script}',
+                 'cancel': '/bin/echo {job_id}', 'params': [{'name': 'mem', 'default': 100}]}
+        self.write(self.site_file, {'queues': [queue]})
+        attrs = {'name': 'q1', 'cpus': 4, 'gpus': 0, 'params': {'mem': 200}}
+        # Managers can run it (nothing is written), users can not
+        self.assertIn('error', self.call('user_id', 'dry_run_emwrap_queue', attrs))
+        r = self.call('manager_id', 'dry_run_emwrap_queue', attrs)['result']
+        self.assertTrue(r['ok'])
+        self.assertIn('#Q q1 -n 4 mem=200', r['script'])
+        self.assertTrue(r['submit_cmd'].startswith('/bin/echo '))
+        self.assertFalse(os.path.exists(os.path.join(self.site, '.queue-tests')))
+        # The queue of a site config not saved yet: errors stop the run
+        text = json.dumps({'queues': [dict(queue, submit='/bin/echo')]})
+        r = self.call('admin_id', 'dry_run_emwrap_queue', dict(attrs, text=text))['result']
+        self.assertFalse(r['ok'])
+        self.assertEqual([s['status'] for s in r['steps']], ['error', 'skipped', 'skipped'])
+        self.assertIn('error', self.call('admin_id', 'dry_run_emwrap_queue',
+                                         dict(attrs, name='missing')))
+
+    def test_queue_test_job(self):
+        """ The test job of a queue, with a fake scheduler that runs it. """
+        import sys
+        scripts = os.path.join(self.site, 'scripts')
+        submit = os.path.join(scripts, 'submit.sh')
+        self.write(submit, '#!/bin/bash\nbash "$1" > /dev/null 2>&1\necho 4242\n')
+        os.chmod(submit, 0o755)
+        self.write(os.path.join(scripts, 'q.txt'),
+                   '#!/bin/bash\ncd {working_dir}\n{command} > {job_out} 2> {job_err}\n')
+        queue = {'name': 'q1', 'template': '${SCRIPTS}/q.txt',
+                 'submit': '${SCRIPTS}/submit.sh {job_script}', 'cancel': '/bin/echo {job_id}'}
+        self.write(self.site_file, {
+            'queues': [queue],
+            'programs': {'EMWRAP': {'launcher': f'{sys.executable} -m emwrap.tomo --launch'}}})
+        attrs = {'name': 'q1', 'cpus': 1, 'gpus': 0}
+        for user in ('user_id', 'manager_id'):
+            self.assertIn('error', self.call(user, 'submit_emwrap_queue_test', attrs))
+        r = self.call('admin_id', 'submit_emwrap_queue_test', attrs)['result']
+        self.assertEqual(r['job_id'], '4242')
+        self.assertEqual(r['state'], 'done', r['steps'])
+        # Managers see the test runs and their status, users do not
+        self.assertIn('error', self.call('user_id', 'get_emwrap_queue_tests', {'name': 'q1'}))
+        r2 = self.call('manager_id', 'get_emwrap_queue_tests',
+                       {'name': 'q1', 'test_id': r['id']})['result']
+        self.assertEqual([t['id'] for t in r2['tests']], [r['id']])
+        self.assertIn('Computing environment', r2['status']['run_out'])
+        self.assertIn('error', self.call('manager_id', 'delete_emwrap_queue_tests', {'name': 'q1'}))
+        self.assertEqual(self.call('admin_id', 'delete_emwrap_queue_tests',
+                                   {'name': 'q1'})['result']['deleted'], 1)
+        self.assertEqual(os.listdir(os.path.join(self.site, '.queue-tests')), [])
+
     def test_environment_page(self):
         html = self.content('emhub_environment')
         self.assertIn('id="env-table"', html)

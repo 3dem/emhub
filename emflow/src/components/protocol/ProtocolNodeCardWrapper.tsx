@@ -21,6 +21,7 @@ type NodeActions = {
   onSelectFrom?: (id: string) => void;
   onSelectTo?: (id: string) => void;
   onStop?: (id: string) => void;
+  onSetStatus?: (id: string) => void;
   onCollapse?: (id: string) => void;
   onExpand?: (id: string) => void;
 
@@ -144,6 +145,7 @@ export const createStatusNodeWrapper = (
           onSelectFrom={actions.onSelectFrom}
           onSelectTo={actions.onSelectTo}
           onStop={actions.onStop}
+          onSetStatus={actions.onSetStatus}
           onCollapse={actions.onCollapse}
           onManageTags={actions.onManageTags}
           onOpenProtocolClass={actions.onOpenProtocolClass}

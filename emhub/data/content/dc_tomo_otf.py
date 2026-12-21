@@ -535,7 +535,12 @@ def _resolve_entry(dm, **kwargs):
 
 def is_tomo_otf_session(session):
     """ True if the session OTF folder (data_path) is an emwrap tomo OTF
-    project (session.json with otf_type 'tomo'). """
+    project (session.json with otf_type 'tomo'), or a tomography project
+    assigned to the session by hand (extra['otf']['assigned'], e.g. by the
+    St. Jude extension), that has no session.json. """
+    otf = (session.extra or {}).get('otf')
+    if isinstance(otf, dict) and otf.get('assigned'):
+        return True
     path = resolve_processing_path(session.data_path or '')
     sessionJson = os.path.join(path or '', 'session.json')
     if not path or not os.path.exists(sessionJson):
