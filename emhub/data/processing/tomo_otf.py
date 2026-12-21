@@ -1505,6 +1505,10 @@ class OtfSession:
                     if ts.stagesSeen - {'import'}
                     or ts.status in (STATUS_RUNNING, STATUS_FAILED)]
         for ts in self._ts:
+            # Processed, so imported: also when its movies came from
+            # another import job, joined with the one of the import stage
+            if ts.stagesSeen:
+                ts.stagesSeen.add('import')
             self._read_ts_tilts(ts, tilt_stars.get(ts.tomoName, []))
             self._set_acq_order(ts.tilts)
             ts.summarize(self.thresholds)
@@ -1644,8 +1648,10 @@ class OtfSession:
         stages = self.stages(reload=reload)
         ts_list = self.tilt_series(reload=reload)
 
+        # Those of the import job of the stage, and the processed ones that
+        # another import job brought (several imports joined)
         imported = self._read_global(stages.get('import'))
-        n_imported = len(imported) or len(ts_list)
+        n_imported = len(set(imported) | {t.tomoName for t in ts_list})
         n_queued = self.queued() or n_imported
 
         stage_counts = []

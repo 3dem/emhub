@@ -302,6 +302,52 @@ def check_trends_filter(env, dc):
     return failures
 
 
+def check_imported(otf, dc, project_path):
+    """ A processed tilt series is imported, whichever import job brought
+    it: several can be joined before motion correction, and the import
+    stage is one of them. """
+    failures = 0
+
+    def check(what, ok, got=None):
+        nonlocal failures
+        print(f'  {"ok  " if ok else "FAIL"} {what}' + ('' if ok else f': {got!r}'))
+        failures += 0 if ok else 1
+
+    print('\nimported, when brought by another import job:')
+    session = otf.OtfSession(project_path)
+    job = session.stages()['import']
+    processed = [t.tomoName for t in session.tilt_series() if t.stagesSeen - {'import'}]
+    star = session.join(job.output_star())
+    with open(star) as f:
+        text = f.read()
+    # The import of the stage without one of the processed tilt series, as
+    # when several imports are joined before motion correction
+    lines = [ln for ln in text.splitlines(True)
+             if not (ln.split() and ln.split()[0] == processed[0])]
+    check('one tilt series taken out of the import (to test with)',
+          len(lines) == len(text.splitlines(True)) - 1, processed[0])
+    try:
+        with open(star, 'w') as f:
+            f.writelines(lines)
+        os.utime(star, None)
+        session = otf.OtfSession(project_path)
+        ts = {t.tomoName: t for t in session.tilt_series(reload=True)}
+        check('not in the import of the stage',
+              processed[0] not in session._read_global(session.stages()['import']))
+        check('still marked imported', 'import' in ts[processed[0]].stagesSeen,
+              sorted(ts[processed[0]].stagesSeen))
+        check('and counted', session.summary(reload=True)['nImported'] >= len(ts),
+              session.summary()['nImported'])
+        row = next(r for r in dc.funcs['tomo_otf_dashboard'](entry_id=6, sort='name')['rows']
+                   if r['tomoName'] == processed[0])
+        check('its first stage dot is done', row['stageDots'][0] == 'done', row['stageDots'])
+    finally:
+        with open(star, 'w') as f:
+            f.write(text)
+        os.utime(star, None)
+    return failures
+
+
 def render(env, name, context):
     try:
         return env.get_template(name).render(**context)
@@ -473,6 +519,9 @@ def main():
 
     # ---- the filter of the table, in the trends ----
     failures += check_trends_filter(env, dc)
+
+    # ---- imported by any import job ----
+    failures += check_imported(otf, dc, project_path)
 
     # ---- the labels of the tomograms ----
     failures += check_labels(otf, env, dc, project_path)
