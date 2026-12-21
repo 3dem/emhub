@@ -23,6 +23,7 @@
     --otf-good-text: #1f8f3d; --otf-warn-text: #b45309;
     --otf-plot-text: #444; --otf-grid: #eee; --otf-connector: #c9dcfb;
     --otf-hint: #7fb0fe; --otf-neutral: #8b99a4;
+    --otf-label-bg: #dde3ec; --otf-label-border: #b4bfcf; --otf-label-ink: #2f3b4f;
 }
 .otf-page.otf-dark {
     --otf-bg: #16181d; --otf-surface: #1f2229; --otf-surface-alt: #2a2e37;
@@ -31,6 +32,7 @@
     --otf-btn-border: #414856; --otf-hover: #2a3242;
     --otf-good-text: #2ec551; --otf-warn-text: #fbbf24;
     --otf-plot-text: #aeb6c2; --otf-grid: #2c313a; --otf-connector: #34568c;
+    --otf-label-bg: #46526a; --otf-label-border: #66748f; --otf-label-ink: #f0f3f8;
 }
 
 /* Kept local to the dashboard: these are data marks, not app chrome. */
@@ -214,16 +216,22 @@ tr.otf-row-last td:first-child { box-shadow: inset 3px 0 0 var(--otf-data); }
 .otf-ts-pos { display: inline-block; min-width: 4.5rem; text-align: center; }
 .otf-ts-off .modal-title .otf-name { text-decoration: line-through; opacity: .55; }
 /* The label of a tomogram: a chip, with a mark when it has a description.
+   One neutral colour whatever the label, to find the labelled at a glance
+   without reading colours as meanings (the status has those).
    Without a label, a faint "+ label" (in the table, only on its row hovered) */
-.otf-label { display: inline-flex; align-items: center; max-width: 14rem; padding: 0 .5rem;
-             border: 1px solid var(--otf-btn-border); border-radius: 1rem; background: var(--otf-surface-alt);
-             color: var(--otf-ink); font-size: .75rem; line-height: 1.5; cursor: pointer; vertical-align: middle; }
+.otf-label { display: inline-flex; align-items: center; max-width: 14rem; padding: 0 .55rem;
+             border: 1px solid var(--otf-label-border); border-radius: 1rem; background: var(--otf-label-bg);
+             color: var(--otf-label-ink); font-size: .75rem; font-weight: 500; line-height: 1.5;
+             cursor: pointer; vertical-align: middle; }
 .otf-label:hover, .otf-label:focus { border-color: var(--otf-data); outline: none; }
 .otf-label-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.otf-label .fa-comment-dots { margin-left: .35rem; color: var(--otf-data); font-size: .7rem; }
-.otf-label-add { background: transparent; border-style: dashed; color: var(--otf-faint); }
+.otf-label .fa-comment-dots { margin-left: .35rem; font-size: .7rem; opacity: .8; }
+.otf-label-add { background: transparent; border-color: var(--otf-btn-border); border-style: dashed;
+                 color: var(--otf-faint); font-weight: 400; }
 .otf-table .otf-label-add { visibility: hidden; }
 .otf-table tr:hover .otf-label-add, .otf-table .otf-label-add:focus { visibility: visible; }
+/* The boxes that select by label (the select bar): their mark in the same colour */
+#otf-select-labels .fa-tag { color: var(--otf-label-border); }
 .otf-label-editor { position: fixed; z-index: 1060; width: 22rem; max-width: 92vw; padding: .75rem;
                     border: 1px solid var(--otf-border); border-radius: .4rem; background: var(--otf-surface);
                     color: var(--otf-ink); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); font-size: .85rem; }
@@ -663,7 +671,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
             $chip.append($('<span class="otf-label-text"></span>').text(l.label))
                  .attr('title', l.description ? 'Click for its description'
                                 : canEdit ? 'Click to change the label or describe it' : 'No description');
-            if (l.description) $chip.append('<i class="far fa-comment-dots"></i>');
+            if (l.description) $chip.append('<i class="fas fa-comment-dots"></i>');
         } else {
             $chip.addClass('otf-label-add').text('+ label')
                  .attr('title', 'Give this tomogram a label, kept in the project');
