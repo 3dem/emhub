@@ -54,10 +54,16 @@
 
         <button type="submit" class="btn btn-primary lg-submit">Sign in</button>
 
+        {% if registration_enabled %}
+        <div class="lg-forgot"><a href="{{ url_for('reset_password') }}">Forgot password?</a></div>
+        <div class="lg-or">or</div>
+        <a href="{{ url_for('main', content_id='user_registration') }}" class="btn btn-outline-primary lg-request">Request an account</a>
+        {% else %}
         <div class="lg-foot">
             <a href="{{ url_for('reset_password') }}">Forgot password?</a>
             <span>No account? Ask the facility staff.</span>
         </div>
+        {% endif %}
 
         <input type="hidden" id="next_content" name="next_content" value="{{ next_content }}">
     </form>

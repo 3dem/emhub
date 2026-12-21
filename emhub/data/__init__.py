@@ -26,5 +26,5 @@
 # *
 # **************************************************************************
 
-from .data_manager import DataManager
+from .data_manager import DataManager, RegistrationError
 from .data_log import DataLog
