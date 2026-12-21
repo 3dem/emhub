@@ -39,7 +39,7 @@
             {% if tsPixelSize %} &middot; TS pixel {{ '%.3f'|format(tsPixelSize) }} Å{% endif %}
         </small>
         {# Its label, the project's (otfRenderLabels): click it for its description #}
-        <span class="otf-label-slot ml-3" id="otf-ts-label" data-name="{{ tomoName }}" data-key="L"></span>
+        <span class="otf-label-slot ml-3" id="otf-ts-label" data-name="{{ tomoName }}"></span>
         <label class="mb-0 ml-auto mr-3 otf-select-bar" title="Whether the tilt series is in the selection a subset is made from, as its box in the table (key: X). Changing it here marks the tilt series as reviewed.">
             <input type="checkbox" id="otf-ts-selected" class="mr-1" {% if not canEdit %}disabled{% endif %}>
             Selected</label>

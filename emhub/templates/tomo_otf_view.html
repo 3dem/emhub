@@ -724,63 +724,6 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
 
 </div>
 
-{# The windows, before the script that binds their events: the view is
-   also shown as a page parsed in order, where a script only finds what is
-   above it #}
-{# Without the fade animation: its content is replaced while it is open (a
-   threshold, another order, the next tilt series), and replaced during the
-   animation Bootstrap never ends it and ignores every close from then on #}
-<div class="modal" id="otf-tiltseries-modal" tabindex="-1" role="dialog" aria-hidden="true"></div>
-
-{# The Thresholds window (otfOpenThresholds), filled from the content's config #}
-<div class="modal fade" id="otf-config-modal" tabindex="-1" role="dialog" aria-hidden="true">
-<div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">
-<div class="modal-content">
-    <div class="modal-header align-items-baseline">
-        <h5 class="modal-title mr-3">Thresholds</h5>
-        <small class="text-muted otf-config-info"></small>
-        <button type="button" class="close ml-auto" data-dismiss="modal" aria-label="Close">
-            <span aria-hidden="true">&times;</span></button>
-    </div>
-    <div class="modal-body pt-1">
-        <small class="d-block">Tilts and tilt series are judged with these thresholds, in the page
-            and the tilt series windows, the dashed lines can also be dragged. They are kept in the
-            tilt analysis job's configuration file only when saved; a tilt analyze and tilt curation
-            job (emw-tilt-curation) can load that file.</small>
-        <small class="d-block mt-1 otf-th-legend">Values:
-            <span class="otf-th-role-target font-weight-bold">target</span>,
-            <span class="otf-th-role-reject font-weight-bold">reject limit</span>.
-            <i class="far fa-check-square ml-1"></i> plot shown in the tilt series window.
-            Boxes: <span class="otf-th-badge otf-th-state-default">default</span>
-            <span class="otf-th-badge otf-th-state-draft">changed, not saved</span>
-            <span class="otf-th-badge otf-th-state-saved">changed and saved</span>.
-            An empty box is off: not used to judge or curate, and no dashed line.</small>
-        {# Thresholds changed and not saved yet (otfRenderDraft) #}
-        <div class="otf-draft-bar otf-th-state-draft py-1 px-2 mt-2" hidden></div>
-        <small class="d-block font-weight-bold mt-1 otf-config-few"></small>
-        <div class="otf-config-notice small py-1 px-2 mt-2" role="status" hidden></div>
-        <div class="otf-config-groups"></div>
-    </div>
-    <div class="modal-footer">
-        <select class="custom-select custom-select-sm w-auto mr-auto otf-config-files"></select>
-        <button type="button" class="btn btn-sm btn-outline-light otf-config-defaults"
-                title="Set every threshold to its default (not saved until Save configuration file)">Defaults</button>
-        <button type="button" class="btn btn-sm btn-outline-light otf-config-discard"
-                title="Back to the saved thresholds">Discard changes</button>
-        <small class="text-muted otf-config-readonly" hidden>read only: only the project owner,
-            its collaborators and managers can save</small>
-        <button type="button" class="btn btn-sm btn-primary otf-config-save"
-                title="Overwrite the configuration file of the tilt analysis job with these thresholds">
-            <i class="fas fa-save mr-1"></i>Save configuration file</button>
-    </div>
-</div>
-</div>
-</div>
-
-<div class="otf-lightbox" id="otf-lightbox" role="dialog" aria-label="Larger view">
-    <figure><img alt=""><figcaption></figcaption></figure>
-</div>
-
 <script>
 (function(window, document, $, undefined) {
 "use strict";
@@ -1656,5 +1599,59 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
 
 })(window, document, window.jQuery);
 </script>
+
+{# Without the fade animation: its content is replaced while it is open (a
+   threshold, another order, the next tilt series), and replaced during the
+   animation Bootstrap never ends it and ignores every close from then on #}
+<div class="modal" id="otf-tiltseries-modal" tabindex="-1" role="dialog" aria-hidden="true"></div>
+
+{# The Thresholds window (otfOpenThresholds), filled from the content's config #}
+<div class="modal fade" id="otf-config-modal" tabindex="-1" role="dialog" aria-hidden="true">
+<div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">
+<div class="modal-content">
+    <div class="modal-header align-items-baseline">
+        <h5 class="modal-title mr-3">Thresholds</h5>
+        <small class="text-muted otf-config-info"></small>
+        <button type="button" class="close ml-auto" data-dismiss="modal" aria-label="Close">
+            <span aria-hidden="true">&times;</span></button>
+    </div>
+    <div class="modal-body pt-1">
+        <small class="d-block">Tilts and tilt series are judged with these thresholds, in the page
+            and the tilt series windows, the dashed lines can also be dragged. They are kept in the
+            tilt analysis job's configuration file only when saved; a tilt analyze and tilt curation
+            job (emw-tilt-curation) can load that file.</small>
+        <small class="d-block mt-1 otf-th-legend">Values:
+            <span class="otf-th-role-target font-weight-bold">target</span>,
+            <span class="otf-th-role-reject font-weight-bold">reject limit</span>.
+            <i class="far fa-check-square ml-1"></i> plot shown in the tilt series window.
+            Boxes: <span class="otf-th-badge otf-th-state-default">default</span>
+            <span class="otf-th-badge otf-th-state-draft">changed, not saved</span>
+            <span class="otf-th-badge otf-th-state-saved">changed and saved</span>.
+            An empty box is off: not used to judge or curate, and no dashed line.</small>
+        {# Thresholds changed and not saved yet (otfRenderDraft) #}
+        <div class="otf-draft-bar otf-th-state-draft py-1 px-2 mt-2" hidden></div>
+        <small class="d-block font-weight-bold mt-1 otf-config-few"></small>
+        <div class="otf-config-notice small py-1 px-2 mt-2" role="status" hidden></div>
+        <div class="otf-config-groups"></div>
+    </div>
+    <div class="modal-footer">
+        <select class="custom-select custom-select-sm w-auto mr-auto otf-config-files"></select>
+        <button type="button" class="btn btn-sm btn-outline-light otf-config-defaults"
+                title="Set every threshold to its default (not saved until Save configuration file)">Defaults</button>
+        <button type="button" class="btn btn-sm btn-outline-light otf-config-discard"
+                title="Back to the saved thresholds">Discard changes</button>
+        <small class="text-muted otf-config-readonly" hidden>read only: only the project owner,
+            its collaborators and managers can save</small>
+        <button type="button" class="btn btn-sm btn-primary otf-config-save"
+                title="Overwrite the configuration file of the tilt analysis job with these thresholds">
+            <i class="fas fa-save mr-1"></i>Save configuration file</button>
+    </div>
+</div>
+</div>
+</div>
+
+<div class="otf-lightbox" id="otf-lightbox" role="dialog" aria-label="Larger view">
+    <figure><img alt=""><figcaption></figcaption></figure>
+</div>
 
 </div>

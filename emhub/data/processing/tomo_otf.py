@@ -107,7 +107,8 @@ SELECTION_FILE = 'otf_selection.json'
 # The labels of the tomograms (tilt series) of the project: at most one per
 # tomogram, with an optional description.  Kept in the project, not in a
 # job, so every dashboard of the project (and whatever else lists its
-# tomograms) sees the same ones.
+# tomograms) sees the same ones.  Not the labels of the jobs of the project
+# (emwrap ProjectLabels, .emhub/labels.json).
 LABELS_FILE = os.path.join('.emhub', 'tomo_labels.json')
 LABEL_MAX_LENGTH = 40
 LABEL_DESCRIPTION_MAX_LENGTH = 2000
