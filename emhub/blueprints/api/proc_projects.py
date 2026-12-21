@@ -62,7 +62,7 @@ def _tomo_otf_session_for_edit(attrs):
 
 
 # What the dashboard records of a subset it made (create_tomo_subset)
-_TOMO_OTF_EXPORT_KEYS = ('inputSet', 'selected', 'deselected', 'skipped', 'jobId')
+_TOMO_OTF_EXPORT_KEYS = ('inputSet', 'selected', 'deselected', 'skipped', 'emptied', 'jobId')
 
 
 @api_bp.route('/tomo_otf_save_selection', methods=['POST'])
@@ -89,6 +89,21 @@ def tomo_otf_save_selection():
                                       reviewed=attrs.get('reviewed'))
 
     return _handle_item(_handle, 'selection')
+
+
+@api_bp.route('/tomo_otf_save_label', methods=['POST'])
+@flask_login.login_required
+def tomo_otf_save_label():
+    """ Set the label of a tomogram (attrs['name']) of the project of an
+    on-the-fly dashboard, with its description, or remove it (an empty
+    attrs['label']).  The labels are the project's (OtfSession.labels),
+    whatever the tilt analysis job shown.  Returns them all. """
+    def _handle(**attrs):
+        session = _tomo_otf_session_for_edit(attrs)
+        return session.save_label(attrs.get('name'), attrs.get('label'),
+                                  attrs.get('description') or '', user=app.user.name)
+
+    return _handle_item(_handle, 'labels')
 
 
 @api_bp.route('/tomo_otf_save_config', methods=['POST'])
