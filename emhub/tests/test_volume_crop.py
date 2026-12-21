@@ -89,6 +89,21 @@ class TestVolumeCrop(unittest.TestCase):
             self.assertFalse(np.array_equal(a, b))
             self.assertLess(abs(a.std() - b.std()), 0.25 * a.std())
 
+    def test_crop_fixed_levels(self):
+        # One grey scale for the whole volume (e.g. a score map): the crop
+        # maps the levels to black and white as they are, at any binning
+        levels = [-1.0, 1.5]
+        s = self._section('z', 5)
+        c = volume_crop(self.path, 'z', 5, 0, 0, 16, 20, 64, 64, levels=levels, fixed_levels=True)
+        img = np.asarray(PIL.Image.open(io.BytesIO(base64.b64decode(c['image']))))
+        expected = np.clip((s - levels[0]) * (255.0 / (levels[1] - levels[0])), 0, 255).astype(np.uint8)
+        np.testing.assert_array_equal(img, expected)
+        # Without it the levels follow the spread of the crop (binned here)
+        a = volume_crop(self.path, 'z', 5, 0, 0, 16, 20, 8, 10, levels=levels, thumb_binning=1)
+        b = volume_crop(self.path, 'z', 5, 0, 0, 16, 20, 8, 10, levels=levels, thumb_binning=1,
+                        fixed_levels=True)
+        self.assertNotEqual(a['image'], b['image'])
+
     def test_large_x_window_from_memory(self):
         # An X window of more rows than the limit: the whole volume is read
         # once and mapped; the sections are then cut from it, the same values

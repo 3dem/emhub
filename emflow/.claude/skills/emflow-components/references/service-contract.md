@@ -16,7 +16,7 @@ with `?tomoTable` in the url to get a fake Tomograms table viewer with the
 Selected column, Create subset and the TS / Tomogram icon column; its tilt-series icon opens a fake `2x2`
 grid, with `&gridLayout=<layout>` for the other layouts; `?tomoTable=coords`
 gives a TomoCoordinates table whose tomogram icon shows particles on the
-slices; `?classesTable` a fake 3D classes table with its iterations in the Iteration select (`loadTableViewerVariant`), a fake `Analyze Results` link in its toolbar (`resolveViewerLink`: the classes of the next iteration), the Selected column, Create subset and the gallery (`table.gallery`); `?compareTable` (`=self` for duplicates) a fake Coordinates Distances job view (Distance select, tomogram panes with particle sets recomputed at another distance by `fakeDataRequest`, the dev page's DataLoader transport); `?outputPrefix` gives the outputs a label prefix, `Out01`... for
+slices; `?tomoTable=scores` gives the TomoCoordinates table of a template matching job: the Metadata column as an icon, the score columns, the View column with three icons (tilt series, tomogram, Scores: a fake plot), the tomogram in a `linked` `cols` grid with a fake score map as an `optional` cell ("Open score map": loaded then, at the place of the tomogram; a position or zoom chosen in one is shown in the other; grey ramps shown with a `colorScale`), and Create subset as a menu: "Particles of the selected tomograms" (`requiresChanges`: greyed until a row is unchecked) and "Another score cut-off…" (a `wizard` with `selectionParam: "tomo_names"`: the fake result shows the params it got); `?classesTable` a fake 3D classes table with its iterations in the Iteration select (`loadTableViewerVariant`), a fake `Analyze Results` link in its toolbar (`resolveViewerLink`: the classes of the next iteration), the Selected column, Create subset and the gallery (`table.gallery`); `?compareTable` (`=self` for duplicates) a fake Coordinates Distances job view (Distance select, tomogram panes with particle sets recomputed at another distance by `fakeDataRequest`, the dev page's DataLoader transport); `?outputPrefix` gives the outputs a label prefix, `Out01`... for
 all but the first output of each protocol). Actions take 0.7 s there, to show the pane's loading state. Update
 it when the contract changes.
 
@@ -228,7 +228,8 @@ table: TableViewerData = {
           cellContexts?: {colId: {edit?: {type: "boolean", field, checked?, selectAll?}, actions?, children?}},
           children?, gallery?, pinned?, color?}],   // gallery: false, no card (only in the table); pinned: first, out of the sort;
                                                    // color: of the row's item, the swatch and bottom strip of its gallery card
-  actions?, editActions?: [{id, label, requiresChanges?, title?, options?: [{id, label, title?}]}], page?,
+  actions?, editActions?: [{id, label, requiresChanges?, title?, options?: [{id, label, title?}],
+                            wizard?: {jobType, wizardId, params?, okLabel?}}], page?,
   initialAction?: {rowId, actionId?, columnId?},
   variants?: {label, value, options: [{id, label}]},   // other versions, e.g. iterations
   gallery?: {actionId, title, footer?, default?},       // a card per row (TableViewerGallery)
@@ -243,6 +244,30 @@ table: TableViewerData = {
   `apply-mask` / `apply-mask-invert`, an `emw-subset-particles` job in its
   'Remove by tomogram mask' mode, see `createApplyMask` in
   `project_widget_svc.html`; the table's own actions come before "Create subset").
+  An action with a `wizard` first opens that wizard of the form of a new job
+  (`openWizard(projectId, null, jobType, wizardId, params)`, its `params` as
+  the unsaved values of the form); OK (`applyWizard`) runs the action with
+  `params`: the action's ones and, over them, those the wizard returned
+  (`{actionId, edits, params}`). With `wizard.selectionParam` and rows
+  unchecked in the selection column (the first boolean edit column), that
+  param gets the ids of the rows left checked, with spaces between them:
+  the wizard is opened (and previewed, applied) with it and the action gets
+  it in `params`; nothing is opened with no row checked. An option of a
+  menu may have its own `requiresChanges` (greyed in the menu without
+  edits), `disabled`, `title` and `wizard`. EMhub: the TomoCoordinates
+  table of a template matching job has its own "Create subset"
+  (`create-subset-menu`, so the host does not add its button; see
+  `picking_scores.py` below) with the options `create-subset` (the host's
+  subset of the rows left checked, `requiresChanges`) and
+  `extract-coordinates` (wizard `score_cutoff` of `emw-extract-coordinates`,
+  `selectionParam: "tomo_names"`), sent to
+  `/api/create_extract_coordinates` `{root, entry_id, starPath, params}`
+  (`createExtractCoordinates` in `project_widget_svc.html`): it launches the
+  job or, with `tomo_names` (some tomograms unchecked), first an
+  `emw-subset-particles` job with those tomograms and then the extraction
+  with the coordinates of that subset, saved and scheduled to run when the
+  subset finishes (`subsetJobId` in the result: the host then clears the
+  edits).
 - Links between viewers (`links` of a table, `link` of an action:
   `{id, label, icon?, disabled?, link?: target}`, and the `links` of a
   volume pane): the linked table is shown in the place of the current
@@ -260,8 +285,13 @@ table: TableViewerData = {
   (emflow only passes it back). Without `onLink` / `onDecision` the links
   are not shown and an action with a `link` shows its pane as before. Link
   icons (`getTableViewerLinkIcon` in `TableViewerActionIcons.tsx`): `plots`,
-  `classes`, else an external-link icon. Unsaved checkbox edits of the table
-  that is left are dropped.
+  `classes`, `table`, else an external-link icon. The unsaved checkbox
+  edits of the table that is left go with the link (`onLink(view, edits)`,
+  kept by `TableViewerDialog` as the `initialEdits` of the new pane): the
+  new table starts with those of the cells it has too (`carriedEdits`: a
+  row with the same id and a boolean edit, not disabled nor `selectAll`,
+  in the same column id, whose value differs), so rows unchecked in one
+  table stay unchecked in the other and back; the others are dropped.
   EMhub: target = `{pointerClass, path, label?, rowId?}`
   (`resolveViewerLink` in `project_widget_svc.html` loads the table like an
   output, `get_table_view_data`, with `initialAction` at `rowId` when that
@@ -369,7 +399,11 @@ table: TableViewerData = {
   denoise, voxels), `slab` (slices averaged around `index`, 1: none; an even
   slab has one more slice below, cut at the box), `levels` (interpolated between those of the two slice
   images around `index`: every slice can be asked, not only those with an
-  image) and `thumbBinning`; answers `{crop: {image
+  image), `thumbBinning` and, from the payload of the pane's `crop` request,
+  `fixedLevels` (a volume with one grey scale for all its slices,
+  `value_range`: the crop maps those levels to black and white as they are,
+  not scaled by the spread of its values, so a zoomed region looks as the
+  slice around it); answers `{crop: {image
   (base64 PNG), x0, y0, w, h (voxels covered), binning (block means to the
   output size), sigma, slab (slices averaged), timing}}` or `{crop: {skipped}}` when the window would
   be too slow to read: an X window needs whole file rows; over 64 MB of them
@@ -381,6 +415,16 @@ table: TableViewerData = {
   keeps no copy of the volume: the file cache is shared by its processes
   and taken back by the system when needed. Only a larger volume is
   skipped).
+  A volume whose values are read (e.g. a score map) is sent with one grey
+  scale for all its slices (`build_volume_viewer_pane_content(...,
+  value_range=[low, high])`: every slice has those `levels`), a `note`
+  (a short text about the volume, on one line of the Slices toolbar after
+  its buttons, cut when it does not fit and whole in its tooltip, so the
+  viewer is as high as one without it beside it) and a `value` request
+  `{path, payload, label}` (EMhub: `/api/fetch_volume_value` with `{root,
+  path}`; the viewer adds `x, y, z` and shows `<label> <value>` in its
+  readout, after the position: the value of the voxel under its cross;
+  answers `{voxel: {value}}`, null outside the volume).
   The crop keeps the thumbnail's contrast (its levels, scaled by the ratio
   of the spread of the crop to the window binned as the thumbnail). Z
   sections are kept in server memory (≤ 512 MB) after the first crop; the
@@ -432,7 +476,15 @@ table: TableViewerData = {
   A plotly figure with its own `layout.title` keeps it, its margins and font
   in grid cells. Plot titles may be strings or `{text}`.
 - `grid` (`table-viewer-grid.tsx`) shows up to 4 panes in a 2 x 2 grid:
-  `{kind: "grid", title?, layout, cells: {slot: paneContent}}`. The layout
+  `{kind: "grid", title?, layout, cells: {slot: paneContent}, linked?, optional?}`
+  (`linked`: the volume viewers of the cells show the same place, position
+  and zoom, for volumes on the same grid, e.g. a tomogram and its score map;
+  `optional: {slot: {label, title?, source: {path, payload}}}`: cells shown
+  only when the user opens them with the button `label` in the header of
+  the first cell, their content loaded then from `source`, which answers a
+  pane content or `{paneContent}`; they have a close button, stay open for
+  the next rows, and until then the grid has the other cells only, in
+  `cols` and `rows`). The layout
   names the slots: `2x2` (topLeft, topRight, bottomLeft, bottomRight),
   `cols` (left, right), `rows` (top, bottom), `span-top` (top over both
   columns, bottomLeft, bottomRight), `span-bottom` (topLeft, topRight,
@@ -451,7 +503,7 @@ table: TableViewerData = {
   Text action buttons never break inside a label; a cell with several
   actions wraps them onto more lines (e.g. a column of plot actions).
 - Every action id goes to the host (`metadata` is no longer reserved).
-- Edit action button -> `executeTableViewerEditAction(context, {actionId, edits: [{rowId, columnId, field, value}]})`
+- Edit action button -> `executeTableViewerEditAction(context, {actionId, edits: [{rowId, columnId, field, value}], params?})`
   (only the changed cells) -> `{success, message?, clearEdits?, refreshProject?}`;
   the message is shown as a toast. `refreshProject` (e.g. the action launched
   a job) refreshes the project page (`useProjectRefresh`, from
@@ -480,7 +532,8 @@ EMhub's adapter (`adaptTableViewData` in `project_widget_svc.html`):
 - copies `row.cells` to `row.data` (sent back to `resolve_table_view_pane`
   as `row.cells`);
 - renames the server's `metadata` action to `star-metadata` and maps it back
-  (from when emflow reserved `metadata`; no longer needed, but harmless);
+  (from when emflow reserved `metadata`; no longer needed, but harmless),
+  also in the actions of the cells (`cellContexts`);
 - for `TiltSeries`, `TiltSeriesAligned`, `Tomograms` and `TomoCoordinates`
   the server sends the columns Tomo name, Metadata, (TomoCoordinates only:
   **Coordinates**, `nCoords`) and **TS / Tomogram** (`tsTomo`); Tomo name
@@ -492,6 +545,50 @@ EMhub's adapter (`adaptTableViewData` in `project_widget_svc.html`):
   slices, with the row's particle `coordinates` for TomoCoordinates). The
   plots are in the grid, so these rows have no row actions (spec
   `hide_row_actions` in `api_viewers.py`);
+- the TomoCoordinates table of a template matching job (`emw-pytom`,
+  `emw-pytme`), of an `emw-extract-coordinates` job or of a subset of them
+  (`emw-subset-particles`; `picking_scores.picking_scores_of`, by the jobs
+  the coordinates come from, emwrap's `PickingJob.jobChain`) has more
+  (`emhub/data/processing/picking_scores.py`, `extend_coordinates_table`;
+  these jobs have no Analyze Results view): the columns **Max score**,
+  **Median score** and **Min score** of the particles of each tomogram
+  after Coordinates; the Metadata column is an icon (`metadata`, a
+  per-row action of the cell, whose value is empty: the name of the STAR
+  file gives its room to the scores); the icons column is **View**, with a
+  third icon `scores-plot` (`scores`) for the tomograms with particles; the
+  columns but Tomo name have a width (the table scrolls sideways before
+  the name is squeezed out); the title has the number of particles, the
+  program and the cut-off. `tomo-view` is a linked `cols` grid with the
+  tomogram pane (its mask and particles, as in any coordinates table)
+  alone and, as an `optional` cell ("Open score map", when the tomogram
+  has one), the score map of the matching (the correlation of the
+  template; the `scores.mrc` of PyTom or, for pyTME, an MRC copy of the
+  scores of its pickle written the first time under `.emhub/score_maps`,
+  the last 4 kept), built only when it is opened: its `source` is
+  `picking_scores.score_map_source` (`/api/resolve_table_view_pane` with
+  the set and the action `score-map`, which is no action of the table).
+  `scores-plot`: the scores of its particles from the highest, with the
+  cut-off of the job in that tomogram as a line at its score (the cut-off
+  of the job is the one of its params or, when its particles go under it,
+  the one they show, emwrap's `score_maps.used_cutoff`: the table title
+  and the plot then say "about 10 false positives", and the wizard starts
+  there, e.g. a cut-off set by the launcher of the program; a tomogram
+  whose particles still go under it shows the score of its lowest one,
+  "Cut-off used: about ...") and as many peaks again under the particles
+  (not for a subset that left particles of the tomogram out; the peaks are
+  found for the plot when they were not yet, and kept; `hovertemplate`s,
+  so the hover is not cut). The score map is a plain view beside the
+  tomogram: only its Slices, no particles, the select tool always on
+  without its button, only the Display button (`viewerConfig.tools`:
+  `select: "always"`, `ruler`, `particles`, `invert`, `denoise`, `help`
+  false), so its sections are at the same place and size as those of the
+  tomogram. It has one scale for all its slices (`value_range`: from the
+  median of the map to its highest particle) shown in colors
+  (`colorScale`, `SCORE_MAP_COLORS`: dark blue, blue, cyan, yellow, red;
+  its legend in the toolbar) and the score under the cross (`value`, label
+  `Score`). The score maps, the cut-off and the kept params of a subset or
+  of an `emw-extract-coordinates` job are those of the jobs its
+  coordinates come from. Create subset there: see `editActions` above;
 - for tilt-series / tomogram / TomoCoordinates / TomoParticles tables adds a
   **Selected** boolean column (id `include`, merged into the row's
   `cellContexts`) and a **Create subset** edit action, executed with
