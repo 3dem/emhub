@@ -269,7 +269,7 @@ function OptionalGridCell({
             expanded={expanded}
             hidden={hidden}
             onToggleExpand={onToggleExpand}
-            closeLabel={`Close ${name[0].toLowerCase()}${name.slice(1)}`}
+            closeLabel={name ? `Close ${name[0].toLowerCase()}${name.slice(1)}` : undefined}
             onClose={onClose}
         />
     );
