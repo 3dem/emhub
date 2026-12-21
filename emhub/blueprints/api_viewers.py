@@ -1956,6 +1956,18 @@ def processing_project_manager(root_abs):
     return pm
 
 
+def form_queue_params():
+    """ The queue of a job launched here without its form: the one the form
+    selects by default (the first of the config).  A job without
+    'queue.name' is run by emwrap in the server itself, where the programs
+    of the cluster nodes may not be (e.g. Warp, which a subset of tilt
+    series needs to carry the Warp state of its input). """
+    from emwrap.base import ProcessingConfig
+    queues = ProcessingConfig.get_queues() or []
+    name = queues[0].get('name') if queues else None
+    return {'queue.name': name} if name else {}
+
+
 class ApiViewerHelper:
     @staticmethod
     def create_tomo_subset(root, pointer_class, star_path, subset_items, attrs=None):
@@ -1988,6 +2000,7 @@ class ApiViewerHelper:
             'input_set': input_set,
             'mode': '0',    # explicit tomogram names list
             'subset_tomo_names': ' '.join(items),
+            **form_queue_params(),
         }
         rows = []
         if RelionStar.isTomoOptimisationSet(input_star):
