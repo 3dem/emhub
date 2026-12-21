@@ -53,6 +53,26 @@ def get_emwrap_config_file():
     return _handle_item(_handle, 'file')
 
 
+@api_bp.route('/dry_run_emwrap_queue', methods=['POST'])
+@flask_login.login_required
+def dry_run_emwrap_queue():
+    """ Dry run of a queue (emwrap.base.queue_test.dry_run): the job script
+    and the submit command of a test job, checked with 'bash -n'. Nothing
+    is written or submitted. The queue is 'name' in the site config 'text'
+    (not saved yet) or, without text, in the loaded config; with 'cpus',
+    'gpus' and the queue 'params' ({name: value}). Managers only. """
+    def _handle(**attrs):
+        if not app.user.is_manager:
+            raise Exception("Only managers can test the queues")
+        from emwrap.base.queue_test import dry_run, find_queue
+        queue = find_queue(attrs.get('name'), attrs.get('text'))
+        return dry_run(queue, cpus=int(attrs.get('cpus') or 0),
+                       gpus=int(attrs.get('gpus') or 0),
+                       qparams=attrs.get('params') or {})
+
+    return _handle_item(_handle, 'result')
+
+
 def _emwrap_config_edit(edit_func):
     """ Run an edit of the site emwrap config (SiteConfigEditor), admins
     only: the site config and its scripts run on the cluster. """

@@ -308,6 +308,28 @@ class TestSiteWorkflows(unittest.TestCase):
         self.assertTrue(r['result']['ok'])
         self.assertEqual(r['result']['queues']['q1']['issues'], [])
 
+    def test_queue_dry_run(self):
+        template = os.path.join(self.site, 'scripts', 'q.txt')
+        self.write(template, '#Q {queue_name} -n {cpus} mem={mem}\n{command}\n')
+        queue = {'name': 'q1', 'template': template, 'submit': '/bin/echo {job_script}',
+                 'cancel': '/bin/echo {job_id}', 'params': [{'name': 'mem', 'default': 100}]}
+        self.write(self.site_file, {'queues': [queue]})
+        attrs = {'name': 'q1', 'cpus': 4, 'gpus': 0, 'params': {'mem': 200}}
+        # Managers can run it (nothing is written), users can not
+        self.assertIn('error', self.call('user_id', 'dry_run_emwrap_queue', attrs))
+        r = self.call('manager_id', 'dry_run_emwrap_queue', attrs)['result']
+        self.assertTrue(r['ok'])
+        self.assertIn('#Q q1 -n 4 mem=200', r['script'])
+        self.assertTrue(r['submit_cmd'].startswith('/bin/echo '))
+        self.assertFalse(os.path.exists(os.path.join(self.site, '.queue-tests')))
+        # The queue of a site config not saved yet: errors stop the run
+        text = json.dumps({'queues': [dict(queue, submit='/bin/echo')]})
+        r = self.call('admin_id', 'dry_run_emwrap_queue', dict(attrs, text=text))['result']
+        self.assertFalse(r['ok'])
+        self.assertEqual([s['status'] for s in r['steps']], ['error', 'skipped', 'skipped'])
+        self.assertIn('error', self.call('admin_id', 'dry_run_emwrap_queue',
+                                         dict(attrs, name='missing')))
+
     def test_environment_page(self):
         html = self.content('emhub_environment')
         self.assertIn('id="env-table"', html)
