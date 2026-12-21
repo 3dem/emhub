@@ -154,6 +154,10 @@ export default function ExtractCoordinatesWizard({ inputs, data, onChange, previ
   latestDiameter.current = diameter;
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
+  // The value left when the way of giving the cut-off was changed, and the
+  // one it became: going back without changing it gives the value left
+  // (e.g. 1 false positive, not the 0.994 of its rounded score)
+  const swapped = useRef<{ from: Mode; left: string; became: string } | null>(null);
 
   const ask = (asked: Values, key: string, tomogram: string | null, analyse: string | null) => {
     if (!preview) return Promise.resolve();
@@ -168,6 +172,9 @@ export default function ExtractCoordinatesWizard({ inputs, data, onChange, previ
       if (peaks !== latestDiameter.current) return;
       if (res?.errors?.length) {
         if (key === latest.current) setErrors(res.errors);
+        // Count all stops: the error is not of this tomogram (those are
+        // warnings), so the next request would fail as well, without end
+        if (analyse) setAll(false);
         return;
       }
       const d = res?.data ?? {};
@@ -270,10 +277,6 @@ export default function ExtractCoordinatesWizard({ inputs, data, onChange, previ
     setFields((f) => ({ ...f, [k]: e.target.value }));
 
   const clampFp = (v: number) => Math.min(floorFp, Math.max(fpMin, v));
-  // The value left when the way of giving the cut-off was changed, and the
-  // one it became: going back without changing it gives the value left
-  // (e.g. 1 false positive, not the 0.994 of its rounded score)
-  const swapped = useRef<{ from: Mode; left: string; became: string } | null>(null);
   const fieldOf = (m: Mode): keyof Fields => (m === "fp" ? "false_positives" : "min_score");
   /** The other way of giving the cut-off, from what it is now in the
    * selected tomogram. */
