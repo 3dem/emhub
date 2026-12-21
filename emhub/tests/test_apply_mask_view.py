@@ -273,19 +273,36 @@ class TestApplyMaskView(unittest.TestCase):
         # coordinates set are an emw-subset-particles job, tomograms an
         # emw-subset-ts one
         from emhub.blueprints.api_viewers import ApiViewerHelper
+        # Sent to the queue its form selects (the first of the config): a
+        # job without one is run in the server, without the cluster programs
+        from emwrap.base import ProcessingConfig
         pm = mock.Mock()
         pm.runJob.return_value.id = 'EMwrap/job011'
         with mock.patch('emhub.blueprints.api_viewers.processing_project_manager',
-                        return_value=pm):
+                        return_value=pm), \
+                mock.patch.object(ProcessingConfig, 'get_queues',
+                                  return_value=[{'name': 'cluster'}, {'name': 'None'}]):
             ApiViewerHelper.create_tomo_subset(
                 self.root, 'TomoCoordinates', 'Job/optimisation_set.star', ['TS_01'])
             ApiViewerHelper.create_tomo_subset(
                 self.root, 'Tomograms', 'Job/tomograms.star', ['TS_01'])
         self.assertEqual([c[0] for c in pm.runJob.call_args_list], [
             ('emw-subset-particles', {'input_set': 'Job/optimisation_set.star',
-                                      'mode': '3', 'subset_tomo_names': 'TS_01'}),
+                                      'mode': '3', 'subset_tomo_names': 'TS_01',
+                                      'queue.name': 'cluster'}),
             ('emw-subset-ts', {'input_set': 'Job/tomograms.star', 'mode': '0',
-                               'subset_tomo_names': 'TS_01'})])
+                               'subset_tomo_names': 'TS_01',
+                               'queue.name': 'cluster'})])
+        # No queues in the config: launched as before
+        pm.runJob.reset_mock()
+        with mock.patch('emhub.blueprints.api_viewers.processing_project_manager',
+                        return_value=pm), \
+                mock.patch.object(ProcessingConfig, 'get_queues', return_value=[]):
+            ApiViewerHelper.create_tomo_subset(
+                self.root, 'Tomograms', 'Job/tomograms.star', ['TS_01'])
+        self.assertEqual(pm.runJob.call_args[0][1],
+                         {'input_set': 'Job/tomograms.star', 'mode': '0',
+                          'subset_tomo_names': 'TS_01'})
 
 
 if __name__ == '__main__':
