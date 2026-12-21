@@ -1,0 +1,85 @@
+{# Public page to request an account (no login). Only shown when the form
+   'config:registration' exists: title, description (HTML) and params
+   (extra fields) come from there. Managers review the requests in
+   registration_requests.html. Same compact look as the login page; the
+   params are laid out as in entry_form.html (labels above, two columns). #}
+<div class="container-fluid dashboard-content dl-page ur-page">
+<div class="ur-card">
+    <div class="ur-head">
+        <h3>{{ title }}</h3>
+        <div class="dl-sub">The facility staff reviews each request.</div>
+    </div>
+
+    <div class="ur-body">
+        {% if description %}
+            <div class="ur-desc">{{ description|safe }}</div>
+        {% endif %}
+
+        <div id="registration-sent" class="alert alert-success py-2 px-3" role="alert" style="display: none; font-size: 13px">
+            Thank you. The facility staff reviews requests and contacts you by email.
+        </div>
+
+        <form id="registration-form" novalidate="" onsubmit="return false;">
+            <div class="ur-params">
+                <div class="form-group row dp-param dp-string">
+                    <label for="registration-name">Name *</label>
+                    <div class="col-12">
+                        <input type="text" id="registration-name" data-key="name" placeholder="First and last name" maxlength="200" autocomplete="name" class="form-control">
+                    </div>
+                </div>
+                <div class="form-group row dp-param dp-string">
+                    <label for="registration-email">Email *</label>
+                    <div class="col-12">
+                        <input type="email" id="registration-email" data-key="email" placeholder="Your email" maxlength="254" autocomplete="email" class="form-control">
+                    </div>
+                </div>
+
+                {% include 'dynamic_form_params.html' %}
+            </div>
+
+            {# Honeypot (REGISTRATION_HONEYPOT in data_manager.py): hidden from
+               people, bots that fill in every field are ignored by the server #}
+            <div class="sr-only" aria-hidden="true">
+                <label for="registration-company-url">Leave this field empty</label>
+                <input type="text" id="registration-company-url" data-key="company_url" tabindex="-1" autocomplete="off">
+            </div>
+
+            {# Next to the button, so it is seen without scrolling up #}
+            <div id="registration-error" class="alert alert-danger py-2 px-3 mt-3 mb-0" role="alert" style="display: none; font-size: 13px"></div>
+
+            <div class="ur-foot">
+                <a href="{{ url_for('login') }}">Back to login</a>
+                <button type="button" id="registration-send" class="btn btn-primary" onclick="sendRegistrationRequest()">Send request</button>
+            </div>
+        </form>
+    </div>
+</div>
+</div>
+
+<script>
+    $('#registration-form .selectpicker').selectpicker();
+    formShowIf('registration-form');
+
+    function registrationFailed(msg) {
+        $('#registration-error').text(msg).show();
+        $('#registration-send').prop('disabled', false);
+    }
+
+    function sendRegistrationRequest() {
+        $('#registration-send').prop('disabled', true);
+        send_ajax_json("{{ url_for('api.create_registration_request') }}",
+            getFormAsJson('registration-form', true),
+            function (jsonResponse) {
+                if ('error' in jsonResponse) {
+                    registrationFailed(jsonResponse.error);
+                } else {
+                    $('#registration-error').hide();
+                    $('#registration-form').hide();
+                    $('#registration-sent').show();
+                }
+            },
+            function () {
+                registrationFailed("The request could not be sent. Please try again later.");
+            });
+    }
+</script>
