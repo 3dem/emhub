@@ -23,10 +23,6 @@
 .ur-page .bootstrap-select { width: 100% !important; }
 .ur-page .bootstrap-select .dropdown-toggle { background: #fff; border: 1px solid #ced4da; height: 32px; padding-top: 4px; font-size: 13px; }
 .ur-page textarea { min-width: 0 !important; }
-/* The theme gives typed text and placeholders the same grey: darker text, lighter placeholders (light theme only) */
-html:not(.emh-theme-dark) .ur-page .form-control { color: #3d405c; }
-html:not(.emh-theme-dark) .ur-page .form-control::placeholder { color: #a5a8bd; }
-html:not(.emh-theme-dark) .ur-page .form-control::-webkit-input-placeholder { color: #a5a8bd !important; }
 .ur-page .ur-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 18px; font-size: 12px; }
 /* Small screens: one column */
 @media (max-width: 575.98px) {
@@ -70,7 +66,7 @@ html:not(.emh-theme-dark) .ur-page .form-control::-webkit-input-placeholder { co
 
             {# Honeypot (REGISTRATION_HONEYPOT in data_manager.py): hidden from
                people, bots that fill in every field are ignored by the server #}
-            <div aria-hidden="true" style="position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden;">
+            <div class="sr-only" aria-hidden="true">
                 <label for="registration-company-url">Leave this field empty</label>
                 <input type="text" id="registration-company-url" data-key="company_url" tabindex="-1" autocomplete="off">
             </div>
