@@ -38,8 +38,10 @@ import flask_login
 from flask import current_app as app, request
 
 from emhub.utils import send_error, send_json_data
+from emhub.data import RegistrationError
 
-from .common import api_bp, filter_request, handle_user, manager_required
+from .common import (_handle_item, api_bp, filter_request, handle_user,
+                     manager_required)
 
 
 @api_bp.route('/login', methods=['POST'])
@@ -123,65 +125,149 @@ def register_user():
     LDAP account (the username is taken from the directory) unless
     'auth_local' is set; local users sign in with the EMhub password (if
     not given, they set it from the link in the registration email). """
-    def register(**attrs):
-        email = attrs['email'].strip()
-        username = (attrs.get('username') or '').strip()
-        auth_local = bool(attrs.get('auth_local')) or not app.use_ldap
-        password = attrs.get('password') or ''
-        extra = {}
-
-        if not email:
-            raise Exception("Enter the email of the user.")
-
-        if 'admin' in (attrs.get('roles') or []) and not app.user.is_admin:
-            raise Exception("Only admins can give the 'admin' role.")
-
-        if not auth_local:
-            account = app.ldap_find_user(email)
-            if account is None:
-                raise Exception(f"No LDAP account with email '{email}'. "
-                                f"Check the email, or use a local login.")
-            username = account['username']
-            password = ''
-        else:
-            username = username or email
-            if app.use_ldap:
-                extra['auth_local'] = True
-
-        if _case_insensitive_logins():
-            email, username = email.lower(), username.lower()
-
-        if re.search(r'\s', password):
-            raise Exception("The password can not contain spaces.")
-
-        if existing := _users_with_login(email, username):
-            u = existing[0]
-            raise Exception(f"User '{u.name}' (id={u.id}, {u.status}) is "
-                            f"already registered with this email or "
-                            f"username.")
-
-        user = app.dm.create_user(
-            username=username,
-            email=email,
-            phone=(attrs.get('phone') or '').strip(),
-            password=password or os.urandom(24).hex(),
-            name=attrs['name'].strip(),
-            roles=attrs['roles'],
-            pi_id=attrs['pi_id'],
-            status='active',
-            extra=extra
-        )
-
-        app.notify('account.registered', user=user,
-                   password_set=bool(password))
-        return user
-
     # Plain error messages (no traceback), shown as they are in the dialog
     try:
-        return send_json_data({'user': register(**request.json['attrs']).json()})
+        return send_json_data({'user': _register_user(request.json['attrs']).json()})
     except Exception as e:
         app.logger.error(f"register_user: {e}")
         return send_error(str(e))
+
+
+def _register_user(attrs, extra=None, notify=True):
+    """ Create the user of register_user (see there) and send the
+    'account.registered' notification (only with 'notify'). 'extra' is the
+    initial user.extra (e.g. from an approved registration request). """
+    email = attrs['email'].strip()
+    username = (attrs.get('username') or '').strip()
+    auth_local = bool(attrs.get('auth_local')) or not app.use_ldap
+    password = attrs.get('password') or ''
+    extra = dict(extra or {})
+
+    if not email:
+        raise Exception("Enter the email of the user.")
+
+    if 'admin' in (attrs.get('roles') or []) and not app.user.is_admin:
+        raise Exception("Only admins can give the 'admin' role.")
+
+    if not auth_local:
+        account = app.ldap_find_user(email)
+        if account is None:
+            raise Exception(f"No LDAP account with email '{email}'. "
+                            f"Check the email, or use a local login.")
+        username = account['username']
+        password = ''
+    else:
+        username = username or email
+        if app.use_ldap:
+            extra['auth_local'] = True
+
+    if _case_insensitive_logins():
+        email, username = email.lower(), username.lower()
+
+    if re.search(r'\s', password):
+        raise Exception("The password can not contain spaces.")
+
+    if existing := _users_with_login(email, username):
+        u = existing[0]
+        raise Exception(f"User '{u.name}' (id={u.id}, {u.status}) is "
+                        f"already registered with this email or "
+                        f"username.")
+
+    user = app.dm.create_user(
+        username=username,
+        email=email,
+        phone=(attrs.get('phone') or '').strip(),
+        password=password or os.urandom(24).hex(),
+        name=attrs['name'].strip(),
+        roles=attrs['roles'],
+        pi_id=attrs['pi_id'],
+        status='active',
+        extra=extra
+    )
+
+    if notify:
+        app.notify('account.registered', user=user,
+                   password_set=bool(password))
+    return user
+
+
+# ---------------------------- REGISTRATION -----------------------------------
+
+@api_bp.route('/create_registration_request', methods=['POST'])
+def create_registration_request():
+    """ Request an account from the public registration page (no login).
+
+    Only stores the request, see `DataManager.create_registration_request`,
+    and sends the 'registration.requested' notification. The answer has no
+    traceback, only a message for the person.
+    """
+    try:
+        entry = app.dm.create_registration_request(**request.json['attrs'])
+    except RegistrationError as e:
+        return send_error(str(e))
+    except Exception:
+        app.logger.error(f"create_registration_request: {traceback.format_exc()}")
+        return send_error("The request could not be sent. "
+                          "Please contact the facility.")
+
+    # Same answer when the email has an account or a pending request
+    # (entry is None), only a new request notifies the staff
+    if entry is not None:
+        app.notify('registration.requested', entry=entry)
+    return send_json_data({'request': 'OK'})
+
+
+@api_bp.route('/approve_registration_request', methods=['POST'])
+@flask_login.login_required
+@manager_required
+def approve_registration_request():
+    """ Create the user of a pending registration request, as register_user
+    does for a local login, with the user.extra from 'user_extra' of
+    config:registration. Optional 'data': the form values as the manager
+    corrected them in the approve dialog. """
+    def approve(**attrs):
+        data, extra = app.dm.get_registration_approval(attrs['id'],
+                                                       attrs.get('data'))
+        roles = attrs.get('roles') or ['user']
+        if invalid := set(roles) - set(app.dm.USER_ROLES):
+            raise Exception(f"Invalid roles: {', '.join(sorted(invalid))}")
+        pi_id = attrs.get('pi_id') or None
+        if pi_id is not None:
+            pi = app.dm.get_user_by(id=int(pi_id))
+            if pi is None or not pi.is_pi or not pi.is_active:
+                raise Exception(f"Invalid PI: {pi_id}")
+        # Only one approval: the users' unique email (from this request)
+        # refuses a second account. The mail is sent only after the request
+        # is marked approved: if another manager denied it meanwhile, the
+        # new user is deleted again and nobody gets a mail.
+        user = _register_user({'name': data['name'],
+                               'email': data['email'],
+                               'phone': str(data.get('phone', '')),
+                               'auth_local': True,
+                               'roles': roles,
+                               'pi_id': pi_id},
+                              extra=extra, notify=False)
+        try:
+            app.dm.approve_registration_request(id=attrs['id'],
+                                                user_id=user.id, data=data)
+        except Exception:
+            app.dm.delete_user(id=user.id)
+            raise
+        app.notify('account.registered', user=user, password_set=False)
+        return user.json()
+
+    return _handle_item(approve, 'user')
+
+
+@api_bp.route('/deny_registration_request', methods=['POST'])
+@flask_login.login_required
+@manager_required
+def deny_registration_request():
+    """ Deny a registration request (no mail is sent). """
+    def deny(**attrs):
+        return app.dm.deny_registration_request(**attrs).json()
+
+    return _handle_item(deny, 'entry')
 
 
 @api_bp.route('/update_user', methods=['POST'])

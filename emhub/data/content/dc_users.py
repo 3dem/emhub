@@ -198,6 +198,83 @@ def register_content(dc):
             'reset_minutes': int(config.get('RESET_PASSWORD_EXPIRES', 1200)) // 60
         }
 
+    def _registration_params(data=None):
+        """ Params of 'config:registration' for the form, required ones
+        marked with ' *'. Values from 'data' (a request), else the defaults. """
+        dm = dc.app.dm
+        params = []
+        for p in dm.get_config('registration').get('params', []):
+            if not p.get('id') or p['id'] in dm.REGISTRATION_KEYS:
+                continue
+            value = p.get('default', '') if data is None else data.get(p['id'], '')
+            p = dict(p, value=value)
+            if p.get('required') or p.get('required_if') or p.get('required_unless'):
+                p['label'] = p.get('label', p['id']) + ' *'
+            params.append(p)
+        return params
+
+    @dc.content
+    def user_registration(**kwargs):
+        """ Public page to request an account (no login). The texts and
+        the extra fields come from 'config:registration'. """
+        config = dc.app.dm.get_config('registration')
+        return {
+            'title': config.get('title', 'Request an account'),
+            'description': config.get('description', ''),
+            'params': _registration_params()
+        }
+
+    @dc.content
+    def registration_approve_form(**kwargs):
+        """ Approve dialog of a pending registration request (managers only):
+        the request data to correct, roles and PI of the new user. """
+        dm = dc.app.dm
+        entry_id = int(kwargs['entry_id'])
+        data = dm.get_registration_request(entry_id)
+        return {
+            'entry_id': entry_id,
+            'data': data,
+            'params': _registration_params(data),
+            # Active PIs, sorted by name (as in register_user_form)
+            'possible_pis': sorted(({'id': u.id, 'name': u.name}
+                                    for u in dm.get_users()
+                                    if u.is_pi and u.is_active),
+                                   key=lambda pi: pi['name'].lower()),
+            'roles': dm.USER_ROLES
+        }
+
+    @dc.content
+    def registration_requests(**kwargs):
+        """ Registration requests for managers: approve (creates the user)
+        or deny them. """
+        dm = dc.app.dm
+        requests = []
+        for e in dm.get_registration_requests():  # managers only
+            data = e.extra.get('data', {})
+            user_id = data.get('user_id')
+            requests.append({
+                'id': e.id,
+                'date': dm.dt_as_local(e.date),
+                'data': data,
+                'status': data.get('status', 'pending'),
+                'user': dm.get_user_by(id=user_id) if user_id else None,
+                'decided_by': e.last_update_user,
+                'decided_date': dm.dt_as_local(e.last_update_date)
+            })
+
+        # Fields to show: (id, label)
+        fields = [(p['id'], p.get('label', p['id']))
+                  for p in dm.get_config('registration').get('params', [])
+                  if p.get('id') and p['id'] not in dm.REGISTRATION_KEYS
+                  and p.get('type') != 'label']
+
+        return {
+            'requests': requests,
+            'pending_count': sum(r['status'] == 'pending' for r in requests),
+            'fields': fields,
+            'project': dm.get_registration_project()
+        }
+
     @dc.content
     def user_set_password(**kwargs):
         """ Form for the new password, from the link of the reset email

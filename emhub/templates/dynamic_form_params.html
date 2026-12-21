@@ -10,7 +10,8 @@
     {% set value = param['value'] %}
 
     {# dp-* classes let dialogs restyle the params (e.g. entry_form.html) #}
-    <div class="form-group row dp-param dp-{{ type }}{{ ' dp-' ~ param['layout'] if param.get('layout') else '' }}{{ '' if param.get('label') else ' dp-nolabel' }}">
+    {# 'show_if': shown only when that field is set (formShowIf in emhub.js) #}
+    <div class="form-group row dp-param dp-{{ type }}{{ ' dp-' ~ param['layout'] if param.get('layout') else '' }}{{ '' if param.get('label') else ' dp-nolabel' }}"{% if param.get('show_if') %} data-show-if="{{ param['show_if'] }}"{% endif %}>
 
         {% if type == 'table' %}
             <div class="col-12">
