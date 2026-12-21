@@ -587,8 +587,22 @@ def create_extract_coordinates(root, set_path, values=None):
         subset = ApiViewerHelper.create_tomo_subset(
             root_abs, COORDINATES_CLASS, ps.coordinates, selected)
         params['input_coordinates'] = os.path.join(subset['jobId'], 'optimisation_set.star')
-        job = pm.saveJob(EXTRACT_JOBTYPE, params)
-        pm.scheduleJob(job.id, interval_minutes=SCHEDULE_INTERVAL)
+        # The subset is already running: an error here says so, and what
+        # is left to do by hand
+        launched = (f"Launched {subset['jobId']} (a subset with {len(selected)} of "
+                    f"{len(names)} tomograms), but the extraction of its coordinates")
+        try:
+            job = pm.saveJob(EXTRACT_JOBTYPE, params)
+        except Exception as e:
+            raise Exception(
+                f"{launched} was not created: {e}. When the subset finishes, "
+                f"extract them with another cut-off from its table.") from e
+        try:
+            pm.scheduleJob(job.id, interval_minutes=SCHEDULE_INTERVAL)
+        except Exception as e:
+            raise Exception(
+                f"{launched} ({job.id}) was saved but not scheduled: {e}. "
+                f"Run {job.id} when the subset finishes.") from e
         result.update(
             subsetJobId=subset['jobId'],
             message=(f"Launched {subset['jobId']} (a subset with {len(selected)} of "

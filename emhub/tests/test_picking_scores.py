@@ -481,6 +481,26 @@ class TestPickingScores(unittest.TestCase):
         self.assertIn('Subset/job005 (a subset with 2 of 3 tomograms)', result['message'])
         self.assertIn('scheduled ExtractCoordinates/job006', result['message'])
 
+    def test_create_selected_without_the_extraction(self):
+        # The subset is launched and then the extraction fails: the error
+        # says that the subset is there
+        values = {'false_positives': '20', 'tomo_names': 'TS_03 TS_01'}
+        patch, pm = self._manager()
+        pm.saveJob.side_effect = OSError('no space left')
+        with patch, self.assertRaisesRegex(
+                Exception, r'Launched Subset/job005 \(a subset with 2 of 3 tomograms\), '
+                           r'but the extraction of its coordinates was not created: '
+                           r'no space left'):
+            create_extract_coordinates(self.root, self._set(PICKING), values)
+        pm.scheduleJob.assert_not_called()
+
+        patch, pm = self._manager()
+        pm.scheduleJob.side_effect = RuntimeError('no scheduler')
+        with patch, self.assertRaisesRegex(
+                Exception, r'Launched Subset/job005 .* \(ExtractCoordinates/job006\) was '
+                           r'saved but not scheduled: no scheduler\. Run '
+                           r'ExtractCoordinates/job006 when the subset finishes'):
+            create_extract_coordinates(self.root, self._set(PICKING), values)
 
     def test_score_map_range(self):
         # The ends of the color scale are never the same value, also after
@@ -491,6 +511,7 @@ class TestPickingScores(unittest.TestCase):
         self.assertEqual(score_map_range(path, top=0.25002), [0.25, 0.251])
         self.assertEqual(score_map_range(path, top=0.1), [0.25, 0.251])
         self.assertEqual(score_map_range(path, top=0.61237), [0.25, 0.6124])
+
 
 if __name__ == '__main__':
     unittest.main()
