@@ -257,9 +257,12 @@ def score_map_range(path, top=None):
     sample = sample[np.isfinite(sample)]
     low = float(np.median(sample)) if sample.size else 0.0
     high = float(top) if top is not None else (float(sample.max()) if sample.size else 1.0)
+    # As they are sent (4 decimals), and never the same value: the slices
+    # divide by their difference
+    low, high = round(low, 4), round(high, 4)
     if not high > low:
-        high = low + 1e-3
-    return [round(low, 4), round(high, 4)]
+        high = round(low + 1e-3, 4)
+    return [low, high]
 
 
 def picking_scores_of(root, set_path):

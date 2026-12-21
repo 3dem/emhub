@@ -41,7 +41,7 @@ from emhub.blueprints.api_viewers import (
 from emhub.data.processing.job_views import job_view_outputs
 from emhub.data.processing.picking_scores import (
     SCORE_MAP_COLORS, picking_scores_of, with_score_map, build_picking_scores_pane,
-    create_extract_coordinates)
+    create_extract_coordinates, score_map_range)
 
 ANGPIX = 10.0
 SHAPE = (10, 20, 20)  # z y x
@@ -481,6 +481,16 @@ class TestPickingScores(unittest.TestCase):
         self.assertIn('Subset/job005 (a subset with 2 of 3 tomograms)', result['message'])
         self.assertIn('scheduled ExtractCoordinates/job006', result['message'])
 
+
+    def test_score_map_range(self):
+        # The ends of the color scale are never the same value, also after
+        # their rounding (the slices divide by their difference)
+        self._mrc('range.mrc', np.full((16, 16, 16), 0.25, np.float32))
+        path = self._p('range.mrc')
+        self.assertEqual(score_map_range(path), [0.25, 0.251])
+        self.assertEqual(score_map_range(path, top=0.25002), [0.25, 0.251])
+        self.assertEqual(score_map_range(path, top=0.1), [0.25, 0.251])
+        self.assertEqual(score_map_range(path, top=0.61237), [0.25, 0.6124])
 
 if __name__ == '__main__':
     unittest.main()
