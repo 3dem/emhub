@@ -88,7 +88,7 @@
 
     $('#rw-json-copy').on('click', function () {
         var button = $(this);
-        navigator.clipboard.writeText(rwJsonEditor.getValue()).then(function () {
+        copyTextToClipboard(rwJsonEditor.getValue()).then(function () {
             button.text('Copied');
             setTimeout(function () { button.text('Copy'); }, 1500);
         }, function () {

@@ -136,6 +136,25 @@
     color: #71748d; margin-bottom: 4px; padding: 0; }
 .pk-dialog .pk-gb-general { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
 .pk-dialog .pk-gb-general .pk-wide { grid-column: span 2; }
+/* Gridbox dialog: grids of the gridbox, as dots (with comments or empty).
+   Solid gray, not the colors of the gridbox status */
+.pk-dialog .pk-gdots { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.pk-dialog .pk-gdot { width: 23px; height: 23px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; line-height: 1; color: #fff; user-select: none; }
+.pk-dialog .pk-gdot.pk-empty { color: #71748d; }
+.pk-dialog .pk-gdot.pk-gfull { background: #5c6078; }
+.pk-dialog .pk-gdot:focus { outline: 0; }
+.pk-dialog .pk-gdot.active, .pk-dialog .pk-gdot:focus-visible { box-shadow: 0 0 0 2px #fafafb, 0 0 0 4px #5969ff; }
+.pk-dialog textarea.form-control.pk-grid-text { height: 66px; }
+.pk-dialog .pk-gridlist { margin-top: 10px; font-size: 12.5px; }
+.pk-dialog .pk-gridrow { display: flex; gap: 8px; padding: 1px 6px; border-radius: 5px; line-height: 18px; color: #3d405c; cursor: pointer; }
+.pk-dialog .pk-gridrow:hover { background: #f0f1f6; }
+.pk-dialog .pk-gridrow.active { background: #f1f2ff; box-shadow: inset 3px 0 0 #5969ff; }
+.pk-dialog .pk-gridrow .pk-pos { flex: 0 0 16px; text-align: right; color: #71748d; font-weight: 600; }
+.pk-dialog .pk-gridrow .pk-gtext { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pk-dialog .pk-gridrow.pk-gempty { display: none; }
+.pk-dialog .pk-gridlist:not(:has(.pk-gridrow:not(.pk-gempty)))::before { content: 'No grids with comments yet'; display: block;
+    font-size: 12px; color: #71748d; padding: 1px 0; }
 .pk-seg { display: inline-flex; border: 1px solid #ced4da; border-radius: 4px; overflow: hidden; }
 .pk-seg label { margin: 0; padding: 0 9px; height: 30px; line-height: 30px; font-size: 12px; cursor: pointer; background: #fff; }
 .pk-seg label + label { border-left: 1px solid #ced4da; }

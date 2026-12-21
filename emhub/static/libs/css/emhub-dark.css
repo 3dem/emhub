@@ -684,11 +684,20 @@ html.emh-theme-dark :is(.dashboard-wrapper, .modal) {
     .pk-search input { background: transparent; color: var(--dk-text); }
     .pk-alltable .dataTables_info { color: var(--dk-muted); }
     /* Dialogs */
-    :is(&.pk-dialog, .pk-dialog) .pk-dpanel { border-color: var(--dk-border); }
-    :is(&.pk-dialog, .pk-dialog) .pk-dpanel.pk-alt { background: var(--dk-panel-2); }
-    :is(&.pk-dialog, .pk-dialog) .pk-dpanel-title { color: var(--dk-head); }
-    :is(&.pk-dialog, .pk-dialog) .pk-flabel, :is(&.pk-dialog, .pk-dialog) .pk-help, :is(&.pk-dialog, .pk-dialog) .pk-dpanel .form-group.row > label { color: var(--dk-muted); }
-    :is(&.pk-dialog, .pk-dialog) .pk-access:not(:has(tr))::before { color: var(--dk-muted); }
+    :is(&.pk-dialog, & .pk-dialog) .pk-dpanel { border-color: var(--dk-border); }
+    :is(&.pk-dialog, & .pk-dialog) .pk-dpanel.pk-alt { background: var(--dk-panel-2); }
+    :is(&.pk-dialog, & .pk-dialog) .pk-dpanel-title { color: var(--dk-head); }
+    :is(&.pk-dialog, & .pk-dialog) .pk-flabel, :is(&.pk-dialog, & .pk-dialog) .pk-help, :is(&.pk-dialog, & .pk-dialog) .pk-dpanel .form-group.row > label { color: var(--dk-muted); }
+    :is(&.pk-dialog, & .pk-dialog) .pk-access:not(:has(tr))::before { color: var(--dk-muted); }
+    /* Gridbox dialog: grids */
+    :is(&.pk-dialog, & .pk-dialog) .pk-gdot.pk-empty { color: var(--dk-muted); }
+    :is(&.pk-dialog, & .pk-dialog) .pk-gdot.pk-gfull { background: #aab1c2; color: #111827; }
+    :is(&.pk-dialog, & .pk-dialog) :is(.pk-gdot.active, .pk-gdot:focus-visible) { box-shadow: 0 0 0 2px var(--dk-panel-2), 0 0 0 4px #6d7bff; }
+    :is(&.pk-dialog, & .pk-dialog) .pk-gridrow { color: var(--dk-text); }
+    :is(&.pk-dialog, & .pk-dialog) .pk-gridrow:hover { background: var(--dk-hover); color: var(--dk-head); }
+    :is(&.pk-dialog, & .pk-dialog) .pk-gridrow.active { background: var(--dk-accent-bg); box-shadow: inset 3px 0 0 #6d7bff; }
+    :is(&.pk-dialog, & .pk-dialog) .pk-gridrow .pk-pos { color: var(--dk-muted); }
+    :is(&.pk-dialog, & .pk-dialog) .pk-gridlist:not(:has(.pk-gridrow:not(.pk-gempty)))::before { color: var(--dk-muted); }
 }
 
 /* ---------- users_list.html (+ users_groups.html, users_labs.html): Users page,

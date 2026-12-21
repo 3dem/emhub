@@ -210,7 +210,7 @@ instruments, another for data processing) against a single one. We chose
 alone with ``--tools``:
 
 * Both groups use the same transport (the EMhub REST API in
-  ``emhub/blueprints/api.py``), the same login and the same permission
+  ``emhub/blueprints/api/``), the same login and the same permission
   model. Processing already goes through EMhub (``handle_workflow`` ->
   ``get_project_manager`` -> ``emwrap.base.ProjectManager``), so the MCP
   server never imports emwrap or accesses the data folders itself.
@@ -330,7 +330,7 @@ Every processing tool selects the project with exactly one of
 Read tools work for anyone who can see the project. The tools that change
 it (saving, launching, scheduling, stopping and deleting jobs, loading
 workflows, labels and notes) are checked by EMhub
-(``_check_can_edit_project`` in ``blueprints/api.py``), as for the web
+(``_check_can_edit_project`` in ``blueprints/api/proc_common.py``), as for the web
 UI. Allowed users are the editors of the project of the
 ``tomo_processing`` entry, the lab of the session owner and the editors
 of the session project, and managers. A ``path`` is allowed for the

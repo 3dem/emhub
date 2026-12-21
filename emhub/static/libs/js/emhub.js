@@ -261,6 +261,35 @@ function dlWrapTraceback(btn) {
     $(btn).text(pre.hasClass('dl-wrap') ? 'No wrap' : 'Wrap lines');
 }
 
+/* Copy a text to the clipboard: returns a Promise. The Clipboard API only
+ * exists in secure pages (https or localhost), so over plain http the text is
+ * copied from a hidden textarea instead. */
+function copyTextToClipboard(text) {
+    text = String(text == null ? '' : text);
+
+    function fallback() {
+        return new Promise(function (resolve, reject) {
+            var area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', '');
+            area.style.cssText = 'position: fixed; top: 0; left: 0; opacity: 0;';
+            // Inside the open modal (if any): Bootstrap keeps the focus in it
+            var parent = document.querySelector('.modal.show') || document.body;
+            parent.appendChild(area);
+            area.select();
+            area.setSelectionRange(0, text.length);
+            var ok = false;
+            try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+            parent.removeChild(area);
+            ok ? resolve() : reject(new Error('Could not copy to the clipboard'));
+        });
+    }
+
+    if (navigator.clipboard && window.isSecureContext)
+        return navigator.clipboard.writeText(text).catch(fallback);
+    return fallback();
+}
+
 function dlCopyTraceback(btn) {
     var content = $(btn).closest('.modal-content');
     var note = content.find('.dl-tb-note');
@@ -939,21 +968,17 @@ function table_copyRows(table_id){
 }
 
 function table_rowsToClipboard(table_id) {
-    if (navigator.clipboard){
-        var rows = table_getSelectedRows(table_id);
-        if (rows.length > 0) {
-            var data = [];
-            for (var row of rows)
-                data.push(row_getValues(row));
-            var text = JSON.stringify(data);
-            navigator.clipboard.writeText(text);
-        }
-        else
-            showError("Select rows to Copy values");
+    var rows = table_getSelectedRows(table_id);
+    if (rows.length > 0) {
+        var data = [];
+        for (var row of rows)
+            data.push(row_getValues(row));
+        copyTextToClipboard(JSON.stringify(data)).catch(function () {
+            showError("Could not copy the row values to the clipboard.");
+        });
     }
-    else {
-        showError("Clipboard API not supported to copy row values.")
-    }
+    else
+        showError("Select rows to Copy values");
 }
 
 /* Set row values, filling empty rows or adding new ones
@@ -970,21 +995,35 @@ function table_setRowValues(table_id, rowValues) {
     $('.selectpicker').selectpicker('render');
 }
 
+/* Paste the rows copied with table_rowsToClipboard. Reading the clipboard has
+ * no fallback: the browser only allows it in secure pages (https or localhost)
+ * and with the permission of the user, so each failure tells its cause. */
 function table_clipboardToRows(table_id) {
-    if (navigator.clipboard){
-            //var text = navigator.clipboard.readText();
-            navigator.clipboard.readText().then(
-                clipText => {
-                    table_setRowValues(table_id, JSON.parse(clipText));
+    if (!navigator.clipboard || !navigator.clipboard.readText || !window.isSecureContext) {
+        showError("Rows can not be pasted here: the browser only lets a page read " +
+                  "the clipboard over a secure connection (https) and this page is open over " +
+                  location.protocol.replace(':', '') + ". Open EMhub with https to paste rows, " +
+                  "or add the rows by hand.");
+        return;
+    }
 
-            }).catch(err => {
-                showError('Something went wrong' + err);
-            });
-            //var rows = JSON.parse(text);
-    }
-    else {
-        showError("Clipboard API is not supported.")
-    }
+    navigator.clipboard.readText().then(function (clipText) {
+        var rows = null;
+        try { rows = JSON.parse(clipText); } catch (e) { rows = null; }
+        if (!Array.isArray(rows) || !rows.length) {
+            showError("The clipboard does not have rows copied from a table. " +
+                      "Select rows and use Copy first, then Paste.");
+            return;
+        }
+        table_setRowValues(table_id, rows);
+    }, function (err) {
+        if (err && err.name === 'NotAllowedError')
+            showError("The browser did not allow this page to read the clipboard. " +
+                      "Allow clipboard access for this site (the icon in the address bar, " +
+                      "or the site settings of the browser) and paste again.");
+        else
+            showError("The clipboard could not be read: " + (err && err.message ? err.message : err));
+    });
 }
 
 //----------------------------- FileBrowser related functions --------------------------

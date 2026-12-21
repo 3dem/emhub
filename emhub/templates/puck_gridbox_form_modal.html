@@ -6,6 +6,10 @@
 {% set state = puck.gridbox_status(position) %}
 {% set dw = storage.get_dewar(puck.dewar) %}
 {% set cn = storage.get_cane(puck.dewar, puck.cane) %}
+{% set max_grids = 12 %}
+{% set gk = namespace(keys=[]) %}
+{% for i in range(1, max_grids + 1) %}{% set gk.keys = gk.keys + ['grid%d_comments' % i] %}{% endfor %}
+{% set grid_keys = gk.keys %}
 
   <div id="gridbox-form-context"
        class="d-none"
@@ -37,15 +41,43 @@
                 {% include 'dynamic_form_params.html' %}
               </div>
             </div>
-            {% if sections|length > 1 %}
-            <div class="pk-dpanel pk-alt">
-              <div class="pk-dpanel-title">Grids</div>
+            {# Grids: one comment per grid (grid<N>_comments). The dots and
+               the list select the grid that the textarea edits; the values
+               are saved from the hidden textareas (data-key) #}
+            <div class="pk-dpanel pk-alt pk-gridspanel">
+              <div class="pk-dpanel-title">Grids <span class="pk-help" id="pk-grids-count" style="text-transform: none; letter-spacing: 0; font-weight: 400"></span></div>
+              <div class="pk-gdots" role="tablist" aria-label="Grids">
+                {% for i in range(1, max_grids + 1) %}
+                  <span class="pk-dot pk-gdot pk-empty" role="tab" tabindex="0" data-grid="{{ i }}"
+                        aria-label="Grid {{ i }}">{{ i }}</span>
+                {% endfor %}
+              </div>
+              <label class="pk-flabel" for="pk-grid-text" id="pk-grid-label">Grid 1 comments</label>
+              <textarea class="form-control pk-grid-text" id="pk-grid-text" rows="3"
+                        placeholder="Empty: no comments for this grid"></textarea>
+              <div class="pk-gridlist">
+                {% for i in range(1, max_grids + 1) %}
+                  <div class="pk-gridrow" data-grid="{{ i }}" tabindex="-1">
+                    <span class="pk-pos">{{ i }}</span><span class="pk-gtext"></span>
+                  </div>
+                {% endfor %}
+              </div>
+              {% for i in range(1, max_grids + 1) %}
+                <textarea class="d-none pk-grid-value" data-key="grid{{ i }}_comments" data-grid="{{ i }}"
+                          aria-hidden="true" tabindex="-1">{{ (gridbox or {}).get('grid%d_comments' % i) or '' }}</textarea>
+              {% endfor %}
+              {# Other params of the form sections after the first one #}
               {% for section in sections[1:] %}
-                {% set params = section['params'] %}
-                {% include 'dynamic_form_params.html' %}
+                {% set ns = namespace(params=[]) %}
+                {% for prm in section['params'] %}
+                  {% if prm.get('id') not in grid_keys %}{% set ns.params = ns.params + [prm] %}{% endif %}
+                {% endfor %}
+                {% if ns.params %}
+                  {% set params = ns.params %}
+                  {% include 'dynamic_form_params.html' %}
+                {% endif %}
               {% endfor %}
             </div>
-            {% endif %}
           </div>
         </fieldset>
         </form>
@@ -80,5 +112,64 @@
         $('#gridbox-modal .datetimepicker-input').each(function () {
             $(this).datetimepicker({format: 'YYYY/MM/DD', date: new Date($(this).val())});
         });
+
+        // Grids panel: the selected grid is edited in the textarea
+        var panel = $('#gridbox-modal .pk-gridspanel');
+        var text = panel.find('#pk-grid-text');
+        var current = 0;
+
+        function gridValue(i) { return panel.find('.pk-grid-value[data-grid="' + i + '"]'); }
+
+        function refreshGrid(i) {
+            // Only spaces means no comments: the grid is empty and not in the list
+            var value = $.trim(gridValue(i).val());
+            var line = value.split('\n')[0];
+            panel.find('.pk-gdot[data-grid="' + i + '"]')
+                .toggleClass('pk-gfull', !!value).toggleClass('pk-empty', !value)
+                .attr('title', value ? 'Grid ' + i + ': ' + line : 'Grid ' + i + ': empty');
+            panel.find('.pk-gridrow[data-grid="' + i + '"]').toggleClass('pk-gempty', !value)
+                .find('.pk-gtext').text(value.replace(/\s*\n\s*/g, ' · '));
+            panel.find('#pk-grids-count').text(
+                panel.find('.pk-gdot.pk-gfull').length + ' of ' + panel.find('.pk-gdot').length + ' with comments');
+        }
+
+        function selectGrid(i, focus) {
+            current = i;
+            panel.find('.pk-gdot, .pk-gridrow').each(function () {
+                var on = $(this).data('grid') == i;
+                $(this).toggleClass('active', on);
+                if ($(this).hasClass('pk-gdot')) $(this).attr('aria-selected', on ? 'true' : 'false');
+            });
+            panel.find('#pk-grid-label').text('Grid ' + i + ' comments');
+            text.val(gridValue(i).val());
+            if (focus && !text.is(':disabled')) text.trigger('focus');
+        }
+
+        text.on('input', function () {
+            // Saved without the spaces around
+            gridValue(current).val($.trim(text.val()));
+            refreshGrid(current);
+        });
+        text.on('blur', function () { text.val(gridValue(current).val()); });
+        panel.on('click', '.pk-gdot, .pk-gridrow', function () { selectGrid($(this).data('grid'), true); });
+        panel.on('keydown', '.pk-gdot', function (e) {
+            var i = $(this).data('grid'), n = panel.find('.pk-gdot').length;
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectGrid(i, true); }
+            else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                e.preventDefault();
+                i = e.key === 'ArrowRight' ? i % n + 1 : (i + n - 2) % n + 1;
+                selectGrid(i, false);
+                panel.find('.pk-gdot[data-grid="' + i + '"]').trigger('focus');
+            }
+        });
+
+        var first = 0;
+        panel.find('.pk-grid-value').each(function () {
+            var i = $(this).data('grid');
+            $(this).val($.trim($(this).val()));
+            refreshGrid(i);
+            if (!first && $(this).val()) first = i;
+        });
+        selectGrid(first || 1, false);
     })(window.jQuery);
 </script>
