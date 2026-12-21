@@ -57,6 +57,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -82,6 +83,7 @@ import {
 } from "lucide-react";
 import styles from "./VolumeViewer.module.css";
 import { useDataLoader, useLoad } from "@/data/DataLoaderContext";
+import { ESCAPE_OWNER_ATTR, ViewerExpandedContext } from "./ViewerExpandedContext";
 import VolumeSlices, {
   type HistoryEntry,
   type Mode,
@@ -89,6 +91,7 @@ import VolumeSlices, {
   type SliceDrawing,
   type SliceMask,
   type VolumeSlicesHandle,
+  type ZoomWindow,
 } from "./volume/VolumeSlices";
 import { VolumeScene3D, type ParticleDraw, type SceneState } from "./volume/VolumeScene3D";
 import ParticlesPanel, { type ParticleOptions } from "./volume/ParticlesPanel";
@@ -279,7 +282,9 @@ export type VolumeViewerConfig = {
    * denoise, volume, box and background are options of the Display (eye)
    * panel of each tab: the eye is hidden when a tab has none of them. */
   tools?: {
-    select?: boolean;
+    /** "always": the select tool is always the active one and has no button
+     * (a viewer with no other tool, e.g. one that follows another). */
+    select?: boolean | "always";
     ruler?: boolean;
     zoom?: boolean;
     pan?: boolean;
@@ -298,8 +303,18 @@ export type VolumeViewerConfig = {
     /** Show / hide the box outline and the background color (3D tabs). */
     box?: boolean;
     background?: boolean;
+    /** The help button of the Slices (true). */
+    help?: boolean;
   };
   initialTool?: Mode;
+  /** A short note in the toolbar of the Slices, after its buttons: on one
+   * line, cut when it does not fit, whole in its tooltip. */
+  note?: string;
+  /** The section images (grey) in colors: `colors` (#rrggbb) from black to
+   * white, e.g. a score map whose slices have one grey scale. With `low`
+   * and `high` (the values of black and white) the scale is shown in the
+   * toolbar of the Slices, after its buttons, with its `label`. */
+  colorScale?: { colors: string[]; low?: number; high?: number; label?: string } | null;
   defaults?: VolumeViewerDefaults;
   /** Slices: show the slice of the position, not the nearest slice image
    * (false; needs the crops: the slices without an image are read by the
@@ -361,6 +376,9 @@ export type VolumeViewerProps = VolumeViewerConfig & {
   height?: "fill" | "window";
   /** Called when the user changes the position (click, slider, particle). */
   onSelect?: (p: Vec3) => void;
+  /** Slices: called with the window of the Z section (voxels) when the user
+   * zooms or moves the view (with linkedZoom). */
+  onZoomWindow?: (win: ZoomWindow) => void;
   /** Called with the mask options when they change (and once at first). */
   onMaskChange?: (mask: VolumeMaskState) => void;
   /** Contours and lamella borders drawn in the Slices tab (see
@@ -403,6 +421,9 @@ export type VolumeViewerHandle = {
   getPosition: () => Vec3;
   setPosition: (p: Partial<Vec3>) => void;
   setTool: (tool: Mode) => void;
+  /** Slices: show this window of the Z section (voxels), e.g. the one of
+   * another viewer of the same grid (see onZoomWindow). */
+  setZoomWindow: (win: ZoomWindow) => void;
 };
 
 const MODES: Exclude<Mode, null>[] = ["select", "ruler", "pan", "contour", "border", "move", "pick"];
@@ -430,6 +451,23 @@ const VOL_OPACITY = 0.52;
 const VOL_SHARE = 0.2;
 /** Distance (voxels) of the volume drawn near the planes. */
 const VOL_TOLERANCE = 20;
+/** The tables of an SVG feComponentTransfer that turns a grey image into
+ * these colors (#rrggbb, from black to white, at even steps; the values
+ * between them are interpolated). null with fewer than 2 valid colors. */
+function colorTables(colors: string[] | undefined): { r: string; g: string; b: string } | null {
+  const rgb = (colors ?? []).map((c) => /^#([0-9a-f]{6})$/i.exec(c.trim())?.[1]);
+  if (rgb.length < 2 || rgb.some((c) => !c)) return null;
+  const channel = (i: number) =>
+    rgb.map((c) => (parseInt(c!.slice(2 * i, 2 * i + 2), 16) / 255).toFixed(4)).join(" ");
+  return { r: channel(0), g: channel(1), b: channel(2) };
+}
+
+/** A value of a color scale: as short as it reads (0.22, 12, 1.5e-4). */
+function scaleValue(v: number): string {
+  const a = Math.abs(v);
+  return a !== 0 && (a < 0.01 || a >= 10000) ? v.toExponential(1) : String(Number(v.toFixed(2)));
+}
+
 /** Default sigma (voxels) of the low-pass filter of the sections. */
 const FILTER_SIGMA = 1.5;
 const MASK_COLOR = "#5fd38d";
@@ -656,8 +694,9 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       volume3d: Boolean(volume.density) && props.tabs?.volume3d !== false,
     };
     const toolsCfg = {
-      select: true, ruler: true, pan: true, particles: "auto" as boolean | "auto",
+      select: true as boolean | "always", ruler: true, pan: true, particles: "auto" as boolean | "auto",
       volume: true, invert: true, lines: true, crosshair: true, denoise: true, box: true, background: true,
+      help: true,
       slab: Boolean(props.everySlice), contrast: true,
       ...props.tools,
       // Only for a host that keeps the drawing
@@ -682,6 +721,8 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     const particles = hasParticles ? P : null;
     const hasTemplate = Boolean(hasParticles && P?.template?.faces?.length && vs?.x);
     const allowed = MODES.filter((t) => toolsCfg[t]);
+    // Select is the tool, with no button to leave it
+    const selectAlways = toolsCfg.select === "always";
 
     /* ---------- state ---------- */
     const [pos, setPosState] = useState<Vec3>(() => ({
@@ -743,8 +784,15 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     const shownTabs = (["slices", "view3d", "volume3d"] as VolumeViewerTab[]).filter((t) => tabsCfg[t]);
     const [tab, setTab] = useState<VolumeViewerTab>(() =>
       props.initialTab && tabsCfg[props.initialTab] ? props.initialTab : shownTabs[0] ?? "slices");
+    // The section images in colors (colorScale): an SVG filter of this viewer
+    const colorScale = props.colorScale ?? null;
+    const colorTable = useMemo(() => colorTables(colorScale?.colors), [colorScale?.colors]);
+    const colorFilterId = `vv-colors-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
     // Expanded over the whole browser window (not the Fullscreen API)
     const [full, setFull] = useState(false);
+    // Its container is (e.g. the pane of a table in full screen): the
+    // viewer takes all the room it is given there, with no size cap
+    const roomy = useContext(ViewerExpandedContext);
     const [built3d, setBuilt3d] = useState(tab === "view3d");
     const [builtIso, setBuiltIso] = useState(tab === "volume3d");
     // Timing of the density (debug line)
@@ -1010,16 +1058,34 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       setPos({ x: clampVox(dim, "x", P.x[i]), y: clampVox(dim, "y", P.y[i]), z: clampVox(dim, "z", P.z[i]) }, true);
     }, [P, dim, setPos]);
     const setTool = useCallback((t: Mode) => {
-      setMode((m) => (t && allowed.includes(t) && t !== m ? t : null));
+      setMode((m) => (t && allowed.includes(t) && t !== m ? t : selectAlways ? "select" : null));
       // allowed only changes with the config
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [allowed.join()]);
+    }, [allowed.join(), selectAlways]);
+
+    // A position from outside (the host, another viewer of a linked grid,
+    // the one this viewer had with another volume) is kept in the volume
+    const inVolume = useCallback((p: Partial<Vec3>): Partial<Vec3> => {
+      const q: Partial<Vec3> = {};
+      for (const a of AXES) {
+        const v = p[a];
+        if (typeof v === "number" && Number.isFinite(v)) q[a] = Math.max(0, Math.min(dim[a] - 1, v));
+      }
+      return q;
+    }, [dim]);
+    // Another volume in the same viewer (e.g. the next row of a table):
+    // the position stays, inside the new one
+    useEffect(() => {
+      const q = inVolume(posRef.current);
+      if (AXES.some((a) => q[a] !== posRef.current[a])) setPos(q, false);
+    }, [inVolume, setPos]);
 
     useImperativeHandle(ref, () => ({
       getPosition: () => ({ ...posRef.current }),
-      setPosition: (p) => setPos(p, false),
+      setPosition: (p) => setPos(inVolume(p), false),
       setTool,
-    }), [setPos, setTool]);
+      setZoomWindow: (win) => slicesRef.current?.setZoomWindow(win),
+    }), [setPos, setTool, inVolume]);
 
     // Iterations of the map (a Relion class at every iteration of its job):
     // played in the 3D volume (the other maps are loaded in the background,
@@ -1226,6 +1292,23 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
         return loader.image(c.image).then((image) => ({ image, x0: c.x0, y0: c.y0, w: c.w, h: c.h, binning: c.binning || 1 }));
       });
     }, [cropSrc, loader, volume.levels, keys]);
+    // The value of the voxel under the cross (when the host sends its
+    // request: e.g. the score, in a score map), once the position settles
+    const valueSrc = volume.value ?? null;
+    const [voxel, setVoxel] = useState<{ key: string; value: number | null } | null>(null);
+    const voxelKey = `${pos.x},${pos.y},${pos.z}`;
+    useEffect(() => {
+      if (!valueSrc) return undefined;
+      let alive = true;
+      const [x, y, z] = voxelKey.split(",").map(Number);
+      const t = window.setTimeout(() => {
+        loader.load<any>(valueSrc.path, { ...valueSrc.payload, x, y, z })
+          .then((res) => (res?.voxel ?? res)?.value)
+          .catch(() => null)
+          .then((v) => { if (alive) setVoxel({ key: voxelKey, value: typeof v === "number" ? v : null }); });
+      }, ZOOM_SETTLE_MS);
+      return () => { alive = false; window.clearTimeout(t); };
+    }, [valueSrc, loader, voxelKey]);
     // Denoise: Gaussian low-pass of the sections (Slices and 3D planes)
     const [filterOn, setFilterOn] = useState(Boolean(defaults.denoise?.on));
     const [filterSigma, setFilterSigma] = useState(defaults.denoise?.sigma || FILTER_SIGMA);
@@ -1453,7 +1536,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     // Screen px per voxel of the sections
     const scale = useMemo(() => {
       const availW = Math.max(60, box.width - 40);
-      const cap = full ? Infinity : viewSize / Math.max(X, Y);
+      const cap = full || roomy ? Infinity : viewSize / Math.max(X, Y);
       // The Y and Z sections, or the Z section under the smallest zoom view
       // when the Y section (as high as the volume is thick) is lower than it.
       // In a very short container the sections keep a usable size (the
@@ -1466,7 +1549,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       return Math.max(0.05, Math.min(cap, byHeight, byWidth));
       // avail reads box and extra
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [box, full, viewSize, X, Y, Z, extra.slices, zoomNeed, zoomCorner]);
+    }, [box, full, roomy, viewSize, X, Y, Z, extra.slices, zoomNeed, zoomCorner]);
     // 3D planes: the scene and its controls beside it. As expanded, the
     // scene takes all the room (no height cap, up to 1.4 times as wide as
     // high), as the Slices do
@@ -1645,6 +1728,9 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
     // The shown mask's name (e.g. the mask file), after the position
     const maskNote = maskCfg?.label && maskOpts.show
       ? <> &nbsp;·&nbsp; <b>Mask</b> {maskCfg.label}</> : null;
+    // The value under the cross (e.g. the score of a score map), after the position
+    const valueNote = valueSrc && voxel && voxel.key === voxelKey && voxel.value != null
+      ? <> &nbsp;·&nbsp; <b>{valueSrc.label || "Value"}</b> {Number(voxel.value.toPrecision(4))}</> : null;
     // The mask drawing tools: what is drawn, and the hints (smaller, on one line)
     const hint = (text: string) => <span className={styles.outHint}>{text}</span>;
     if (mode === "contour" && props.onDrawing) {
@@ -1665,9 +1751,9 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       readout = meas.length ? <><b>Length</b> {meas[meas.length - 1]}</> : "Ruler: click two points to measure";
     } else if (sel >= 0 && P) {
       const setLabel = sets ? sets.sets[sets.set[sel]]?.label : null;
-      readout = <><b>Particle {sel + 1}/{nPart}</b> ({P.x[sel]}, {P.y[sel]}, {P.z[sel]}){setLabel ? <> · {setLabel}</> : null}</>;
+      readout = <><b>Particle {sel + 1}/{nPart}</b> ({P.x[sel]}, {P.y[sel]}, {P.z[sel]}){setLabel ? <> · {setLabel}</> : null}{valueNote}</>;
     } else if (mode === "select") {
-      readout = <><b>X</b> {pos.x} <b>Y</b> {pos.y} <b>Z</b> {pos.z} &nbsp;·&nbsp; {scaleText(vs)}{maskNote}</>;
+      readout = <><b>X</b> {pos.x} <b>Y</b> {pos.y} <b>Z</b> {pos.z} &nbsp;·&nbsp; {scaleText(vs)}{valueNote}{maskNote}</>;
     } else {
       readout = <>{scaleText(vs)}{maskNote}</>;
     }
@@ -1844,7 +1930,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       </span>
     );
     const modeButton = (t: Exclude<Mode, null>, title: string, icon: ReactNode) =>
-      toolsCfg[t] && <ToolButton title={title} active={mode === t} onClick={() => setTool(t)}>{icon}</ToolButton>;
+      toolsCfg[t] && !(t === "select" && selectAlways) && <ToolButton title={title} active={mode === t} onClick={() => setTool(t)}>{icon}</ToolButton>;
 
     // The Move tool of the 3D planes is no tool on the sections
     const sliceMode: Mode = mode === "pan" ? null : mode;
@@ -1936,7 +2022,21 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
             <Undo2 size={16} />
           </ToolButton>
         )}
-        {sliceHelp}
+        {toolsCfg.help && sliceHelp}
+        {colorTable && colorScale ? (
+          <span className={styles.colorScale}
+                title={`${colorScale.label ?? "Values"}: the colors of the slices`
+                  + (colorScale.low !== undefined && colorScale.high !== undefined
+                    ? `, from ${scaleValue(colorScale.low)} (and under) to ${scaleValue(colorScale.high)} (and over)`
+                    : "")}>
+            {colorScale.label ? <span>{colorScale.label}</span> : null}
+            {colorScale.low !== undefined ? <span>{scaleValue(colorScale.low)}</span> : null}
+            <span className={styles.colorBar}
+                  style={{ backgroundImage: `linear-gradient(to right, ${colorScale.colors.join(", ")})` }} />
+            {colorScale.high !== undefined ? <span>{scaleValue(colorScale.high)}</span> : null}
+          </span>
+        ) : null}
+        {props.note ? <span className={styles.toolbarNote} title={props.note}>{props.note}</span> : null}
       </div>
     );
     const view3dToolbar = (
@@ -2069,13 +2169,30 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       toolsCfg.contrast && contrast !== 1 ? `contrast(${contrast})` : "",
       toolsCfg.contrast && brightness !== 1 ? `brightness(${brightness})` : "",
       inverted ? "invert(1)" : "",
+      // The colors last: of the grey values as they are shown
+      colorTable ? `url(#${colorFilterId})` : "",
     ].filter(Boolean).join(" ");
     const rootClass = full ? `${styles.root} ${styles.full}` : styles.root;
     const TAB_LABELS: Record<VolumeViewerTab, string> = { slices: "Slices", view3d: "3D planes", volume3d: "3D volume" };
     const tabs = shownTabs.map((t) => [t, TAB_LABELS[t]] as const);
 
     return (
-      <div ref={rootRef} className={rootClass} style={fillHeight && !full ? { height: "100%" } : undefined}>
+      <div ref={rootRef} className={rootClass} style={fillHeight && !full ? { height: "100%" } : undefined}
+           // Esc is for this viewer first (see the effect above): a container in full screen waits
+           {...(full || panelOpen || maskOpen || resOpen || overlaysOpen || displayOpen || helpOpen
+             ? { [ESCAPE_OWNER_ATTR]: "" } : {})}>
+        {colorTable && (
+          // The colors of the section images (the last step of their CSS filter)
+          <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden>
+            <filter id={colorFilterId} colorInterpolationFilters="sRGB">
+              <feComponentTransfer>
+                <feFuncR type="table" tableValues={colorTable.r} />
+                <feFuncG type="table" tableValues={colorTable.g} />
+                <feFuncB type="table" tableValues={colorTable.b} />
+              </feComponentTransfer>
+            </filter>
+          </svg>
+        )}
         {info && <p className={styles.info}>{info}</p>}
         <div className={styles.head}>
           {tabs.length > 1 ? (
@@ -2087,7 +2204,13 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
                 </button>
               ))}
             </div>
-          ) : <div style={{ flex: 1 }} />}
+          ) : (
+            // One tab: no tabs, in the room they take (viewers side by side
+            // are as high with them as without)
+            <div className={styles.tabs} style={{ visibility: "hidden" }} aria-hidden>
+              <button type="button" tabIndex={-1} disabled>&nbsp;</button>
+            </div>
+          )}
           <button type="button" className={styles.fullBtn}
                   title={full ? "Back to the page (Esc)" : "Expand to the browser window"}
                   onClick={toggleFull}>
@@ -2132,6 +2255,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
               setColors={colorSets}
               setShown={shownSets}
               inverted={inverted}
+              colorFilter={colorTable ? `url(#${colorFilterId})` : undefined}
               rulers={rulers}
               mask={sliceMask}
               margin={boxMargin}
@@ -2148,6 +2272,7 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
               everySlice={Boolean(props.everySlice)}
               slab={hasSlab ? slab : 1}
               linkedZoom={props.linkedZoom ?? true}
+              onZoomWindow={props.onZoomWindow}
               wheelZoom={props.wheelZoom ?? true}
               contrast={toolsCfg.contrast ? contrast : 1}
               brightness={toolsCfg.contrast ? brightness : 1}

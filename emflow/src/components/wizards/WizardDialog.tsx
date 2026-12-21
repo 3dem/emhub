@@ -22,6 +22,7 @@ import PyTomTemplateWizard from "./PyTomTemplateWizard";
 import GeometryMaskWizard from "./GeometryMaskWizard";
 import MaskDrawWizard from "./MaskDrawWizard";
 import ManualPickWizard from "./ManualPickWizard";
+import ExtractCoordinatesWizard from "./ExtractCoordinatesWizard";
 
 export type WizardComponentProps = {
   inputs: Record<string, any>;
@@ -45,11 +46,13 @@ const WIZARD_COMPONENTS: Record<string, (props: WizardComponentProps) => JSX.Ele
   GeometryMaskWizard,
   MaskDrawWizard,
   ManualPickWizard,
+  ExtractCoordinatesWizard,
 };
 // Wider dialogs (md by default)
 const WIZARD_WIDTHS: Record<string, "md" | "lg" | "xl"> = { VolumeMaskWizard: "lg", MaskCreateWizard: "xl", PyTomTemplateWizard: "xl",
                                                          GeometryMaskWizard: "xl", MaskDrawWizard: "xl",
-                                                         ManualPickWizard: "xl" };
+                                                         ManualPickWizard: "xl",
+                                                         ExtractCoordinatesWizard: "xl" };
 
 type WizardDialogProps = {
   wizard: WizardOpenResult | null;
@@ -58,9 +61,12 @@ type WizardDialogProps = {
   onApply: (outputs: Record<string, any>) => Promise<string[] | void>;
   // svc.previewWizard for the open wizard (passed to its component)
   onPreview?: (outputs: Record<string, any>) => Promise<WizardPreviewResult>;
+  // Text of the OK button ("OK"): e.g. "Launch job" for a wizard opened
+  // from a table, that launches a job with its values
+  okLabel?: string;
 };
 
-export default function WizardDialog({ wizard, onClose, onApply, onPreview }: WizardDialogProps) {
+export default function WizardDialog({ wizard, onClose, onApply, onPreview, okLabel }: WizardDialogProps) {
   const [outputs, setOutputs] = useState<Record<string, any>>({});
   const [errors, setErrors] = useState<string[]>([]);
   const [applying, setApplying] = useState(false);
@@ -124,7 +130,7 @@ export default function WizardDialog({ wizard, onClose, onApply, onPreview }: Wi
           startIcon={applying ? <CircularProgress size={16} color="inherit" /> : undefined}
           sx={{ textTransform: "none" }}
         >
-          OK
+          {okLabel || "OK"}
         </Button>
       </DialogActions>
     </Dialog>

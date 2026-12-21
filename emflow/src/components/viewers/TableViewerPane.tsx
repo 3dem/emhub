@@ -19,7 +19,10 @@ import {
     Tooltip,
     Typography,
 } from "@mui/material";
-import { ChevronDown, ChevronRight, LayoutGrid, MoreHorizontal, Search, Table2 } from "lucide-react";
+import {
+    ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, Maximize, Minimize, MoreHorizontal, Search, Table2,
+} from "lucide-react";
+import { ESCAPE_OWNER_ATTR, ViewerExpandedContext } from "./ViewerExpandedContext";
 import { useProjectRefresh } from "@/context/ProjectRefreshContext";
 import { TableValuesContext } from "./TableValuesContext";
 import {
@@ -43,6 +46,7 @@ import type {
     TableViewerGridSlot,
     TableViewerInitialAction,
     TableViewerVariantData,
+    WizardOpenResult,
 } from "@/services/ProjectService";
 import {
     getTableViewerActionIcon,
@@ -61,6 +65,7 @@ import TableViewerContent, {
 } from "./TableViewerContent";
 import { useProjectService } from "@/ProjectServiceContext";
 import toast from "react-hot-toast";
+import WizardDialog from "@/components/wizards/WizardDialog";
 
 type TableViewerPaneProps = {
     context: TableViewerContext;
@@ -72,7 +77,12 @@ type TableViewerPaneProps = {
     /** Shows another table in the place of this one (TableViewerData.links
      * and the actions with a `link`); without it the links are not shown
      * and those actions show their pane. */
-    onLink?: (view: TableViewerVariantData) => void;
+    onLink?: (view: TableViewerVariantData, edits?: TableViewerEdit[]) => void;
+    /** The unsaved edits of the table this one was linked from: those of
+     * the cells this table has too (see carriedEdits) are its edits at
+     * first, e.g. the tomograms unchecked in the Analyze Results of a
+     * picking job stay unchecked in its coordinates table, and back. */
+    initialEdits?: TableViewerEdit[];
     /** Gallery view settings (TableViewerData.gallery), kept by the host
      * across versions of the table; the pane keeps its own if omitted. */
     galleryState?: GalleryViewState;
@@ -183,11 +193,35 @@ function findInitialAction(
     return action ? { row, action, columnId, cellContext } : null;
 }
 
+/** The edits of another table (the one this was linked from) that are also
+ * edits of this one: of a row with the same id and a boolean edit, not
+ * disabled, in the same column, with another value than the cell's. */
+function carriedEdits(
+    table: TableViewerData,
+    edits: TableViewerEdit[] | undefined,
+): Record<string, TableViewerEdit> {
+    const carried: Record<string, TableViewerEdit> = {};
+    for (const e of edits ?? []) {
+        if (e.parentRowId !== undefined || e.childrenId !== undefined) continue;
+        const row = table.rows.find((r) => String(r.id) === String(e.rowId));
+        const cellEdit = row?.cellContexts?.[e.columnId]?.edit;
+        if (!row || cellEdit?.type !== "boolean" || cellEdit.disabled || cellEdit.selectAll) continue;
+        const original = cellEdit.checked !== undefined ? cellEdit.checked : Boolean(row.cells[e.columnId]);
+        if (Boolean(e.value) === original) continue;
+        // As buildEditKey of the pane, for a row of the table itself
+        carried[["root", "root", String(row.id), e.columnId].join("|")] = {
+            rowId: row.id, columnId: e.columnId, field: cellEdit.field, value: Boolean(e.value),
+        };
+    }
+    return carried;
+}
+
 export default function TableViewerPane({
     context,
     table,
     onVariant,
     onLink,
+    initialEdits,
     galleryState: givenGalleryState,
     onGalleryStateChange,
 }: TableViewerPaneProps) {
@@ -229,7 +263,9 @@ export default function TableViewerPane({
         try {
             const decision = await svc.resolveViewerLink(context, target);
             if (decision?.handled && decision.viewer === "table") {
-                onLink({ context: decision.context, table: decision.table });
+                // With the unsaved edits: the new table keeps those of
+                // the cells it has too
+                onLink({ context: decision.context, table: decision.table }, draftEditList);
             } else {
                 throw new Error(`The host cannot show ${label}.`);
             }
@@ -267,13 +303,15 @@ export default function TableViewerPane({
     // Kept across rows, so the same grid pane stays expanded
     const [gridExpandedSlot, setGridExpandedSlot] =
         useState<TableViewerGridSlot | null>(null);
+    // ... and the optional cells opened (e.g. the score map of a tomogram)
+    const [gridOpenSlots, setGridOpenSlots] = useState<TableViewerGridSlot[]>([]);
     // The viewer being resolved; only the last request updates the pane
     const [paneLoading, setPaneLoading] = useState(false);
     const paneRequestRef = useRef(0);
 
     const [draftEdits, setDraftEdits] = useState<
         Record<string, TableViewerEdit>
-    >({});
+    >(() => carriedEdits(table, initialEdits));
 
     const [
         editActionBusyId,
@@ -603,8 +641,124 @@ export default function TableViewerPane({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [table]);
 
+    // The viewer over the whole browser window (all its cells, e.g. a
+    // tomogram and its score map side by side), with the previous and the
+    // next row from there
+    const [paneFull, setPaneFull] = useState(false);
+    useEffect(() => {
+        if (!paneFull) return undefined;
+        // Captured: Esc leaves the full screen and does not reach a dialog
+        // around it; an expanded viewer or an open panel inside takes it first
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== "Escape" || document.querySelector(`[${ESCAPE_OWNER_ATTR}]`)) return;
+            e.stopPropagation();
+            e.preventDefault();
+            setPaneFull(false);
+        };
+        document.addEventListener("keydown", onKey, true);
+        return () => document.removeEventListener("keydown", onKey, true);
+    }, [paneFull]);
+    // The rows before and after the one of the viewer, as the table shows
+    // them (search, sort), that have its action
+    const paneSteps = (() => {
+        if (!activePane?.row) return null;
+        const { action, columnId, row } = activePane;
+        const index = filteredRows.findIndex((r) => r.id === row.id);
+        if (index < 0) return null;
+        const find = (step: 1 | -1) => {
+            for (let j = index + step; j >= 0 && j < filteredRows.length; j += step) {
+                const found = findInitialAction(table, {
+                    rowId: filteredRows[j].id, actionId: action.id, columnId });
+                if (found) return found;
+            }
+            return null;
+        };
+        return { index, total: filteredRows.length, previous: find(-1), next: find(1) };
+    })();
+    const stepPane = (found: NonNullable<ReturnType<typeof findInitialAction>> | null) => {
+        if (!found) return;
+        setSelectedRowId(found.row.id);
+        void handleAction(found.action, found.row, found.columnId, found.cellContext);
+    };
+
+    // The open wizard of an edit action with one (TableViewerEditAction.wizard)
+    const [editWizard, setEditWizard] = useState<{
+        action: TableViewerEditAction;
+        wizard: WizardOpenResult;
+        // Those of the action, with the rows left checked (selectionParam)
+        params: Record<string, any>;
+    } | null>(null);
+
+    // The params a wizard is opened with: those of the action and, with
+    // rows unchecked in the selection column, the ids of the others
+    // (wizard.selectionParam). null (and a message) with no row checked
+    const editWizardParams = (
+        spec: NonNullable<TableViewerEditAction["wizard"]>,
+    ): Record<string, any> | null => {
+        const params = { ...(spec.params ?? {}) } as Record<string, any>;
+        if (!spec.selectionParam || !selectionColumnId) return params;
+        const rows = selectAllTargets(selectionColumnId);
+        const checked = rows.filter((row) => getEditableBooleanValue(row, selectionColumnId));
+        if (rows.length > 0 && checked.length === 0) {
+            toast.error("Select at least one row.");
+            return null;
+        }
+        if (checked.length < rows.length)
+            params[spec.selectionParam] = checked.map((row) => String(row.id)).join(" ");
+        return params;
+    };
+
+    // An action with a wizard: the wizard of the form of a new job is opened
+    // with the params of the action; its OK runs the action with the params
+    // the wizard returns over them (e.g. the host launches the job)
+    const openEditWizard = async (action: TableViewerEditAction) => {
+        const spec = action.wizard;
+        if (!spec || action.disabled || editActionBusyId !== null) return;
+        if (!svc.openWizard || !svc.applyWizard) {
+            toast.error("The host has no wizards.");
+            return;
+        }
+        const params = editWizardParams(spec);
+        if (!params) return;
+        setEditActionBusyId(action.id);
+        try {
+            const res = await svc.openWizard(
+                context.projectId, null, spec.jobType, spec.wizardId, params,
+            );
+            if (res?.errors?.length) throw new Error(res.errors.join("\n"));
+            setEditWizard({ action, wizard: { ...res, id: res?.id ?? spec.wizardId }, params });
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "The wizard could not be opened.");
+        } finally {
+            setEditActionBusyId(null);
+        }
+    };
+
+    const previewEditWizard = svc.previewWizard && editWizard?.action.wizard
+        ? (outputs: Record<string, any>) => {
+            const spec = editWizard.action.wizard!;
+            return svc.previewWizard!(
+                context.projectId, null, spec.jobType, spec.wizardId,
+                editWizard.params, outputs);
+        }
+        : undefined;
+
+    const applyEditWizard = async (outputs: Record<string, any>): Promise<string[] | void> => {
+        const spec = editWizard?.action.wizard;
+        if (!editWizard || !spec || !svc.applyWizard) return;
+        const params = editWizard.params;
+        const res = await svc.applyWizard(
+            context.projectId, null, spec.jobType, spec.wizardId, params, outputs);
+        if (res?.errors?.length) return res.errors;
+        (res?.warnings ?? []).forEach((w) => toast(w, { icon: "⚠️", duration: 8000 }));
+        const action = editWizard.action;
+        setEditWizard(null);
+        await handleEditAction(action, { ...params, ...(res?.params ?? {}) });
+    };
+
     const handleEditAction = async (
         action: TableViewerEditAction,
+        params?: Record<string, unknown>,
     ) => {
         if (
             action.disabled ||
@@ -635,6 +789,8 @@ export default function TableViewerPane({
 
                             edits:
                                 draftEditList,
+
+                            ...(params ? { params } : {}),
                         },
                     );
 
@@ -1662,6 +1818,7 @@ export default function TableViewerPane({
 
     return (
         <TableValuesContext.Provider value={variants?.template ? applyPaneValues : null}>
+        <ViewerExpandedContext.Provider value={paneFull}>
         <Box
             sx={{
                 display: "grid",
@@ -1696,7 +1853,13 @@ export default function TableViewerPane({
                         minHeight: 58,
                         display: "flex",
                         alignItems: "center",
-                        gap: 1.25,
+                        // The search field gives its width first; then, on
+                        // a second line what does not fit (a link, the
+                        // changes and several actions in a narrow table),
+                        // not over the viewer beside
+                        flexWrap: "wrap",
+                        columnGap: 1,
+                        rowGap: 0.75,
                         borderBottom:
                             "1px solid var(--emf-gray-200)",
                         background:
@@ -1713,8 +1876,11 @@ export default function TableViewerPane({
                         }
                         placeholder="Search..."
                         sx={{
-                            flex: "0 1 240px",
-                            minWidth: 110,
+                            // Wide when there is room (before the spacer
+                            // of the toolbar), narrow before anything wraps
+                            flex: "1000 1 72px",
+                            minWidth: 72,
+                            maxWidth: 240,
                             "& .MuiOutlinedInput-root": {
                                 height: 34,
                                 borderRadius: 2,
@@ -1868,9 +2034,11 @@ export default function TableViewerPane({
                         </Typography>
                     )}
 
+                    {/* Spacer (without a gap of its own) */}
                     <Box
                         sx={{
                             flex: 1,
+                            ml: -1,
                         }}
                     />
 
@@ -1991,9 +2159,11 @@ export default function TableViewerPane({
                                                 anchor: event.currentTarget,
                                                 action,
                                             })
-                                            : void handleEditAction(
-                                                action,
-                                            )
+                                            : action.wizard
+                                                ? void openEditWizard(action)
+                                                : void handleEditAction(
+                                                    action,
+                                                )
                                     }
                                     sx={{
                                         height: 32,
@@ -2053,25 +2223,41 @@ export default function TableViewerPane({
                         open={Boolean(editMenu)}
                         onClose={() => setEditMenu(null)}
                     >
-                        {(editMenu?.action.options ?? []).map((option) => (
-                            <MenuItem
-                                key={option.id}
-                                title={option.title}
-                                sx={{ fontSize: "0.76rem" }}
-                                onClick={() => {
-                                    const action = editMenu!.action;
-                                    setEditMenu(null);
-                                    void handleEditAction({
-                                        ...action,
-                                        id: option.id,
-                                        label: option.label,
-                                        options: undefined,
-                                    });
-                                }}
-                            >
-                                {option.label}
-                            </MenuItem>
-                        ))}
+                        {(editMenu?.action.options ?? []).map((option) => {
+                            // An option that needs changes (e.g. rows
+                            // unchecked) is greyed without them; its tooltip
+                            // is on the item around it (a disabled item has
+                            // no pointer events)
+                            const off = Boolean(option.disabled)
+                                || (Boolean(option.requiresChanges) && draftEditList.length === 0);
+                            return (
+                                <Box key={option.id} component="li" title={option.title}
+                                     sx={{ listStyle: "none" }}>
+                                    <MenuItem
+                                        component="div"
+                                        disabled={off}
+                                        sx={{ fontSize: "0.76rem" }}
+                                        onClick={() => {
+                                            const action: TableViewerEditAction = {
+                                                ...editMenu!.action,
+                                                id: option.id,
+                                                label: option.label,
+                                                title: option.title,
+                                                disabled: option.disabled,
+                                                requiresChanges: option.requiresChanges,
+                                                wizard: option.wizard,
+                                                options: undefined,
+                                            };
+                                            setEditMenu(null);
+                                            if (action.wizard) void openEditWizard(action);
+                                            else void handleEditAction(action);
+                                        }}
+                                    >
+                                        {option.label}
+                                    </MenuItem>
+                                </Box>
+                            );
+                        })}
                     </Menu>
 
                 </Box>
@@ -2105,7 +2291,11 @@ export default function TableViewerPane({
                         stickyHeader
                         size="small"
                         sx={{
-                            minWidth: 620,
+                            // The columns with a width keep it: the others
+                            // (they share what is left) are never squeezed
+                            // out by them, the table scrolls instead
+                            minWidth: Math.max(620, 34 + table.columns.reduce(
+                                (sum, c) => sum + (typeof c.width === "number" ? c.width : 64), 0)),
                             tableLayout: "fixed",
                         }}
                     >
@@ -2712,6 +2902,11 @@ export default function TableViewerPane({
                     display: "flex",
                     flexDirection: "column",
                     backgroundColor: "var(--emf-slate-50)",
+                    // Full screen: over the whole browser window (as an
+                    // expanded VolumeViewer, just under it)
+                    ...(paneFull
+                        ? { position: "fixed", inset: 0, zIndex: 2999 }
+                        : {}),
                 }}
             >
                 <Box
@@ -2731,6 +2926,11 @@ export default function TableViewerPane({
                 >
                     <Typography
                         sx={{
+                            flex: 1,
+                            minWidth: 0,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
                             fontSize: "0.78rem",
                             fontWeight: 700,
                             color: "var(--emf-slate-700)",
@@ -2740,6 +2940,61 @@ export default function TableViewerPane({
                             ? activePane.content.title ?? activePane.action.label
                             : "Viewer"}
                     </Typography>
+                    {/* The previous / next row in the same viewer, and the
+                        viewer over the whole window */}
+                    {activePane?.kind === "action" && paneSteps && (paneSteps.previous || paneSteps.next) ? (
+                        <Box sx={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
+                            <Tooltip title={paneSteps.previous ? `Previous: ${String(paneSteps.previous.row.id)}` : ""}>
+                                <span>
+                                    <IconButton
+                                        size="small"
+                                        aria-label="Previous row"
+                                        disabled={!paneSteps.previous || paneLoading}
+                                        onClick={() => stepPane(paneSteps.previous)}
+                                        sx={{ color: "var(--emf-slate-600)" }}
+                                    >
+                                        <ChevronLeft size={18} />
+                                    </IconButton>
+                                </span>
+                            </Tooltip>
+                            <Typography
+                                sx={{
+                                    fontSize: "0.72rem",
+                                    color: "var(--emf-slate-500)",
+                                    fontVariantNumeric: "tabular-nums",
+                                    whiteSpace: "nowrap",
+                                }}
+                            >
+                                {paneSteps.index + 1} / {paneSteps.total}
+                            </Typography>
+                            <Tooltip title={paneSteps.next ? `Next: ${String(paneSteps.next.row.id)}` : ""}>
+                                <span>
+                                    <IconButton
+                                        size="small"
+                                        aria-label="Next row"
+                                        disabled={!paneSteps.next || paneLoading}
+                                        onClick={() => stepPane(paneSteps.next)}
+                                        sx={{ color: "var(--emf-slate-600)" }}
+                                    >
+                                        <ChevronRight size={18} />
+                                    </IconButton>
+                                </span>
+                            </Tooltip>
+                        </Box>
+                    ) : null}
+                    {activePane?.kind === "action" ? (
+                        <Tooltip title={paneFull ? "Back to the table (Esc)" : "Expand to the browser window"}>
+                            <IconButton
+                                size="small"
+                                aria-label={paneFull ? "Back to the table" : "Expand to the browser window"}
+                                onClick={() => setPaneFull((v) => !v)}
+                                sx={{ flexShrink: 0, color: "var(--emf-slate-600)" }}
+                            >
+                                {/* The icons of the same button of the volume viewer */}
+                                {paneFull ? <Minimize size={16} /> : <Maximize size={16} />}
+                            </IconButton>
+                        </Tooltip>
+                    ) : null}
 
                 </Box>
 
@@ -2759,6 +3014,8 @@ export default function TableViewerPane({
                                 content={activePane.content}
                                 expandedSlot={gridExpandedSlot}
                                 onExpandedSlotChange={setGridExpandedSlot}
+                                openSlots={gridOpenSlots}
+                                onOpenSlotsChange={setGridOpenSlots}
                             />
                         ) : isGenericTableViewerContent(activePane.content) ? (
                             <TableViewerContent
@@ -2931,7 +3188,17 @@ export default function TableViewerPane({
                 onClose={() => setSelectionMenu(null)}
                 onCommand={handleSelectionCommand}
             />
+
+            {/* Wizard of an edit action (its OK runs the action) */}
+            <WizardDialog
+                wizard={editWizard?.wizard ?? null}
+                onClose={() => setEditWizard(null)}
+                onApply={applyEditWizard}
+                onPreview={previewEditWizard}
+                okLabel={editWizard?.action.wizard?.okLabel ?? "Launch job"}
+            />
         </Box >
+        </ViewerExpandedContext.Provider>
         </TableValuesContext.Provider>
     );
 }

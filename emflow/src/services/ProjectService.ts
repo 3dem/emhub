@@ -252,6 +252,15 @@ export type TableViewerAction = {
   link?: TableViewerLinkTarget;
 };
 
+/** Colors of the values of a volume shown as grey slices (see
+ * TableViewerImageSliderContent.colorScale). */
+export type VolumeColorScale = {
+  colors: string[];
+  low?: number;
+  high?: number;
+  label?: string;
+};
+
 export type TableViewerEditAction = {
   id: string;
   label: string;
@@ -261,8 +270,42 @@ export type TableViewerEditAction = {
   /** Tooltip of the button. */
   title?: string;
   /** A button with a menu: each option is run as its own action (its id),
-   * e.g. "Apply masks" with keep in / keep outside. */
-  options?: { id: string; label: string; title?: string }[];
+   * e.g. "Apply masks" with keep in / keep outside, or "Create subset" with
+   * the rows left checked (`requiresChanges`) / with another cut-off (its
+   * own `wizard`). */
+  options?: TableViewerEditActionOption[];
+  /** The action first opens a wizard of the form of a new job (openWizard
+   * with these params, as the unsaved values of its form); with OK the
+   * action is run with `params`: these ones and, over them, those the
+   * wizard returns (applyWizard). E.g. the coordinates of a picking job
+   * with another cut-off: the host launches the job with them. */
+  wizard?: TableViewerEditActionWizard;
+};
+
+export type TableViewerEditActionWizard = {
+  /** Job type of the form (protocolClassName of openWizard). */
+  jobType: string;
+  wizardId: string;
+  params?: Record<string, unknown>;
+  /** Text of the OK button of the wizard ("Launch job"). */
+  okLabel?: string;
+  /** With rows unchecked in the selection column of the table (its first
+   * boolean edit column, e.g. "Selected"): the param that gets the ids of
+   * the rows left checked, with spaces between them, for the wizard (it
+   * shows only those) and for the action (in its `params`). Not set with
+   * every row checked. */
+  selectionParam?: string;
+};
+
+/** An option of the menu of an edit action: run as an action of its own. */
+export type TableViewerEditActionOption = {
+  id: string;
+  label: string;
+  title?: string;
+  disabled?: boolean;
+  /** Only with cells changed (e.g. rows unchecked). */
+  requiresChanges?: boolean;
+  wizard?: TableViewerEditActionWizard;
 };
 
 export type TableViewerEdit = {
@@ -280,6 +323,9 @@ export type TableViewerEdit = {
 export type TableViewerEditActionRequest = {
   actionId: string;
   edits: TableViewerEdit[];
+  /** Of an action with a wizard: the params of the job (see
+   * TableViewerEditAction.wizard). */
+  params?: Record<string, unknown>;
 };
 
 export type TableViewerEditActionResult = {
@@ -552,6 +598,26 @@ export type TableViewerGridContent = {
   layout: TableViewerGridLayout;
   /** Cell title defaults to the content title. */
   cells: Partial<Record<TableViewerGridSlot, TableViewerPaneContent>>;
+  /** The volume viewers of the cells show the same place (volumes on the
+   * same grid, e.g. a tomogram and the score map of its picking): the
+   * position chosen in one, and the zoom and place of its slices, are set
+   * in the others. */
+  linked?: boolean;
+  /** Cells shown only when the user asks for them: a button with `label`
+   * (e.g. "Open score map") in the header of the first cell opens the
+   * cell, whose content is loaded then from `source` (a request that
+   * answers a pane content, or `{paneContent}`); the cell has a button to
+   * close it. Until then the grid has the other cells only (layouts "cols"
+   * and "rows"; in the others its place stays empty). A cell stays open
+   * for the next rows of the table. */
+  optional?: Partial<Record<TableViewerGridSlot, TableViewerGridOptionalCell>>;
+};
+
+export type TableViewerGridOptionalCell = {
+  label: string;
+  /** Title of the cell (the one of its content by default). */
+  title?: string;
+  source: { path: string; payload?: unknown };
 };
 
 export type TableViewerImageSliderAxis = {
@@ -577,6 +643,21 @@ export type TableViewerImageSliderContent = {
   dimensions?: [number, number, number];
   /** Å per voxel of a volume ([x, y, z] or a single number); needed for correct measurements. */
   voxelSize?: number | number[] | null;
+  /** A short note about the volume, on
+   * one line: in the toolbar of the Slices of the volume viewer, after its
+   * buttons (after the dimensions, in a plain slider). Cut when it does not
+   * fit, whole in its tooltip. */
+  note?: string;
+  /** The slices (grey images, e.g. with one grey scale for the whole volume)
+   * are shown in colors: `colors` (CSS #rrggbb) from black to white. With
+   * `low` and `high` (the values of black and white) and `label`, the
+   * volume viewer shows the scale in the toolbar of its Slices (e.g. the
+   * scores of a score map). */
+  colorScale?: VolumeColorScale | null;
+  /** Request of the value of a voxel, `{path, payload, label}` (the viewer
+   * adds x, y, z; answers `{voxel: {value}}`): VolumeViewer shows the value
+   * under its cross with the label (e.g. "Score"). */
+  value?: { path: string; payload?: Record<string, unknown>; label?: string } | null;
   /** VolumeViewer config (tabs, initialTab, tools, initialTool, defaults,
    * viewSize), see VolumeViewerConfig in components/viewers/VolumeViewer.tsx. */
   viewerConfig?: Record<string, unknown>;

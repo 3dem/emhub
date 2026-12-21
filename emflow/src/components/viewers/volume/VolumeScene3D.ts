@@ -7,8 +7,9 @@
 // voxels, from the binned density grid when the host sends one).
 // Renders on demand (no animation loop).
 // The world is the voxel space, as it is in the file (right handed, as in
-// ChimeraX): nothing is mirrored. The camera starts with y up, as the
-// slices are shown (see Trackball.reset).
+// ChimeraX): nothing is mirrored. The camera starts in front of the volume
+// and above it, with z up and the whole box in the view (see
+// Trackball.reset and reset below).
 import * as THREE from "three";
 import { templateMesh, type ParticleTemplate } from "./templateSurface";
 import { Trackball } from "./trackball";
@@ -336,11 +337,22 @@ export class VolumeScene3D {
     this.render();
   }
 
-  /** Back to the initial oblique view. */
+  /** Back to the first view: from the front and above, the whole box in
+   * the view (Trackball.reset). */
   reset() {
     const { x: X, y: Y, z: Z } = this.o.dim;
-    // Start from an oblique view; from here the rotation is unrestricted
-    this.ball.reset(new THREE.Vector3(X / 2, Y / 2, Z / 2), 2.3 * Math.max(X, Y, Z));
+    // From here the rotation is unrestricted
+    this.ball.reset(new THREE.Vector3(X / 2, Y / 2, Z / 2), 1);
+    // The distance at which the eight corners of the box are in the view,
+    // with a margin (the camera looks down its -z from that distance)
+    const toCamera = this.ball.quat.clone().invert();
+    const t = Math.tan((this.camera.fov * Math.PI) / 360), aspect = this.camera.aspect || 1;
+    let radius = 0;
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+      const p = new THREE.Vector3((sx * X) / 2, (sy * Y) / 2, (sz * Z) / 2).applyQuaternion(toCamera);
+      radius = Math.max(radius, p.z + Math.abs(p.y) / t, p.z + Math.abs(p.x) / (t * aspect));
+    }
+    this.ball.radius = 1.08 * radius;
     this.render();
   }
 

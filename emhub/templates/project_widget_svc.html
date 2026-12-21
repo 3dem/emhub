@@ -356,6 +356,13 @@ var TABLE_MERGE_SETS_ACTION = 'merge-sets';
 // outside of them
 var TABLE_APPLY_MASK_ACTION = 'apply-mask';
 var TABLE_APPLY_MASK_INVERT_ACTION = 'apply-mask-invert';
+// Edit action of the TomoCoordinates table of a template matching job (an
+// option of its 'Create subset' menu, see picking_scores.SUBSET_MENU): emflow
+// opens the wizard of emw-extract-coordinates (the option's `wizard`) for the
+// tomograms left checked and sends its values (request.params); an
+// emw-extract-coordinates job is launched with them (after a subset with
+// those tomograms, when some are unchecked)
+var TABLE_EXTRACT_COORDINATES_ACTION = 'extract-coordinates';
 
 // emflow handles the 'metadata' action id itself (Scipion metadata viewer),
 // the server one (STAR file metadata) is renamed for the viewer
@@ -372,6 +379,28 @@ function renameTableActions(actions) {
   });
 }
 
+// The same in the actions of the cells of a row (cellContexts)
+function renameCellActions(cellContexts) {
+  if (!cellContexts)
+    return cellContexts;
+  var renamed = {};
+  Object.keys(cellContexts).forEach(function (columnId) {
+    var cell = cellContexts[columnId];
+    renamed[columnId] = cell && cell.actions
+        ? { ...cell, actions: renameTableActions(cell.actions) } : cell;
+  });
+  return renamed;
+}
+
+// The table has its own 'Create subset' (e.g. a menu with it as an option)
+function hasSubsetAction(editActions) {
+  return (editActions || []).some(function (action) {
+    return action.id === TABLE_SUBSET_ACTION
+        || (action.options || []).some(function (option) {
+             return option.id === TABLE_SUBSET_ACTION; });
+  });
+}
+
 function adaptTableViewData(tableViewData, outputPath, pointerClass) {
   var withSubset = TABLE_SUBSET_CLASSES.includes(pointerClass)
       || TABLE_CLASSES_SUBSET_CLASSES.includes(pointerClass);
@@ -381,6 +410,8 @@ function adaptTableViewData(tableViewData, outputPath, pointerClass) {
   var rows = (tableViewData.rows || []).map(function (row) {
     // The viewer sends row.data back with the row actions (resolve_table_view_pane)
     var adapted = { ...row, data: row.cells, actions: renameTableActions(row.actions) };
+    if (row.cellContexts)
+      adapted.cellContexts = renameCellActions(row.cellContexts);
     if (withSubset) {
       adapted.cells = { ...row.cells, [TABLE_INCLUDE_COL]: true };
       // An All row (row.selectAll, e.g. of the 3D classes): its checkbox is
@@ -388,7 +419,7 @@ function adaptTableViewData(tableViewData, outputPath, pointerClass) {
       var edit = { type: 'boolean', field: TABLE_INCLUDE_COL };
       if (row.selectAll)
         edit.selectAll = true;
-      adapted.cellContexts = { ...row.cellContexts, [TABLE_INCLUDE_COL]: { edit: edit } };
+      adapted.cellContexts = { ...adapted.cellContexts, [TABLE_INCLUDE_COL]: { edit: edit } };
     }
     return adapted;
   });
@@ -397,10 +428,12 @@ function adaptTableViewData(tableViewData, outputPath, pointerClass) {
   if (withSubset) {
     table.columns = [{ id: TABLE_INCLUDE_COL, label: 'Selected', align: 'center', width: 70 }]
         .concat(columns);
-    // After the actions of the table itself (e.g. the Apply mask ones)
-    table.editActions = (tableViewData.editActions || []).concat([{
-      id: TABLE_SUBSET_ACTION, label: 'Create subset', requiresChanges: true
-    }]);
+    // After the actions of the table itself (e.g. the Apply mask ones),
+    // unless it has its own
+    table.editActions = (tableViewData.editActions || []).concat(
+      hasSubsetAction(tableViewData.editActions) ? [] : [{
+        id: TABLE_SUBSET_ACTION, label: 'Create subset', requiresChanges: true
+      }]);
     var items = rows.filter(function (row) { return !row.selectAll; });
     tableViewRowIds[outputPath] = items.map(function (row) { return String(row.id); });
     tableViewRowParticles[outputPath] = {};
@@ -528,6 +561,34 @@ async function createApplyMask(context, request) {
   if (subsetResult.success)
     cache.invalidate();
   return { ...subsetResult, refreshProject: Boolean(subsetResult.success) };
+}
+
+// Launch an emw-extract-coordinates job with the coordinates of the
+// TomoCoordinates table of a template matching job (context.outputPath) and
+// the values of its wizard (request.params; with the tomograms left checked
+// when some are not: then their subset is created first)
+async function createExtractCoordinates(context, request) {
+  var subsetResult = null;
+  await handleRequestData(
+    Api.urls.create_extract_coordinates,
+    {
+      root: project_details.path,
+      entry_id: project_details.id,   // whose project the user must be able to edit
+      starPath: context.outputPath || context.starPath || '',
+      params: request.params || {},
+    },
+    function (data) {
+      subsetResult = data.subsetResult;
+    },
+  );
+  if (!subsetResult)
+    return { success: false, message: 'Could not launch the extraction.' };
+  if (subsetResult.success)
+    cache.invalidate();
+  return { ...subsetResult,
+           // The tomograms unchecked went into the subset
+           clearEdits: Boolean(subsetResult.success && subsetResult.subsetJobId),
+           refreshProject: Boolean(subsetResult.success) };
 }
 
 // Launch an emw-subset-classes job with the particles of the selected classes
@@ -1316,6 +1377,8 @@ var svc = {
     if (request.actionId === TABLE_APPLY_MASK_ACTION
         || request.actionId === TABLE_APPLY_MASK_INVERT_ACTION)
       return await createApplyMask(context, request);
+    if (request.actionId === TABLE_EXTRACT_COORDINATES_ACTION)
+      return await createExtractCoordinates(context, request);
     if (request.actionId !== TABLE_SUBSET_ACTION)
       return { success: false, message: 'Unknown action: ' + request.actionId };
 

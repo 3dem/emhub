@@ -16,6 +16,9 @@ export type TrackballOptions = {
   maxRadius: number;
 };
 
+/** Angle of the first view of the planes over the Z plane (40 degrees). */
+const PLANES_ELEVATION = (40 * Math.PI) / 180;
+
 export class Trackball {
   quat = new THREE.Quaternion();
   readonly target = new THREE.Vector3();
@@ -28,24 +31,28 @@ export class Trackball {
   }
 
   /**
-   * The first view of `target` from distance `radius`, with x to the right
-   * and y up, as the slices are shown. The world is the voxel space, which
-   * is right handed.
-   * - `front`: down the Z axis (from the last Z slices), as ChimeraX opens a
-   *   map and as the Z section is drawn: the same picture as there.
-   * - Else an oblique view (planes): the sections of the Slices tab are
-   *   views from the last Z slices (x right, y up), from the first Y (x
-   *   right, z up) and from the first X (z right, y up), and the camera is
-   *   on those three sides, so each plane is seen as its section is drawn.
+   * The first view of `target` from distance `radius`, with x to the
+   * right. The world is the voxel space, which is right handed.
+   * - `front`: down the Z axis (from the last Z slices) with y up, as
+   *   ChimeraX opens a map and as the Z section is drawn: the same picture
+   *   as there.
+   * - Else the view of the planes of a tomogram: from the front (the first
+   *   Y) and above (the last Z slices), `PLANES_ELEVATION` over the Z
+   *   plane, with z up. The Z plane lies as a floor seen from above, with
+   *   x to the right and y away as in its section, and the Y plane stands
+   *   behind it as its section is drawn (x right, z up).
    */
   reset(target: THREE.Vector3, radius: number, front = false) {
     this.target.copy(target);
     this.radius = radius;
-    const th = 0.7, ph = 1.1;
     const c = new THREE.PerspectiveCamera();
-    c.up.set(0, 1, 0);
-    if (front) c.position.set(0, 0, 1);
-    else c.position.set(-Math.sin(ph) * Math.sin(th), -Math.cos(ph), Math.sin(ph) * Math.cos(th));
+    if (front) {
+      c.up.set(0, 1, 0);
+      c.position.set(0, 0, 1);
+    } else {
+      c.up.set(0, 0, 1);
+      c.position.set(0, -Math.cos(PLANES_ELEVATION), Math.sin(PLANES_ELEVATION));
+    }
     c.lookAt(0, 0, 0);
     this.quat = c.quaternion.clone();
   }
