@@ -616,6 +616,13 @@ html.emh-theme-dark .emh-theme-knob { transform: translateX(24px); }
     :is(.ur-page .ur-params, .ra-form .ra-params) { grid-template-columns: minmax(0, 1fr); }
     :is(.ur-page .ur-params, .ra-form .ra-params) > * { grid-column: auto; }
 }
+/* Login dialog (user_login.html) with the registration: Forgot password
+   under the button, then 'or' and the request as an outline button of the
+   same size */
+.lg-page .lg-forgot { margin-top: 10px; text-align: center; font-size: 12px; }
+.lg-page .lg-or { display: flex; align-items: center; gap: 10px; margin: 16px 0 12px; font-size: 12px; color: #71748d; }
+.lg-page .lg-or::before, .lg-page .lg-or::after { content: ''; flex: 1; border-top: 1px solid #e6e6f2; }
+.lg-page .lg-request { width: 100%; height: 36px; }
 .rg-stats { display: flex; gap: 18px; font-size: 13px; }
 .rg-stats div { display: flex; flex-direction: column; line-height: 1.3; }
 .rg-stats .lb-muted { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }

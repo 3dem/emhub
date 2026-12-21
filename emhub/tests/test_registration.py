@@ -190,9 +190,23 @@ class TestRegistrationData(unittest.TestCase):
         self.assertNotIn('reference', self._data(entry.id))
 
     def test_request_values_are_cut(self):
-        entry = self._request(name='x' * 5000)
-        self.assertEqual(len(self._data(entry.id)['name']),
-                         self.dm.REGISTRATION_MAX_LEN)
+        entry = self._request(name='x' * 5000, institution='y' * 5000)
+        data = self._data(entry.id)
+        self.assertEqual(len(data['name']), self.dm.REGISTRATION_NAME_LEN)
+        self.assertEqual(len(data['institution']), self.dm.REGISTRATION_MAX_LEN)
+
+    def test_name_on_one_line(self):
+        # The name becomes the name of the user: one line, single spaces
+        entry = self._request(name='  New\n  Person\t ')
+        self.assertEqual(self._data(entry.id)['name'], 'New Person')
+
+    def test_list_only_for_multiple_choices(self):
+        # A list is refused for a text param and for a single-choice enum
+        for attrs in [{'institution': ['KTH', 'SU']},
+                      {'university': ['KTH', 'SU']}]:
+            with self.subTest(attrs=attrs):
+                with self.assertRaisesRegex(RegistrationError, "valid"):
+                    self._request(**attrs)
 
     def test_invalid_requests(self):
         for attrs, error in [({'name': ' '}, 'name'),
@@ -251,14 +265,14 @@ class TestRegistrationData(unittest.TestCase):
     def test_manager_corrects_request(self):
         entry = self._request(email='typo@exmaple.org', university='KTH')
         self._login(self.manager)
-        changes = _request_attrs(name='New  Person ', email='typo@example.org',
+        changes = _request_attrs(name=' New  Persson ', email='typo@example.org',
                                  university='SU', status='approved',
                                  user_id=1, requested={'x': 1})
         data, _ = self.dm.get_registration_approval(entry.id, changes)
-        # Checked as on the public page: trimmed, reserved keys ignored,
-        # and the values the person sent are kept in 'requested'
+        # Checked as on the public page: name on one line, reserved keys
+        # ignored, and the values the person sent are kept in 'requested'
         self.assertEqual((data['name'], data['email'], data['university']),
-                         ('New  Person', 'typo@example.org', 'SU'))
+                         ('New Persson', 'typo@example.org', 'SU'))
         self.assertEqual(data['status'], 'pending')
         self.assertEqual(data['requested'], {'name': 'New Person',
                                              'email': 'typo@exmaple.org',
@@ -322,7 +336,8 @@ class TestRegistrationData(unittest.TestCase):
             'invoice': {'reference': 'invoice_reference',
                         'university': ['university', 'institution'],
                         'city': 'invoice_city'},
-            'reset_token': 'token'}
+            'reset_token': 'token', 'restricted_resources': 'token',
+            'independent_resources': 'token', 'auth_local': 'token'}
         self.dm.update_config('registration', config)
 
         entry = self._request(invoice_reference='REF-1', token='secret')
@@ -368,8 +383,13 @@ def get_test_instance():
         user = next(u for u in users if u.roles == ['user'] and u.is_active
                     and u.pi is not None)
         project = _setup_registration(dm, manager)
+        inactive_pi = dm.create_user(
+            username='inactive.pi', email='inactive.pi@example.org',
+            name='Inactive PI', password='x', roles=['user', 'pi'],
+            pi_id=None, status='inactive')
         _fixture.update({'manager_id': manager.id, 'user_id': user.id,
-                         'user_email': user.email, 'project_id': project.id})
+                         'user_email': user.email, 'project_id': project.id,
+                         'inactive_pi_id': inactive_pi.id})
         dm.close()
     return _instance
 
@@ -556,6 +576,18 @@ class TestRegistrationApi(unittest.TestCase):
         r = self.client().get('/get_content?content_id=registration_requests')
         self.assertNotIn('page.request@example.org', r.data.decode())
 
+    def test_requests_page_escapes_html(self):
+        # Text from the public page is shown as text, never as HTML
+        self.call(None, 'create_registration_request', {'attrs': _request_attrs(
+            email='html.request@example.org', name='<script>alert(1)</script>',
+            institution='<b>KTH</b>')})
+        html = self.client('manager_id').get(
+            '/get_content?content_id=registration_requests').data.decode()
+        self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt;', html)
+        self.assertIn('&lt;b&gt;KTH&lt;/b&gt;', html)
+        self.assertNotIn('<script>alert(1)', html)
+        self.assertNotIn('<b>KTH</b>', html)
+
     def test_only_managers_approve_or_deny(self):
         self.send_request('denied.user@example.org')
         rid = self.request_id('denied.user@example.org')
@@ -587,6 +619,10 @@ class TestRegistrationApi(unittest.TestCase):
         self.assertIn("Invalid roles: boss", result['error'])
         result = self.call('manager_id', 'approve_registration_request',
                            {'attrs': {'id': rid, 'pi_id': self.f['user_id']}})
+        self.assertIn("Invalid PI", result['error'])
+        # An inactive PI is refused too
+        result = self.call('manager_id', 'approve_registration_request',
+                           {'attrs': {'id': rid, 'pi_id': self.f['inactive_pi_id']}})
         self.assertIn("Invalid PI", result['error'])
 
         self.app.nm.backend = MemoryBackend()

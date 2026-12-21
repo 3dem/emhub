@@ -235,8 +235,11 @@ def register_content(dc):
             'entry_id': entry_id,
             'data': data,
             'params': _registration_params(data),
-            'possible_pis': [{'id': u.id, 'name': u.name}
-                             for u in dm.get_users() if u.is_pi],
+            # Active PIs, sorted by name (as in register_user_form)
+            'possible_pis': sorted(({'id': u.id, 'name': u.name}
+                                    for u in dm.get_users()
+                                    if u.is_pi and u.is_active),
+                                   key=lambda pi: pi['name'].lower()),
             'roles': dm.USER_ROLES
         }
 

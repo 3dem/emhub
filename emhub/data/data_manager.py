@@ -38,6 +38,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from emtools.utils import Pretty
 
 from emhub.utils import datetime_from_isoformat, datetime_to_isoformat
+from emhub.notifications import EMAIL_RE
 from .data_db import DbManager
 from .data_log import DataLog
 from .data_models import create_data_models
@@ -466,10 +467,10 @@ class DataManager(DbManager):
     # Honeypot: hidden field of the public page that only bots fill in
     REGISTRATION_HONEYPOT = 'company_url'
     REGISTRATION_MAX_LEN = 2000  # Max length of any text in a request
-    REGISTRATION_EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-    # Keys of user.extra that 'user_extra' of the config can not set
-    REGISTRATION_EXTRA_BLOCKED = {'reset_token', 'auth_local',
-                                  'independent_resources'}
+    REGISTRATION_NAME_LEN = 200  # Max length of the name (of the new user)
+    # Keys of user.extra that 'user_extra' of the config can not set: the
+    # ones only managers change, except the invoice data of a PI
+    REGISTRATION_EXTRA_BLOCKED = USER_MANAGER_EXTRA - {'invoice', 'university'}
 
     def registration_enabled(self):
         """ True if the public registration page is enabled. """
@@ -542,8 +543,9 @@ class DataManager(DbManager):
         lower = email.lower()
         self.commit()  # end the session's transaction, if one is open
         self._db_session.execute(sqlalchemy.text('BEGIN IMMEDIATE'))
-        if (any((u.email or '').lower() == lower for u in self.get_users())
-                or self.__has_pending(project, lower)):
+        has_user = (self._db_session.query(self.User.id).filter(
+            sqlalchemy.func.lower(self.User.email) == lower).first() is not None)
+        if has_user or self.__has_pending(project, lower):
             self.commit()  # release the write lock
             return None
 
@@ -568,11 +570,12 @@ class DataManager(DbManager):
         def _text(v):
             return str('' if v is None else v).strip()[:self.REGISTRATION_MAX_LEN]
 
-        name = _text(attrs.get('name'))
+        # One line, single spaces: it becomes the name of the user
+        name = ' '.join(_text(attrs.get('name')).split())[:self.REGISTRATION_NAME_LEN]
         email = _text(attrs.get('email'))
         if not name:
             raise RegistrationError("Please provide your name.")
-        if not self.REGISTRATION_EMAIL_RE.match(email):
+        if not EMAIL_RE.match(email):
             raise RegistrationError("Please provide a valid email address.")
 
         data = {'name': name, 'email': email}
@@ -587,7 +590,11 @@ class DataManager(DbManager):
             value = attrs.get(pid)
             if p.get('type') == 'bool':
                 value = bool(value)
-            elif isinstance(value, list):  # enum with multiple choices
+            elif isinstance(value, list):
+                # Only an enum with multiple choices takes a list
+                if 'multiple' not in p.get('enum', {}):
+                    raise RegistrationError(
+                        f"Please choose a valid '{p.get('label', pid)}'.")
                 value = [_text(v) for v in value][:100]
             else:
                 value = _text(value)

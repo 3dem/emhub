@@ -234,7 +234,7 @@ def approve_registration_request():
         pi_id = attrs.get('pi_id') or None
         if pi_id is not None:
             pi = app.dm.get_user_by(id=int(pi_id))
-            if pi is None or not pi.is_pi:
+            if pi is None or not pi.is_pi or not pi.is_active:
                 raise Exception(f"Invalid PI: {pi_id}")
         # Only one approval: the users' unique email (from this request)
         # refuses a second account. The mail is sent only after the request
