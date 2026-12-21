@@ -104,6 +104,14 @@ WARP_OTF_STARS = OrderedDict([('align', 'aligned_tilt_series.star'),
 # per series by movie index), so anything not listed, such as a tilt series
 # acquired later, is selected.
 SELECTION_FILE = 'otf_selection.json'
+# The labels of the tomograms (tilt series) of the project: at most one per
+# tomogram, with an optional description.  Kept in the project, not in a
+# job, so every dashboard of the project (and whatever else lists its
+# tomograms) sees the same ones.  Not the labels of the jobs of the project
+# (emwrap ProjectLabels, .emhub/labels.json).
+LABELS_FILE = os.path.join('.emhub', 'tomo_labels.json')
+LABEL_MAX_LENGTH = 40
+LABEL_DESCRIPTION_MAX_LENGTH = 2000
 # Asked for as the alignment or reconstruction job to show: none
 NO_JOB = 'none'
 
@@ -1024,6 +1032,55 @@ class OtfSession:
         os.replace(tmp, path)
         return data
 
+    # -- the labels of the tomograms -----------------------------------------
+    @property
+    def labels_file(self):
+        return self.join(LABELS_FILE)
+
+    def labels(self):
+        """ The labels of the project's tomograms (see LABELS_FILE):
+        {tomoName: {'label', 'description', 'by', 'at'}}, only those that
+        have one. """
+        try:
+            with open(self.labels_file) as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = {}
+        labels = data.get('labels') if isinstance(data, dict) else None
+        return {name: {'label': v['label'], 'description': v.get('description') or '',
+                       'by': v.get('by'), 'at': v.get('at')}
+                for name, v in (labels or {}).items()
+                if isinstance(v, dict) and isinstance(v.get('label'), str) and v['label']}
+
+    def save_label(self, name, label, description='', user=None):
+        """ Set the label of a tomogram of the session, with its
+        description, or remove it (an empty label), stamped with user and
+        the time.  Only that tomogram's is changed, so two people labelling
+        at once keep each other's; written then renamed, as the selection.
+        Returns the labels as stored. """
+        label = ' '.join(label.split()) if isinstance(label, str) else None
+        description = description.strip() if isinstance(description, str) else None
+        if not isinstance(name, str) or label is None or description is None:
+            raise ValueError('Invalid label: expected a tomogram name, a label and a description')
+        if len(label) > LABEL_MAX_LENGTH or len(description) > LABEL_DESCRIPTION_MAX_LENGTH:
+            raise ValueError(f'A label can have up to {LABEL_MAX_LENGTH} characters and its '
+                             f'description up to {LABEL_DESCRIPTION_MAX_LENGTH}')
+        if name not in {ts.tomoName for ts in self.tilt_series()}:
+            raise ValueError(f'No tilt series named {name}')
+        labels = self.labels()
+        if label:
+            labels[name] = {'label': label, 'description': description, 'by': user,
+                            'at': time.strftime('%Y-%m-%dT%H:%M:%S')}
+        else:
+            labels.pop(name, None)
+        path = self.labels_file
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f'{path}.{os.getpid()}.{uuid.uuid4().hex}.tmp'
+        with open(tmp, 'x') as f:
+            json.dump({'labels': labels}, f, indent=2)
+        os.replace(tmp, path)
+        return labels
+
     def proposal_inputs(self):
         """ What the page proposes exclusions from, for its selection (saved
         or not): per tilt series with tilts and not still processing, its
@@ -1449,6 +1506,10 @@ class OtfSession:
                     if ts.stagesSeen - {'import'}
                     or ts.status in (STATUS_RUNNING, STATUS_FAILED)]
         for ts in self._ts:
+            # Processed, so imported: also when its movies came from
+            # another import job, joined with the one of the import stage
+            if ts.stagesSeen:
+                ts.stagesSeen.add('import')
             self._read_ts_tilts(ts, tilt_stars.get(ts.tomoName, []))
             self._set_acq_order(ts.tilts)
             ts.summarize(self.thresholds)
@@ -1588,8 +1649,10 @@ class OtfSession:
         stages = self.stages(reload=reload)
         ts_list = self.tilt_series(reload=reload)
 
+        # Those of the import job of the stage, and the processed ones that
+        # another import job brought (several imports joined)
         imported = self._read_global(stages.get('import'))
-        n_imported = len(imported) or len(ts_list)
+        n_imported = len(set(imported) | {t.tomoName for t in ts_list})
         n_queued = self.queued() or n_imported
 
         stage_counts = []

@@ -38,6 +38,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from emtools.utils import Pretty
 
 from emhub.utils import datetime_from_isoformat, datetime_to_isoformat
+from emhub.notifications import EMAIL_RE
 from .data_db import DbManager
 from .data_log import DataLog
 from .data_models import create_data_models
@@ -85,6 +86,12 @@ _TOKEN_RE = re.compile(r"""
 
 
 class SqlFilterError(ValueError):
+    pass
+
+
+class RegistrationError(ValueError):
+    """ Error in a registration request that can be shown to the person
+    who sent it (the public page shows no tracebacks). """
     pass
 
 
@@ -252,7 +259,8 @@ class DataManager(DbManager):
         return self._db_cluster
 
     def log(self, log_type, log_name, *args, **kwargs):
-        log_user_id = None if self._user is None else self._user.id
+        # No id without a logged user (e.g. a public registration request)
+        log_user_id = getattr(self._user, 'id', None)
 
         self._db_log.log(log_user_id, log_type, log_name,
                          *args, **kwargs)
@@ -442,6 +450,270 @@ class DataManager(DbManager):
         pi = user.get_pi()
         user_groups = self.get_config('sessions')['groups']
         return user_groups.get(pi.email, 'No-group')
+
+    # ------------------------- REGISTRATION ---------------------------
+    # People request an account in a public page (content 'user_registration',
+    # no login). Each request is an entry of type 'registration' in the
+    # project with status 'special:registration'. Managers approve (the user
+    # is created) or deny it (content 'registration_requests').
+    # Registration is only enabled when the form 'config:registration' exists.
+    REGISTRATION_STATUS = 'special:registration'
+    REGISTRATION_ENTRY = 'registration'
+    # Keys of the request data that the config params can not use
+    # ('share_table' would show the entry to other users, see api.py;
+    # 'requested' keeps the values a manager corrected at approval)
+    REGISTRATION_KEYS = {'name', 'email', 'status', 'user_id', 'share_table',
+                         'requested', 'company_url'}
+    # Honeypot: hidden field of the public page that only bots fill in
+    REGISTRATION_HONEYPOT = 'company_url'
+    REGISTRATION_MAX_LEN = 2000  # Max length of any text in a request
+    REGISTRATION_NAME_LEN = 200  # Max length of the name (of the new user)
+    # Keys of user.extra that 'user_extra' of the config can not set: the
+    # ones only managers change, except the invoice data of a PI
+    REGISTRATION_EXTRA_BLOCKED = USER_MANAGER_EXTRA - {'invoice', 'university'}
+
+    def registration_enabled(self):
+        """ True if the public registration page is enabled. """
+        return self.get_form_by(name='config:registration') is not None
+
+    def get_registration_project(self):
+        return self.get_project_by(status=self.REGISTRATION_STATUS)
+
+    def __registration_entries(self, project):
+        return [e for e in project.entries if e.type == self.REGISTRATION_ENTRY]
+
+    def __check_registration_manager(self):
+        """ Only managers (or scripts without a logged user) can list,
+        approve or deny registration requests. """
+        if self._user is not None and not getattr(self._user, 'is_manager', False):
+            raise Exception("Only 'managers' can handle registration requests.")
+
+    def get_registration_requests(self):
+        """ Return the registration requests, newest first. """
+        self.__check_registration_manager()
+        project = self.get_registration_project()
+        if project is None:
+            return []
+        return sorted(self.__registration_entries(project),
+                      key=lambda e: e.date, reverse=True)
+
+    def count_pending_registrations(self):
+        """ Number of pending registration requests (managers only). """
+        return sum(e.extra.get('data', {}).get('status') == 'pending'
+                   for e in self.get_registration_requests())
+
+    def __has_pending(self, project, lower):
+        """ True if there is a pending request with this email (lower case). """
+        return any(e.extra.get('data', {}).get('status') == 'pending'
+                   and e.extra['data'].get('email', '').lower() == lower
+                   for e in self.__registration_entries(project))
+
+    def create_registration_request(self, **attrs):
+        """ Store a request from the public registration page (no login).
+        Only 'name', 'email' and the params of 'config:registration'
+        are kept.
+
+        Returns the new entry, or None when the email has an account or a
+        pending request already: the public answer is the same in all
+        cases, so it does not tell which emails are registered. At most
+        one pending request per email (lower case), also for parallel
+        requests (see below). """
+        if not self.registration_enabled():
+            raise RegistrationError("Registration is not enabled.")
+
+        project = self.get_registration_project()
+        if project is None:
+            raise Exception("There is no Registration project "
+                            f"(status '{self.REGISTRATION_STATUS}').")
+
+        data = self.__registration_data(attrs)
+        # A filled honeypot: the same answer as for a known email, nothing
+        # is stored and nobody is notified
+        if str(attrs.get(self.REGISTRATION_HONEYPOT) or '').strip():
+            return None
+        email = data['email']
+        name = data['name']
+        data['status'] = 'pending'
+
+        # Checked after the form, so all answers look the same. The check
+        # and the insert run in one SQLite write transaction: BEGIN IMMEDIATE
+        # takes the write lock, so a parallel request with the same email
+        # waits here until this one is committed (pysqlite itself only
+        # begins a transaction before the INSERT).
+        lower = email.lower()
+        self.commit()  # end the session's transaction, if one is open
+        self._db_session.execute(sqlalchemy.text('BEGIN IMMEDIATE'))
+        has_user = (self._db_session.query(self.User.id).filter(
+            sqlalchemy.func.lower(self.User.email) == lower).first() is not None)
+        if has_user or self.__has_pending(project, lower):
+            self.commit()  # release the write lock
+            return None
+
+        # Nobody is logged in, the owner of the project creates the entry
+        now = self.now()
+        return self.__create_item(self.Entry,
+                                  project_id=project.id,
+                                  type=self.REGISTRATION_ENTRY,
+                                  title=name,
+                                  description='',
+                                  date=now,
+                                  creation_date=now,
+                                  creation_user_id=project.user_id,
+                                  last_update_date=now,
+                                  last_update_user_id=project.user_id,
+                                  extra={'data': data})
+
+    def __registration_data(self, attrs):
+        """ Checked request data from the form values: 'name', 'email' and
+        the params of 'config:registration' (from the public page, or as a
+        manager corrected them at approval). """
+        def _text(v):
+            return str('' if v is None else v).strip()[:self.REGISTRATION_MAX_LEN]
+
+        # One line, single spaces: it becomes the name of the user
+        name = ' '.join(_text(attrs.get('name')).split())[:self.REGISTRATION_NAME_LEN]
+        email = _text(attrs.get('email'))
+        if not name:
+            raise RegistrationError("Please provide your name.")
+        if not EMAIL_RE.match(email):
+            raise RegistrationError("Please provide a valid email address.")
+
+        data = {'name': name, 'email': email}
+        for p in self.get_config('registration').get('params', []):
+            pid = p.get('id')
+            # 'label' params are only texts (e.g. section titles)
+            if not pid or pid in self.REGISTRATION_KEYS or p.get('type') == 'label':
+                continue
+            # 'show_if': only shown and stored when that (earlier) field is set
+            if p.get('show_if') and not data.get(p['show_if']):
+                continue
+            value = attrs.get(pid)
+            if p.get('type') == 'bool':
+                value = bool(value)
+            elif isinstance(value, list):
+                # Only an enum with multiple choices takes a list
+                if 'multiple' not in p.get('enum', {}):
+                    raise RegistrationError(
+                        f"Please choose a valid '{p.get('label', pid)}'.")
+                value = [_text(v) for v in value][:100]
+            else:
+                value = _text(value)
+            # 'required_if' / 'required_unless': required when that
+            # (earlier) field is set / not set
+            required = (p.get('required') or data.get(p.get('required_if'))
+                        or ('required_unless' in p
+                            and not data.get(p['required_unless'])))
+            if required and not value:
+                raise RegistrationError(f"Please fill in '{p.get('label', pid)}'.")
+            # Only the configured choices (a value, or a dict with 'value')
+            if value and 'enum' in p:
+                allowed = {str(c['value'] if isinstance(c, dict) else c)
+                           for c in p['enum'].get('choices', [])}
+                if not set(value if isinstance(value, list) else [value]) <= allowed:
+                    raise RegistrationError(
+                        f"Please choose a valid '{p.get('label', pid)}'.")
+            data[pid] = value
+        return data
+
+    def __pending_registration(self, entry_id):
+        """ Return the entry of a pending request and a copy of its data. """
+        project = self.get_registration_project()
+        entry = self.get_entry_by(id=int(entry_id))
+        if (entry is None or project is None or entry.project_id != project.id
+                or entry.type != self.REGISTRATION_ENTRY):
+            raise Exception(f"Invalid registration request id: {entry_id}")
+
+        data = dict(entry.extra.get('data', {}))
+        if data.get('status') != 'pending':
+            raise Exception(f"This request is already {data.get('status')}.")
+        return entry, data
+
+    def __update_registration(self, entry, data):
+        return self.__update_item(self.Entry, id=entry.id,
+                                  extra={'data': data},
+                                  last_update_date=self.now(),
+                                  last_update_user_id=getattr(self._user, 'id', None)
+                                                      or entry.last_update_user_id)
+
+    def __registration_extra(self, spec, data):
+        """ Value for user.extra from the request data, as 'user_extra' of
+        config:registration says: a field id, a list of field ids (the first
+        one with a value is used) or a dict of these. Empty values are left
+        out, e.g. {"invoice": {"city": "invoice_city"}}. """
+        if isinstance(spec, dict):
+            result = {}
+            for key, value_spec in spec.items():
+                value = self.__registration_extra(value_spec, data)
+                if value not in (None, '', [], {}):
+                    result[key] = value
+            return result
+
+        for field in [spec] if isinstance(spec, str) else spec:
+            if data.get(field) not in (None, '', []):
+                return data[field]
+        return None
+
+    def get_registration_request(self, entry_id):
+        """ Data of a pending registration request (managers only). """
+        self.__check_registration_manager()
+        return self.__pending_registration(entry_id)[1]
+
+    def get_registration_approval(self, entry_id, changes=None):
+        """ Data of a pending registration request and the user.extra of its
+        new user: 'user_extra' of config:registration copies request fields
+        into user.extra (e.g. invoice data). The user is created by
+        api.approve_registration_request, as register_user does.
+
+        'changes' are all form values as the manager corrected them in the
+        approve dialog; they are checked as on the public page. The values
+        the person sent for the changed fields are kept in 'requested'. """
+        self.__check_registration_manager()
+        entry, data = self.__pending_registration(entry_id)
+        if changes is not None:
+            new = self.__registration_data(changes)
+            requested = {k: data.get(k) for k, v in new.items()
+                         if v != data.get(k)}
+            if requested:
+                data.update(new, requested=requested)
+        user_extra = self.get_config('registration').get('user_extra', {})
+        extra = self.__registration_extra(
+            {k: v for k, v in user_extra.items()
+             if k not in self.REGISTRATION_EXTRA_BLOCKED}, data)
+        return data, extra
+
+    def approve_registration_request(self, **attrs):
+        """ Mark a pending registration request as approved
+        (args: id of the entry, user_id of its new user and, optional, the
+        data from get_registration_approval with the manager's changes). """
+        self.__check_registration_manager()
+
+        def _approve(data):
+            data = dict(attrs.get('data') or data)
+            data.update({'status': 'approved', 'user_id': int(attrs['user_id'])})
+            return data
+
+        return self.__decide_registration(attrs['id'], _approve)
+
+    def deny_registration_request(self, **attrs):
+        """ Deny a pending registration request (args: id of the entry). """
+        self.__check_registration_manager()
+        return self.__decide_registration(
+            attrs['id'], lambda data: dict(data, status='denied'))
+
+    def __decide_registration(self, entry_id, decide):
+        """ Check that the request is still pending and store the data that
+        'decide' returns, in one SQLite write transaction (BEGIN IMMEDIATE,
+        as in create_registration_request): of a parallel approve and deny,
+        only the first one changes the request. """
+        self.commit()  # end the session's transaction, if one is open
+        self._db_session.execute(sqlalchemy.text('BEGIN IMMEDIATE'))
+        try:
+            entry, data = self.__pending_registration(entry_id)
+            data = decide(data)
+        except Exception:
+            self.commit()  # release the write lock
+            raise
+        return self.__update_registration(entry, data)
 
     # ---------------------------- FORMS ---------------------------------
     def create_form(self, **attrs):

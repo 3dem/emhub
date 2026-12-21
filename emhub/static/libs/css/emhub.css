@@ -298,6 +298,12 @@ html.emh-theme-dark .emh-theme-knob { transform: translateX(24px); }
 .emh-sb-toggle:focus { outline: none; }
 .emh-sb-toggle:focus-visible { box-shadow: 0 0 0 2px #7a80b4; }
 .emh-sb-toggle .fa-angle-double-right { display: none; }
+/* Number next to a sidebar link, e.g. pending registrations (the theme
+   hides .badge in the dark sidebar, style.css), and its icon in the same
+   green as the session badges (badge-success) */
+.emh-sb-count { display: inline-block; min-width: 18px; margin-left: 8px; padding: 2px 6px; border-radius: 9px;
+    background: #21ae41; color: #fff; font-size: 11px; font-weight: 600; line-height: 14px; text-align: center; }
+.nav-left-sidebar .navbar-nav .nav-link i.emh-sb-alert { color: #21ae41; }
 @media (max-width: 991.98px) { .emh-sb-toggle { display: none; } }
 @media (min-width: 992px) {
     .dashboard-wrapper { transition: margin-left .3s ease; }
@@ -316,6 +322,7 @@ html.emh-theme-dark .emh-theme-knob { transform: translateX(24px); }
     /* Links: only the icons (names as tooltips, emhSetSidebar) */
     html.emh-sidebar-collapsed #sidebar-sections .nav-link { font-size: 0; white-space: nowrap; overflow: hidden; }
     html.emh-sidebar-collapsed #sidebar-sections .nav-link i { font-size: 14px; margin-right: 0; }
+    html.emh-sidebar-collapsed #sidebar-sections .emh-sb-count { display: none; }
     html.emh-sidebar-collapsed #sidebar-sections .nav-link[data-toggle="collapse"]::after { display: none; }
     /* The pages of the groups are hidden: a group with the current page is
        highlighted, clicking a group expands the sidebar */
@@ -577,3 +584,54 @@ html.emh-theme-dark .emh-theme-knob { transform: translateX(24px); }
 .mp-tab-n.mp-tab-bad, .mp-tabs button.active .mp-tab-n.mp-tab-bad { background: #fde8ea; color: #c01f2f; }
 .sl-ev { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .sl-msg { color: #3d405c; }
+
+/* ---------- User registration ----------
+   Public page 'Request an account' (user_registration.html, .ur-page), its
+   approve dialog (registration_approve_form.html, .ra-form) and the list of
+   requests (registration_requests.html, .rg-*). The form params of both
+   forms are laid out as in entry_form.html: labels above, two columns. */
+.ur-page { display: flex; justify-content: center; padding-top: 6vh; }
+.ur-page .ur-card { width: 100%; max-width: 720px; border: 1px solid #e6e6f2; border-radius: 8px; background: #fff; }
+.ur-page .ur-head { padding: 18px 22px 12px; border-bottom: 1px solid #e6e6f2; }
+.ur-page .ur-head h3 { margin: 0; font-size: 20px; }
+.ur-page .ur-body { padding: 16px 22px 20px; }
+.ur-page .ur-desc { font-size: 13px; color: #3d405c; line-height: 1.55; margin-bottom: 14px; }
+.ur-page .ur-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 18px; font-size: 12px; }
+.ur-page .ur-params { gap: 12px 20px; }
+.ra-form .ra-params { gap: 10px 20px; }
+.ra-form .ra-section { margin-bottom: 18px; }
+:is(.ur-page .ur-params, .ra-form .ra-params) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:is(.ur-page, .ra-form) .dp-param { margin: 0; display: block; }
+:is(.ur-page, .ra-form) .dp-param > [class*="col-"] { max-width: 100%; padding: 0; text-align: left !important; }
+:is(.ur-page, .ra-form) .dp-param > label { font-size: 12px; font-weight: 600; color: #3d405c; margin-bottom: 4px; }
+:is(.ur-page, .ra-form) :is(.dp-wide, .dp-full, .dp-text, .dp-table, .dp-label) { grid-column: span 2; }
+:is(.ur-page, .ra-form) .dp-nolabel > label { display: none; }
+:is(.ur-page, .ra-form) .dp-label > label { margin: 6px 0 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+:is(.ur-page, .ra-form) .dp-param .custom-control-inline { margin-right: 14px; font-size: 13px; }
+.ur-page .dp-param .custom-control { font-size: 13px; }
+:is(.ur-page, .ra-form) .bootstrap-select { width: 100% !important; }
+.ur-page .bootstrap-select .dropdown-toggle { background: #fff; border: 1px solid #ced4da; height: 32px; padding-top: 4px; font-size: 13px; }
+:is(.ur-page, .ra-form) textarea { min-width: 0 !important; }
+@media (max-width: 575.98px) {
+    :is(.ur-page .ur-params, .ra-form .ra-params) { grid-template-columns: minmax(0, 1fr); }
+    :is(.ur-page .ur-params, .ra-form .ra-params) > * { grid-column: auto; }
+}
+/* Login dialog (user_login.html) with the registration: Forgot password
+   under the button, then 'or' and the request as an outline button of the
+   same size */
+.lg-page .lg-forgot { margin-top: 10px; text-align: center; font-size: 12px; }
+.lg-page .lg-or { display: flex; align-items: center; gap: 10px; margin: 16px 0 12px; font-size: 12px; color: #71748d; }
+.lg-page .lg-or::before, .lg-page .lg-or::after { content: ''; flex: 1; border-top: 1px solid #e6e6f2; }
+.lg-page .lg-request { width: 100%; height: 36px; }
+.rg-stats { display: flex; gap: 18px; font-size: 13px; }
+.rg-stats div { display: flex; flex-direction: column; line-height: 1.3; }
+.rg-stats .lb-muted { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+.rg-table { font-size: 13px; margin: 0; width: 100%; }
+.rg-table th { font-size: 12px; color: #71748d; font-weight: 600; }
+.rg-table td, .rg-table th { padding: 8px 12px; border-bottom: 1px solid #f0f1f6; vertical-align: top; }
+.rg-table tr:last-child td { border-bottom: 0; }
+.rg-tag { font-size: 11px; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.rg-pending { background: #fff3e2; color: #b8660b; }
+.rg-approved { background: #e6f4ec; color: #1d8a52; }
+.rg-denied { background: #f0f1f6; color: #71748d; }
+.rg-empty { color: #71748d; padding: 18px 12px; }

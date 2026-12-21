@@ -56,6 +56,14 @@ Data updates for the release of Jan 27, 2027 (prepared in Dec 2026).
    instruments with a 'Request Microscope Access' entry in their projects
    (see 2.) and the staff create the booking. The permission keys of the
    tags no longer used by any resource are removed.
+   Independent booking: Arctis and CryoCapCell HPF / Leica GP2
+   (INDEPENDENT_RESOURCES) also get the 'independent' tag, which users
+   can book ('config:permissions'), and are 'anyday' in 'config:resources'
+   independent, so only the users independent on them (user form) book
+   them directly; the others request Arctis as above. INDEPENDENT_USERS
+   get those instruments added to their independent resources. This was
+   already applied on production on Dec 18, 2026 (the script skips what
+   is done).
 
 5. News: all the active news become inactive (e.g. the banner asking to
    request Krios02 or Aquilos2 through Projects) and a new active 'warning'
@@ -473,16 +481,31 @@ DASHBOARDS = [
 # Resource id -> new tags
 RESOURCE_TAGS = {
     AQUILOS2: 'fibsem',
-    ARCTIS: 'fibsem',
+    ARCTIS: 'fibsem independent',  # also booked by independent users
     HYDRA: 'fibsem',
 }
+# Tag of the instruments that users independent on them can book
+INDEPENDENT_TAG = 'independent'
 # Permission key -> {tag: roles} set in 'config:permissions'
 PERMISSIONS = {
-    'create_booking': {'fibsem': ['manager']},
-    'delete_booking': {'fibsem': ['manager', 'admin']},
+    'create_booking': {'fibsem': ['manager'], INDEPENDENT_TAG: ['user']},
+    'delete_booking': {'fibsem': ['manager', 'admin'], INDEPENDENT_TAG: ['user']},
 }
 # Tags whose permissions are removed if no resource uses them anymore
 REMOVED_TAGS = ['coescb', 'aquilos']
+
+# ------------------------- Independent booking ---------------------------
+# Resource id -> 'config:resources' independent value: only users independent
+# on the instrument (user form) can book it. The resources get INDEPENDENT_TAG
+INDEPENDENT_RESOURCES = {
+    ARCTIS: 'anyday',
+    CRYOCAPCELL_HPF: 'anyday',
+}
+# User id -> resource ids added to its independent resources
+INDEPENDENT_USERS = {
+    268: [ARCTIS, CRYOCAPCELL_HPF],  # Bryan Sibert
+    275: [CRYOCAPCELL_HPF],          # Jae Yang
+}
 
 
 # ------------------------------ Cancellation -----------------------------
@@ -836,6 +859,51 @@ def update_fibsem_booking(dc, forms, resources, dry_run):
     print(json.dumps({k: config[k] for k in PERMISSIONS}, indent=4))
     if not dry_run:
         dc.request('update_form', jsonData={'attrs': form})
+
+
+def update_independent_booking(dc, forms, resources, dry_run):
+    """ Instruments that only users independent on them can book (run after
+    update_fibsem_booking, which sets the tags of the FIB-SEMs). """
+    for rid in INDEPENDENT_RESOURCES:
+        r = resources[rid]
+        tags = r['tags'].split()
+        if INDEPENDENT_TAG in tags:
+            log(f"Resource '{r['name']}' already has tag '{INDEPENDENT_TAG}'")
+            continue
+        r['tags'] = ' '.join(tags + [INDEPENDENT_TAG])
+        log(Color.bold(f"Updating resource '{r['name']}' (id={rid}) "
+                       f"tags: '{' '.join(tags)}' -> '{r['tags']}'"))
+        if not dry_run:
+            dc.request('update_resource', jsonData={
+                'attrs': {'id': rid, 'tags': r['tags']}})
+
+    form = forms['config:resources']
+    independent = form['definition'].setdefault('independent', {})
+    independent.update({resources[rid]['name']: value
+                        for rid, value in INDEPENDENT_RESOURCES.items()})
+    log(Color.bold(f"Updating 'config:resources' independent (id={form['id']})"))
+    print(json.dumps({'independent': independent}, indent=4))
+    if not dry_run:
+        dc.request('update_form', jsonData={'attrs': form})
+
+    users = {u['id']: u for u in _get(
+        dc, 'get_users',
+        f"id IN ({', '.join(map(str, sorted(INDEPENDENT_USERS)))})")}
+    if missing := sorted(set(INDEPENDENT_USERS) - set(users)):
+        raise Exception(f"Users not found: {missing}")
+    for uid, rids in INDEPENDENT_USERS.items():
+        u = users[uid]
+        current = list((u.get('extra') or {}).get('independent_resources', []))
+        new = current + [rid for rid in rids if rid not in current]
+        if new == current:
+            log(f"User {uid} already independent on {rids}")
+            continue
+        log(Color.bold(f"User {uid} ({u['name']}) independent resources: "
+                       f"{current} -> {new}"))
+        if not dry_run:
+            # 'extra' is merged on the server, other keys are kept
+            _request(dc, 'update_user',
+                     {'id': uid, 'extra': {'independent_resources': new}})
 
 
 def update_news(dc, resources, dry_run):
@@ -1247,7 +1315,8 @@ def check_resources(dc):
     Return the resources by id. """
     resources = {r['id']: r
                  for r in dc.request('get_resources', jsonData={}).json()}
-    ids = set(REQUEST_RESOURCES) | set(RESOURCE_TAGS) | set(LOGBOOK_RESOURCES)
+    ids = (set(REQUEST_RESOURCES) | set(RESOURCE_TAGS) |
+           set(LOGBOOK_RESOURCES) | set(INDEPENDENT_RESOURCES))
     for d in DASHBOARDS:
         ids.update(d['instruments'], d['status'])
     if missing := sorted(i for i in ids if i not in resources):
@@ -1272,6 +1341,7 @@ def main():
         update_request_resources(dc, forms, resources, args.dry_run)
         update_dashboards(dc, forms, args.dry_run)
         update_fibsem_booking(dc, forms, resources, args.dry_run)
+        update_independent_booking(dc, forms, resources, args.dry_run)
         update_news(dc, resources, args.dry_run)
         update_cancellation(dc, resources, args.dry_run)
         update_notifications(dc, forms, args.dry_run)  # before update_issues
