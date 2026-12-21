@@ -99,6 +99,19 @@
 .otf-section.otf-section-folded > :not(.card-header),
 .otf-section.otf-section-folded > .card-header .otf-pager { display: none; }
 .otf-section.otf-section-folded > .card-header { border-bottom: 0; }
+/* Other jobs are being loaded for the content (otfSetLoading): what is
+   shown, of the jobs left, is dimmed and cannot be clicked, under a
+   "Loading" note by the pickers */
+#otf-dashboard-content.otf-loading { pointer-events: none; }
+#otf-dashboard-content.otf-loading > .alert,
+#otf-dashboard-content.otf-loading .card > :not(.card-header),
+#otf-dashboard-content.otf-loading .card-header > :not(.otf-loading-note) { opacity: .4; transition: opacity .15s; }
+.otf-section > .card-header { position: relative; }
+.otf-loading-note { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: .6rem;
+                    z-index: 3; display: flex; align-items: center; padding: .4rem .95rem;
+                    border: 1px solid var(--otf-btn-border); border-radius: 2rem; background: var(--otf-surface);
+                    color: var(--otf-ink); box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
+                    font-size: .85rem; white-space: nowrap; }
 .otf-sort-ind { font-size: .65rem; margin-left: .25rem; color: var(--otf-data); }
 /* The header row stays in view while the rows scroll under it.  A shadow
    rather than the border, which a sticky cell does not keep. */
@@ -763,7 +776,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
             var table = $(selector).find('#otf-table-scroll').length > 0;
             var scroll = table ? otfTableScroll() : 0;
             var $el = otfClear($(selector));
-            $el.html(html);
+            $el.html(html).removeClass('otf-loading');
             if (table) otfTableScroll(scroll);
             if (showModal) {
                 $el.modal('show');
@@ -776,9 +789,26 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
         ajaxContent.fail(function() {
             if (seq !== otfLatest[selector]) return;
             ajax_request_failed.apply(this, arguments);
+            // What was shown is still there, to be used again
+            if (!showModal) otfSetLoading(false);
             // The window stays on the tilt series it shows
             if (showModal && window.otfRenderTsNav) otfRenderTsNav();
         });
+    }
+
+    /* The content is being loaded for other jobs, which takes a moment
+       (their star files are read): until it comes, what is shown is dimmed
+       and cannot be clicked, with a "Loading" note by the pickers.  The
+       content that comes replaces it all; not loading (the request
+       failed), back to what was shown. */
+    function otfSetLoading(loading) {
+        var $content = $('#otf-dashboard-content');
+        $content.toggleClass('otf-loading', !!loading).find('.otf-loading-note').remove();
+        if (!loading) return;
+        $('<div class="otf-loading-note" role="status"></div>')
+            .append('<span class="spinner-border spinner-border-sm mr-2" aria-hidden="true"></span>')
+            .append(document.createTextNode('Loading\u2026'))
+            .appendTo($content.find('.otf-section[data-section="trends"] > .card-header').first());
     }
 
     /* Refresh only the inner content, so scroll position and the open
@@ -861,6 +891,7 @@ input[type=checkbox].otf-th-state-saved { outline: 2px solid #2ec551; }
             window.history.replaceState(window.history.state, '', url);
             $(window).trigger('otf:jobschange', [$.extend({}, otfJobs)]);
             otfRefresh();
+            otfSetLoading(true);
             if (!analysis) otfReloadTiltSeries();
         }
         if (analysis && otfHasDraft())
