@@ -1063,12 +1063,29 @@ const VolumeViewerCore = forwardRef<VolumeViewerHandle, VolumeViewerProps & {
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [allowed.join(), selectAlways]);
 
+    // A position from outside (the host, another viewer of a linked grid,
+    // the one this viewer had with another volume) is kept in the volume
+    const inVolume = useCallback((p: Partial<Vec3>): Partial<Vec3> => {
+      const q: Partial<Vec3> = {};
+      for (const a of AXES) {
+        const v = p[a];
+        if (typeof v === "number" && Number.isFinite(v)) q[a] = Math.max(0, Math.min(dim[a] - 1, v));
+      }
+      return q;
+    }, [dim]);
+    // Another volume in the same viewer (e.g. the next row of a table):
+    // the position stays, inside the new one
+    useEffect(() => {
+      const q = inVolume(posRef.current);
+      if (AXES.some((a) => q[a] !== posRef.current[a])) setPos(q, false);
+    }, [inVolume, setPos]);
+
     useImperativeHandle(ref, () => ({
       getPosition: () => ({ ...posRef.current }),
-      setPosition: (p) => setPos(p, false),
+      setPosition: (p) => setPos(inVolume(p), false),
       setTool,
       setZoomWindow: (win) => slicesRef.current?.setZoomWindow(win),
-    }), [setPos, setTool]);
+    }), [setPos, setTool, inVolume]);
 
     // Iterations of the map (a Relion class at every iteration of its job):
     // played in the 3D volume (the other maps are loaded in the background,
