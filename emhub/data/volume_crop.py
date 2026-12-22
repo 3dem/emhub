@@ -63,6 +63,8 @@ from collections import OrderedDict
 
 import numpy as np
 
+from emtools.image import Image
+
 # Largest output side of a crop (pixels) and largest Gaussian sigma (voxels)
 MAX_OUTPUT = 4096
 MAX_SIGMA = 8.0
@@ -191,14 +193,12 @@ def _file_key(path):
 def _header(path):
     """ (Z, Y, X) of the volume and the bytes of a voxel, from its header
     (kept in memory). """
-    import mrcfile
-
     key = ('shape',) + _file_key(path)
     with _sections_lock:
         if key in _sections:
             return _sections[key]
-    with mrcfile.mmap(path, mode='r', permissive=True) as mrc:
-        info = tuple(int(n) for n in mrc.data.shape[-3:]), int(mrc.data.itemsize)
+    header = Image.get_header(path, check_size=True)
+    info = tuple(header.shape[-3:]), int(header.dtype.itemsize)
     with _sections_lock:
         _sections[key] = info
     return info

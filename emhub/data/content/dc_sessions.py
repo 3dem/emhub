@@ -38,7 +38,7 @@ import mrcfile
 
 from emtools.utils import Pretty, Path, Timer
 from emtools.metadata import Bins, TsBins, EPU, StarFile
-from emtools.image import Thumbnail
+from emtools.image import Thumbnail, Image
 
 from .dc_tomo_otf import is_tomo_otf_session
 from .project_activity import split_days
@@ -542,19 +542,18 @@ def register_content(dc):
 
         t = Timer()
         t.tic()
-        # Memory-mapped: the header gives the dimensions without reading the data
-        mrc = mrcfile.mmap(volPath, permissive=True)
-        t.toc("Loaded MRC file")
-        
-        zdim, ydim, xdim = mrc.data.shape
-        vox = [float(mrc.voxel_size.x), float(mrc.voxel_size.y), float(mrc.voxel_size.z)]
+        # The header gives the dimensions without reading the data
+        header = Image.get_header(volPath, check_size=True)
+        t.toc("Read MRC header")
+
+        zdim, ydim, xdim = header.shape
         slice_dim = int(kwargs.get('slice_dim', 128))
         slice_step = int(kwargs.get('slice_step', 1))
 
         data = {
             'file_path': volPath,
             'dimensions': [xdim, ydim, zdim],
-            'voxel_size': vox if all(v > 0 for v in vox) else None,
+            'voxel_size': list(header.voxel_size) if header.voxel_size else None,
             'slice_dim': slice_dim,
             'card_view': kwargs.get('card_view', 'cards')
         }
@@ -567,6 +566,8 @@ def register_content(dc):
         if "slices" in volume_data:
             t.tic()
             axis = kwargs.get('axis', 'z')
+            # Memory-mapped: only the slices that are shown are read
+            mrc = mrcfile.mmap(volPath, permissive=True)
 
             # volThumb = Thumbnail(max_size=(slice_dim, slice_dim),
             #                      output_format='base64',
