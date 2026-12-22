@@ -6,6 +6,7 @@ import re
 from functools import lru_cache
 
 from emtools.metadata import StarFile, RelionStar
+from emtools.image import Image
 
 from emhub.data.processing import resolve_project_root
 
@@ -549,8 +550,8 @@ def _template_mesh(path, mtime):
 
     with mrcfile.open(path, permissive=True) as mrc:
         full = np.asarray(mrc.data, dtype=np.float32)
-        voxel0 = float(mrc.voxel_size.x)
-    if full.ndim != 3 or voxel0 <= 0:
+        voxel0 = Image.mrc_pixel_size(mrc)
+    if full.ndim != 3 or not voxel0:
         return None
     if abs(full.min()) > abs(full.max()):
         full = -full

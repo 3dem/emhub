@@ -22,6 +22,7 @@ import html
 import os
 
 from emtools.metadata import StarFile, WarpPopulation
+from emtools.image import Image
 
 from emhub.data.processing import resolve_project_root
 from emhub.data import warp_m
@@ -80,16 +81,14 @@ def resolve_warp_table_view_type(pointer_class, path=None):
 
 def _volume_header(path):
     """ ([X, Y, Z], voxel size) of a 3D MRC, or None for an image/stack. """
-    import mrcfile
     try:
-        with mrcfile.mmap(path, permissive=True) as mrc:
-            shape = mrc.data.shape
-            vs = float(mrc.voxel_size.x)
+        header = Image.get_header(path, check_size=True)
     except Exception:
         return None
+    shape = header.shape
     if len(shape) != 3 or shape[0] <= 1:
         return None
-    return [int(shape[2]), int(shape[1]), int(shape[0])], (vs if vs > 0 else None)
+    return list(shape[::-1]), header.pixel_size
 
 
 def _volume_order(name):

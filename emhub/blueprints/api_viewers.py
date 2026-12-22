@@ -34,6 +34,7 @@ import flask
 
 from emtools.metadata import StarFile, RelionStar
 from emtools.utils import Path
+from emtools.image import Image
 
 from emhub.data.processing import (get_processing_project, resolve_project_root,
                                    project_file_path)
@@ -1036,21 +1037,17 @@ def build_map_iterations(root, rel_path, max_size=None):
 
 def _volume_dimensions(path):
     """[X, Y, Z] of a volume from its MRC header."""
-    import mrcfile
-    with mrcfile.mmap(path, permissive=True) as mrc:
-        zdim, ydim, xdim = mrc.data.shape[-3:]
-    return [int(xdim), int(ydim), int(zdim)]
+    zdim, ydim, xdim = Image.get_header(path, check_size=True).shape[-3:]
+    return [xdim, ydim, zdim]
 
 
 def _volume_voxel_size(path):
     """Voxel size in Å as [x, y, z] from the MRC header, or None if unknown."""
-    import mrcfile
     try:
-        with mrcfile.mmap(path, permissive=True) as mrc:
-            v = [float(mrc.voxel_size.x), float(mrc.voxel_size.y), float(mrc.voxel_size.z)]
+        voxel = Image.get_header(path).voxel_size
     except Exception:
         return None
-    return v if all(x > 0 for x in v) else None
+    return list(voxel) if voxel else None
 
 
 def build_volume_image_slider_pane_content(
@@ -1170,12 +1167,9 @@ def _tilt_image_path(root, image_rel):
 
 def _tilt_image_size(root, image_rel):
     """[width, height] of a tilt image from its MRC header, or None."""
-    import mrcfile
-
     try:
         image_path, _ = _tilt_image_path(root, image_rel)
-        with mrcfile.open(image_path, header_only=True, permissive=True) as mrc:
-            return [int(mrc.header.nx), int(mrc.header.ny)]
+        return list(Image.get_header(image_path).dims[:2])
     except Exception:
         return None
 
@@ -1190,7 +1184,7 @@ def _read_tilt_image(root, image_rel):
         data = mrc.data
         if data.ndim == 3:
             data = data[index or 0]
-        return data.copy(), _mrc_pixel_size(mrc)
+        return data.copy(), Image.mrc_pixel_size(mrc)
 
 
 # Per tilt values of emflow's TiltSeriesViewer: pane key -> per tilt series
@@ -1216,15 +1210,6 @@ def _finite_float(value):
     except (TypeError, ValueError):
         return None
     return v if v == v and abs(v) != float('inf') else None
-
-
-def _mrc_pixel_size(mrc):
-    """Å per pixel of an open MRC, or None when the header does not say."""
-    try:
-        px = float(mrc.voxel_size.x)
-    except Exception:
-        return None
-    return px if px > 0 else None
 
 
 def _parse_coefficients(value):
@@ -1389,7 +1374,7 @@ def build_tilt_series_viewer_pane_content(root, star_rel=None, stack_rel=None,
     if stack_path and os.path.exists(stack_path):
         with mrcfile.mmap(stack_path, permissive=True) as mrc:
             data = mrc.data if mrc.data.ndim == 3 else mrc.data[None]
-            source_px = _mrc_pixel_size(mrc) or pixel_size
+            source_px = Image.mrc_pixel_size(mrc) or pixel_size
             n = data.shape[0]
             # The STAR row of each section: by the .tlt angles (Warp writes
             # rlnTomoYTilt there, AreTomo the nominal angle), else by order
